@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ふたりのごはん帖</title>
+<meta name="theme-color" content="#FFF8EC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ごはん帖">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ログイン -->
+<section id="login" class="login" hidden>
+  <div class="login-card">
+    <div class="logo"><i class="ti ti-tools-kitchen-2"></i></div>
+    <h1>ふたりのごはん帖</h1>
+    <form id="loginForm">
+      <label class="field"><span>メールアドレス</span>
+        <input type="email" name="email" autocomplete="username" required></label>
+      <label class="field"><span>パスワード</span>
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <p class="err" id="loginErr" hidden></p>
+      <button class="btn primary block" type="submit">ログイン</button>
+    </form>
+  </div>
+</section>
+
+<!-- アプリ -->
+<div id="app" hidden>
+  <header class="topbar">
+    <h1 class="brand">ごはん帖</h1>
+    <button class="icon-btn" id="settingsBtn" aria-label="設定"><i class="ti ti-settings"></i></button>
+  </header>
+
+  <main>
+    <section class="view" id="view-map">
+      <div id="map"></div>
+      <div class="map-chips glass" role="tablist" aria-label="表示するお店">
+        <button class="chip on" data-filter="all">すべて</button>
+        <button class="chip" data-filter="want"><i class="ti ti-bookmark-filled want-c"></i>行きたい</button>
+        <button class="chip" data-filter="went"><i class="ti ti-circle-check-filled went-c"></i>行った</button>
+        <button class="chip" data-filter="hall"><i class="ti ti-crown hall-c"></i>百名店</button>
+      </div>
+      <button class="fab-loc glass" id="locBtn" aria-label="現在地"><i class="ti ti-current-location"></i></button>
+      <button class="nearby-btn" id="nearbyBtn"><i class="ti ti-map-search"></i>この辺で探す</button>
+    </section>
+
+    <section class="view" id="view-list" hidden>
+      <div class="list-head">
+        <div class="search"><i class="ti ti-search"></i><input id="q" type="search" placeholder="店名・ジャンル・タグで探す"></div>
+        <div class="row gap8 wrap">
+          <div class="seg" id="listFilter">
+            <button class="on" data-v="all">すべて</button>
+            <button data-v="want">行きたい</button>
+            <button data-v="went">行った</button>
+            <button data-v="hall"><i class="ti ti-crown hall-c"></i>百名店</button>
+          </div>
+          <select id="listSort" aria-label="並び順">
+            <option value="new">新しい順</option>
+            <option value="score">点数が高い順</option>
+            <option value="want">行きたい度順</option>
+            <option value="near">近い順</option>
+          </select>
+        </div>
+      </div>
+      <div id="listBody" class="cards"></div>
+    </section>
+
+    <section class="view" id="view-recs" hidden>
+      <div class="page-head"><h2>今週のおすすめ</h2><p class="muted" id="recsSub"></p></div>
+      <div id="recsBody" class="cards"></div>
+    </section>
+
+    <section class="view" id="view-memories" hidden>
+      <div class="page-head"><h2>思い出</h2></div>
+      <div id="memBody"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar glass">
+    <button class="tab on" data-view="map"><i class="ti ti-map-2"></i><span>マップ</span></button>
+    <button class="tab" data-view="list"><i class="ti ti-list-details"></i><span>リスト</span></button>
+    <button class="tab add" id="addBtn" aria-label="お店を追加"><span class="plus"><i class="ti ti-plus"></i></span></button>
+    <button class="tab" data-view="recs"><i class="ti ti-sparkles"></i><span>おすすめ</span></button>
+    <button class="tab" data-view="memories"><i class="ti ti-photo-heart"></i><span>思い出</span></button>
+  </nav>
+</div>
+
+<!-- ボトムシート -->
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true">
+  <div class="sheet-grip"></div>
+  <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
