@@ -206,10 +206,16 @@ const sameName = (a: string, b: string) => { const x = normName(a), y = normName
 
 // 食べログを店名で検索して 名前が合うお店のページを読む
 async function tabelogFind(name: string) {
-  const r = await fetch('https://tabelog.com/rstLst/?sw=' + encodeURIComponent(name.slice(0, 60)), { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
-  if (!r.ok) return null;
-  const html = await r.text();
-  const links = [...new Set([...html.matchAll(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//g)].map((m) => m[0]))].slice(0, 2);
+  // 全角スペースだと食べログが「見つからない」を返すので半角にそろえる。だめなら空白なしでもう一度
+  const clean = name.replace(/[\s　]+/g, ' ').trim().slice(0, 60);
+  let links: string[] = [];
+  for (const q of [...new Set([clean, clean.replace(/ /g, '')])]) {
+    const r = await fetch('https://tabelog.com/rstLst/?sw=' + encodeURIComponent(q), { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
+    if (!r.ok) continue;
+    const html = await r.text();
+    links = [...new Set([...html.matchAll(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//g)].map((m) => m[0]))].slice(0, 2);
+    if (links.length) break;
+  }
   for (const url of links) {
     const p = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
     if (!p.ok) continue;
