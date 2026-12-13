@@ -449,7 +449,7 @@ function openPlace(id) {
 
   $('#dRecord').onclick = () => openVisitForm(id);
   // 点数をつけ直す：いちばん新しい記録をなおす（記録がなければ 新しく記録する）
-  if ($('#dScore')) $('#dScore').onclick = () => { const last = vs[0]; last ? editVisit(last) : openVisitForm(id); };
+  if ($('#dScore')) $('#dScore').onclick = () => { const last = vs.find((x) => x.score != null); last && p.score != null ? editVisit(last) : scoreNow(id); };
   $$('[data-editvisit]', $('#sheetBody')).forEach((b) => b.onclick = () => editVisit(S.visits.find((x) => x.id === b.dataset.editvisit)));
   $('#dEdit').onclick = () => openPlaceForm(p);
   if ($('#dAgain')) $('#dAgain').onclick = async () => {
@@ -622,10 +622,14 @@ function openPlaceForm(place = null, opts = {}) {
         const off = f[key] === v && key !== 'status';
         f[key] = off ? null : v;
         $$('button', box).forEach((x) => x.classList.toggle('on', !off && x === b));
-        if (key === 'status') $('#fWantWrap').hidden = v !== 'want';
+        if (key === 'status') { $('#fWantWrap').hidden = v !== 'want'; saveLabel(); }
       }
     });
   });
+  // 「行った」で まだ点数がなければ 保存のあと そのまま点数へ
+  const needScore = () => f.status === 'went' && (!editing || (place.score == null && !placeVisits(place.id).some((x) => x.score != null)));
+  function saveLabel() { $('#fSave').innerHTML = needScore() ? '<i class="ti ti-arrow-right"></i>保存して点数をつける' : `<i class="ti ti-check"></i>${editing ? '保存する' : '追加する'}`; }
+  saveLabel();
   $('#fGenreChips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     $('#fGenre').value = $('#fGenre').value === b.dataset.g ? '' : b.dataset.g;
@@ -927,7 +931,7 @@ function openPlaceForm(place = null, opts = {}) {
     $('#fSave').disabled = false;
     if (res.error) { console.error(res.error); $('#fErr').textContent = '保存できませんでした：' + res.error.message; $('#fErr').hidden = false; return; }
     await loadAll();
-    if (!editing && row.status === 'went') { openVisitForm(res.data.id); toast('追加しました。記録もつけましょう'); }
+    if (needScore()) { scoreNow(res.data.id); toast(editing ? '保存しました。点数をつけましょう' : '追加しました。点数をつけましょう'); }
     else { openPlace(res.data.id); toast(editing ? '保存しました' : '追加しました'); }
     if (res.data.lat != null && !editing) S.map.setView([res.data.lat, res.data.lng], Math.max(S.map.getZoom(), 15));
   };
@@ -973,6 +977,17 @@ async function photoExif(file) {
     }
   } catch { /* 読めない写真 */ }
   return out;
+}
+
+// すぐ点数をつける（記録の画面を飛ばして くらべる画面へ。写真やひとことは あとから「なおす」で足せる）
+// 点数のない記録があれば それに点数をつける
+function scoreNow(pid) {
+  const p = placeById(pid); if (!p) return;
+  const open = placeVisits(pid).find((x) => x.score == null);
+  const v = open
+    ? { id: open.id, visited_on: open.visited_on, dishes: (open.dishes || []).join(' '), comment: open.comment || '', files: [], score: null }
+    : { visited_on: today(), dishes: '', comment: '', files: [] };
+  openCompare(p, v);
 }
 
 // 前の記録をなおす（点数・日付・食べたもの・ひとこと・写真の追加）
@@ -1279,7 +1294,7 @@ async function recAdd(r, status) {
   if (error) { toast('追加できませんでした'); renderRecs(); return; }
   await sb.from('recommendations').update({ status: 'added', place_id: data.id }).eq('id', r.id);
   await loadAll();
-  if (status === 'went') { openVisitForm(data.id); toast('行ったに入れました。記録もつけましょう'); }
+  if (status === 'went') { scoreNow(data.id); toast('行ったに入れました。点数をつけましょう'); }
   else { closeSheet(); toast(`「${r.name}」を行きたいに追加しました`); }
 }
 function recSkip(r) {
