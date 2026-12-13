@@ -122,24 +122,83 @@ async function readPostWithAI(text: string, imageUrl: string) {
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
 
-// 食べログなどのページに入っている お店のデータ（店名・住所・緯度経度）を読む
+// 曜日ごとの営業時間 → 「火〜日 17:00–23:00」のような短いメモ（曜日は 0=日 … 6=土）
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+function hoursMemo(byDay: Record<number, string>) {
+  const groups = new Map<string, number[]>();
+  for (const d of [1, 2, 3, 4, 5, 6, 0]) if (byDay[d]) groups.set(byDay[d], [...(groups.get(byDay[d]) ?? []), d]);
+  return [...groups].map(([h, ds]) => (groups.size === 1 && ds.length === 7 ? '' : ds.map((d) => WD[d]).join('') + ' ') + h).join(' / ').slice(0, 120);
+}
+
+// 食べログの「営業時間・定休日」の文章を読む：[月] 定休日 [火・水] 17:00 - 23:00 [月～金] … など
+function tabelogHours(text: string) {
+  const t = text.replace(/<[^>]+>/g, '\n').replace(/（L\.O\.[^）]*）|\(L\.O\.[^)]*\)/g, '').replace(/[ 　]+/g, ' ');
+  const closed = new Set<number>(), byDay: Record<number, string> = {};
+  for (const blk of t.split(/(?=\[[^\]]+\])/)) {
+    const head = blk.match(/^\[([^\]]+)\]/); if (!head) continue;
+    const h = head[1]; if (/祝/.test(h) && !/[月火水木金土日]/.test(h.replace(/祝.*/, ''))) continue;
+    const days = new Set<number>();
+    const rng = h.match(/([月火水木金土日])\s*[～〜~\-ー]\s*([月火水木金土日])/);
+    if (rng) { let i = WD.indexOf(rng[1]); const j = WD.indexOf(rng[2]); for (let k = 0; k < 7; k++) { days.add(i); if (i === j) break; i = (i + 1) % 7; } }
+    for (const ch of h.replace(/祝.*/, '')) if (WD.includes(ch)) days.add(WD.indexOf(ch));
+    const body = blk.slice(head[0].length).trim();
+    const times = [...body.matchAll(/(\d{1,2}:\d{2})\s*[-－～〜~]\s*(翌?\d{1,2}:\d{2})/g)].map((m) => m[1] + '–' + m[2]);
+    for (const d of days) {
+      if (/定休日/.test(body) && !times.length) closed.add(d);
+      else if (times.length) byDay[d] = times.join(', ');
+    }
+  }
+  // 「■ 定休日 水曜日」のような書き方
+  const mc = t.match(/定休日\s*\n?\s*([^\n\[]{1,40})/);
+  if (mc) for (const m of mc[1].matchAll(/(第\s*\d\s*)?([月火水木金土日])曜/g)) if (!m[1]) closed.add(WD.indexOf(m[2]));   // 「第3火曜」は毎週ではないので入れない
+  for (const d of closed) delete byDay[d];
+  if (!closed.size && !Object.keys(byDay).length) return null;
+  return { closed_days: [...closed].sort(), hours: hoursMemo(byDay) };
+}
+
+// 食べログなどのページに入っている お店のデータ（店名・住所・緯度経度・定休日）を読む
 function shopFromHtml(html: string) {
+  let shop: any = null, faq = '';
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     let d: any; try { d = JSON.parse(m[1]); } catch { continue; }
     const list = [d, ...(Array.isArray(d) ? d : []), ...(Array.isArray(d?.['@graph']) ? d['@graph'] : [])];
+    for (const o of list) for (const q of (o?.mainEntity && Array.isArray(o.mainEntity) ? o.mainEntity : [])) {
+      if (/営業時間|定休日/.test(String(q?.name ?? ''))) faq = String(q?.acceptedAnswer?.text ?? '');
+    }
     const x = list.find((o) => o && /Restaurant|FoodEstablishment|CafeOrCoffeeShop|BarOrPub|Bakery/.test(String(o['@type'] ?? '')) && o.name);
-    if (!x) continue;
+    if (!x || shop) continue;
     const a = x.address ?? {};
     const lat = Number(x.geo?.latitude), lng = Number(x.geo?.longitude);
     const addr = typeof a === 'string' ? a : [a.addressRegion, a.addressLocality, a.streetAddress].filter(Boolean).join('');
-    return {
+    shop = {
       name: dec(String(x.name)).slice(0, 80), address: dec(addr).slice(0, 120),
       lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
       type: dec(String(Array.isArray(x.servesCuisine) ? x.servesCuisine[0] ?? '' : x.servesCuisine ?? '')).slice(0, 30),
       gmaps_url: '',
     };
   }
-  return null;
+  if (shop && faq) { const oh = tabelogHours(faq); if (oh) Object.assign(shop, oh); }
+  return shop;
+}
+
+// Google のお店1軒の 定休日と営業時間（選んだお店だけ取る：検索のたびには取らない）
+async function googleHours(id: string) {
+  if (!/^[\w-]{10,}$/.test(id)) return null;
+  const r = await fetch('https://places.googleapis.com/v1/places/' + id + '?languageCode=ja', {
+    headers: { 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'regularOpeningHours' },
+  });
+  if (!r.ok) return null;
+  const periods = (await r.json()).regularOpeningHours?.periods;
+  if (!Array.isArray(periods) || !periods.length) return null;
+  if (periods.length === 1 && !periods[0].close) return { closed_days: [], hours: '24時間' };
+  const hm = (p: any) => (p.hour ?? 0) + ':' + String(p.minute ?? 0).padStart(2, '0');
+  const byDay: Record<number, string> = {};
+  for (const p of periods) {
+    const d = p.open?.day; if (typeof d !== 'number') continue;
+    const s = hm(p.open) + '–' + (p.close ? hm(p.close) : '');
+    byDay[d] = byDay[d] ? byDay[d] + ', ' + s : s;
+  }
+  return { closed_days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !byDay[d]), hours: hoursMemo(byDay) };
 }
 
 const normName = (s: string) => String(s ?? '').toLowerCase().replace(/[\s　・\-()（）]/g, '');
@@ -225,6 +284,9 @@ Deno.serve(async (req) => {
       const places = await searchPlaces(q, b.lat, b.lng);
       // 店名で探して Google に無ければ 食べログでも探す（「ラーメン 新宿」のような探し方では名前が合わないので出ない）
       return json({ places, alt: b.deep === false ? null : await notOnGoogle({ name: q }, places) });
+    }
+    if (b.action === 'hours') {
+      return json((await googleHours(String(b.id ?? ''))) ?? {});
     }
     if (b.action === 'peek') {
       // 共有されたリンクを開いて 行き先と題名だけ読む（決まったサイトだけ）

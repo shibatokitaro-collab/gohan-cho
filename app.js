@@ -577,7 +577,21 @@ function openPlaceForm(place = null, opts = {}) {
   if (f.lat != null) mk = S.miniMap.pin([f.lat, f.lng], pinHtml({ status: f.status, score: null }));
   S.miniMap.onClick((lat, lng) => setLoc(lat, lng));
 
+  // 定休日と営業時間を入れる（自分で選んだあとは上書きしない）
+  let daysTouched = f.closed_days.length > 0, autoHours = '';
+  $('[data-choice="closed_days"]', $('#sheetBody'))?.addEventListener('click', () => { daysTouched = true; });
+  const setHours = (h) => {
+    if (!h) return;
+    if (Array.isArray(h.closed_days) && !daysTouched) {
+      f.closed_days = h.closed_days.map(Number).sort();
+      $$('[data-choice="closed_days"] button', $('#sheetBody')).forEach((b) => b.classList.toggle('on', f.closed_days.includes(Number(b.dataset.v))));
+    }
+    const cur = $('#fHours').value.trim();
+    if (h.hours && (!cur || cur === autoHours)) { $('#fHours').value = h.hours; autoHours = h.hours; }
+  };
   const pick = (r) => {
+    setHours(r.closed_days ? r : null);
+    if (!r.closed_days && r.id) findPlace({ action: 'hours', id: r.id }).then(setHours).catch(() => {});
     $('#fName').value = r.name;
     if (r.gmaps_url) { $('#fGm').value = r.gmaps_url; f.gmaps_url = r.gmaps_url; }
     const g = guessGenre(r.type);
