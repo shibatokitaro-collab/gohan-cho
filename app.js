@@ -1,4 +1,4 @@
-/* ごはん帖 v0.1 */
+/* おみせ帖 v0.1 */
 'use strict';
 
 const cfg = window.GOHAN_CONFIG;
@@ -1006,7 +1006,7 @@ function openSettings() {
       <button class="btn primary block" id="sSave">保存</button>
       <p class="small muted">ログイン中：${esc(S.user.email)}</p>
       <button class="btn line block" id="sOut"><i class="ti ti-logout"></i>ログアウト</button>
-      <p class="hint">ごはん帖 v0.1</p>
+      <p class="hint">おみせ帖 v0.1</p>
     </div>`, { type: 'settings' });
   $('#sSave').onclick = async () => {
     const { error } = await sb.from('profiles').upsert({ id: S.user.id, display_name: $('#sName').value.trim() });

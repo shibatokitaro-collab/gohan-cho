@@ -1,4 +1,4 @@
-/* ごはん帖：地図の部品
+/* おみせ帖：地図の部品
    config.js に googleMapsKey があれば Google マップ、なければ（または読み込みに失敗したら）OpenStreetMap で表示する。
    app.js からはどちらでも同じ書き方で使えるようにしてある。 */
 'use strict';

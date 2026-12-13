@@ -1,6 +1,6 @@
 {
-  "name": "ごはん帖",
-  "short_name": "ごはん帖",
+  "name": "おみせ帖",
+  "short_name": "おみせ帖",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

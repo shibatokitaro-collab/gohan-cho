@@ -1,4 +1,4 @@
-﻿-- ごはん帖：毎朝のおすすめ（日本時間 7:00 ごろ）
+-- おみせ帖：毎朝のおすすめ（日本時間 7:00 ごろ）
 -- Supabase の SQL Editor に貼り付けて「Run」。何度実行しても大丈夫です。
 
 alter table public.recommendations add column if not exists batch text;
