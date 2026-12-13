@@ -146,6 +146,7 @@ async function start(user) {
   S.user = user;
   $('#login').hidden = true; $('#app').hidden = false;
   if (started) return; started = true;
+  await MapKit.ready;
   initMap();
   await sb.from('profiles').upsert({ id: user.id }, { onConflict: 'id', ignoreDuplicates: true });
   await loadAll();
@@ -205,58 +206,31 @@ function renderAll() {
 $$('.tab[data-view]').forEach((b) => b.addEventListener('click', () => {
   $$('.tab[data-view]').forEach((x) => x.classList.toggle('on', x === b));
   $$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + b.dataset.view; });
-  if (b.dataset.view === 'map') setTimeout(() => S.map.invalidateSize(), 0);
+  if (b.dataset.view === 'map') setTimeout(() => S.map && S.map.resize(), 0);
 }));
 $('#addBtn').addEventListener('click', () => openPlaceForm());
 $('#settingsBtn').addEventListener('click', openSettings);
 
 /* ---------- 地図 ---------- */
-// 地図の絵：OpenStreetMap 標準地図（無料・登録不要。出典表示が必要）
-function baseTiles(withCredit) {
-  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: withCredit ? '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' : '',
-    maxNativeZoom: 19, maxZoom: 20,
-  });
-}
-
+// 地図は map.js（Google マップ。使えないときは OpenStreetMap）
 function initMap() {
-  S.map = L.map('map', { zoomControl: false }).setView([35.6749, 139.7628], 13);
-  baseTiles(true).addTo(S.map);
-  S.cluster = L.markerClusterGroup({
-    showCoverageOnHover: false, maxClusterRadius: 44,
-    iconCreateFunction(c) {
-      const ms = c.getAllChildMarkers();
-      const went = ms.filter((m) => m.options.status === 'went').length;
-      const deg = Math.round((went / ms.length) * 360);
-      const bg = went && went < ms.length
-        ? `conic-gradient(var(--coral) 0 ${deg}deg, var(--honey) 0)`
-        : went ? 'var(--coral)' : 'var(--honey)';
-      return L.divIcon({ html: `<div class="cluster" style="background:${bg}">${ms.length}</div>`, className: 'pin-wrap', iconSize: [44, 44] });
-    },
-  });
-  S.map.addLayer(S.cluster);
+  S.map = MapKit.create($('#map'), { center: [35.6749, 139.7628], zoom: 13, credit: true });
 }
 
-function pinIcon(p) {
+function pinHtml(p) {
   const inner = p.status === 'went'
     ? (p.score != null ? `<b>${p.score}</b>` : '<i class="ti ti-check"></i>')
     : '<i class="ti ti-bookmark-filled"></i>';
-  return L.divIcon({ html: `<div class="pin ${p.status}${p.hall_at ? ' hall' : ''}">${inner}</div>`, className: 'pin-wrap', iconSize: [38, 38], iconAnchor: [19, 46] });
+  return `<div class="pin ${p.status}${p.hall_at ? ' hall' : ''}">${inner}</div>`;
 }
 
 function renderMap() {
-  if (!S.cluster) return;
-  S.cluster.clearLayers();
+  if (!S.map) return;
   const ps = visiblePlaces().filter((p) => p.lat != null && matchFilter(p, S.mapFilter));
-  ps.forEach((p) => {
-    const m = L.marker([p.lat, p.lng], { icon: pinIcon(p), status: p.status, title: p.name });
-    m.on('click', () => openPlace(p.id));
-    S.cluster.addLayer(m);
-  });
+  S.map.setPins(ps.map((p) => ({ lat: p.lat, lng: p.lng, html: pinHtml(p), status: p.status, title: p.name, onClick: () => openPlace(p.id) })));
   if (!S.fitted && ps.length) {
     S.fitted = true;
-    if (ps.length === 1) S.map.setView([ps[0].lat, ps[0].lng], 15);
-    else S.map.fitBounds(L.latLngBounds(ps.map((p) => [p.lat, p.lng])), { padding: [50, 50], maxZoom: 15 });
+    S.map.fit(ps.map((p) => [p.lat, p.lng]), { padding: 50, maxZoom: 15 });
   }
 }
 
@@ -271,9 +245,7 @@ function locate() {
     if (!navigator.geolocation) { toast('この端末では現在地が使えません'); return resolve(null); }
     navigator.geolocation.getCurrentPosition((pos) => {
       S.me = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      const icon = L.divIcon({ html: '<div class="me-dot"></div>', className: 'pin-wrap', iconSize: [18, 18] });
-      if (S.meMarker) S.meMarker.setLatLng([S.me.lat, S.me.lng]);
-      else S.meMarker = L.marker([S.me.lat, S.me.lng], { icon, interactive: false, zIndexOffset: 1000 }).addTo(S.map);
+      if (S.map) S.map.me(S.me);
       resolve(S.me);
     }, () => { toast('現在地を取得できませんでした。位置情報の許可を確認してください。', null, null, 4000); resolve(null); },
     { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
@@ -513,7 +485,7 @@ function openPlaceForm(place = null) {
       <label class="field"><span>店名</span><input id="fName" required value="${esc(f.name)}" placeholder="例：〇〇食堂"></label>
       <div class="field"><span>場所</span>
         <div class="minimap" id="fMap"></div>
-        <div class="row gap8" style="align-items:center"><span class="hint grow" id="fAddr">${f.address ? esc(f.address) : '上で探すか、地図をタップして場所を決めます'}</span>
+        <div class="row gap8" style="align-items:center"><span class="hint grow" id="fAddr">${f.address ? esc(f.address) : 'お店を探すか地図をタップして場所を決めます'}</span>
           <button type="button" class="btn line" id="fHere" aria-label="現在地"><i class="ti ti-current-location"></i></button></div>
       </div>
       <label class="field"><span>Googleマップのリンク（自動で入ります）</span>
@@ -527,7 +499,7 @@ function openPlaceForm(place = null) {
       <div class="field"><span>定休日</span>${choiceHtml('closed_days', DAYS.map((d, i) => [i, d]), f.closed_days)}</div>
       <div class="field"><span>予約</span>${choiceHtml('reservation', Object.entries(RES), f.reservation)}</div>
       <label class="field"><span>営業時間メモ</span><input id="fHours" value="${esc(f.hours)}" placeholder="例：11:30–14:00 / 17:30–22:00"></label>
-      <label class="field"><span>タグ（読点かスペースで区切る）</span><input id="fTags" value="${esc((f.tags || []).join('、'))}" placeholder="例：記念日、テラス"></label>
+      <label class="field"><span>タグ</span><input id="fTags" value="${esc((f.tags || []).join(' '))}" placeholder="例：記念日 テラス"></label>
       <label class="field"><span>参考リンク（食べログ・Instagramなど）</span><input id="fUrl" type="url" inputmode="url" value="${esc(f.url)}"></label>
       <label class="field"><span>メモ</span><textarea id="fMemo">${esc(f.memo)}</textarea></label>
       <p class="err" id="fErr" hidden></p>
@@ -559,13 +531,11 @@ function openPlaceForm(place = null) {
 
   // ミニ地図
   const center = f.lat != null ? [f.lat, f.lng] : S.me ? [S.me.lat, S.me.lng] : S.map.getCenter();
-  S.miniMap = L.map('fMap', { zoomControl: false, attributionControl: false }).setView(center, f.lat != null ? 16 : 14);
-  baseTiles(false).addTo(S.miniMap);
+  S.miniMap = MapKit.create($('#fMap'), { center, zoom: f.lat != null ? 16 : 14 });
   let mk = null;
   const setLoc = async (lat, lng, addr, zoom) => {
     f.lat = lat; f.lng = lng;
-    const icon = pinIcon({ status: f.status, score: null });
-    if (mk) mk.setLatLng([lat, lng]); else mk = L.marker([lat, lng], { icon }).addTo(S.miniMap);
+    if (mk) mk.move([lat, lng]); else mk = S.miniMap.pin([lat, lng], pinHtml({ status: f.status, score: null }));
     S.miniMap.setView([lat, lng], zoom || Math.max(S.miniMap.getZoom(), 16));
     if (addr) { f.address = addr; autoAddr = true; $('#fAddr').textContent = addr; }
     else if (autoAddr) {
@@ -574,9 +544,8 @@ function openPlaceForm(place = null) {
       if (r && f.lat === lat) { f.address = cleanAddr({ display_name: r.display_name }); $('#fAddr').textContent = f.address; }
     }
   };
-  if (f.lat != null) mk = L.marker([f.lat, f.lng], { icon: pinIcon({ status: f.status, score: null }) }).addTo(S.miniMap);
-  setTimeout(() => S.miniMap && S.miniMap.invalidateSize(), 250);
-  S.miniMap.on('click', (e) => setLoc(e.latlng.lat, e.latlng.lng));
+  if (f.lat != null) mk = S.miniMap.pin([f.lat, f.lng], pinHtml({ status: f.status, score: null }));
+  S.miniMap.onClick((lat, lng) => setLoc(lat, lng));
 
   const pick = (r) => {
     $('#fName').value = r.name;
@@ -590,7 +559,7 @@ function openPlaceForm(place = null) {
     $('#fResults').innerHTML = `<span class="hint ok"><i class="ti ti-check"></i>「${esc(r.name)}」を入れました</span>`;
   };
   const showHits = (rs, lead = '') => {
-    if (!rs.length) { $('#fResults').innerHTML = lead + '<span class="hint">見つかりませんでした。別の言葉で探すか、地図をタップしてください。</span>'; return; }
+    if (!rs.length) { $('#fResults').innerHTML = lead + '<span class="hint">見つかりませんでした。別の言葉で探すか地図をタップしてください</span>'; return; }
     $('#fResults').innerHTML = lead + rs.map((r, i) =>
       `<button type="button" data-i="${i}">${esc(r.name)}${r.type ? `<em>${esc(r.type)}</em>` : ''}<small>${esc(r.address)}</small></button>`).join('');
     $$('#fResults button').forEach((b) => b.onclick = () => pick(rs[b.dataset.i]));
@@ -630,7 +599,7 @@ function openPlaceForm(place = null) {
       $$('#fResults .chip-like').forEach((b) => b.onclick = () => { $('#fSearch').value = b.dataset.q; doSearch(); });
     } catch (err) {
       console.warn('screenshot', err);
-      $('#fResults').innerHTML = '<span class="hint">読み取れませんでした。少し待ってもう一度、または店名で探してください。</span>';
+      $('#fResults').innerHTML = '<span class="hint">読み取れませんでした。店名で探してみてください</span>';
     }
   };
   $('#fSearchBtn').onclick = doSearch;
@@ -643,7 +612,7 @@ function openPlaceForm(place = null) {
     const g = parseGmaps(url);
     if (g.name && !$('#fName').value.trim()) $('#fName').value = g.name;
     if (g.lat != null) { setLoc(g.lat, g.lng, null, 17); $('#fGmHint').textContent = 'リンクから場所を読み取りました'; }
-    else $('#fGmHint').textContent = 'リンクを保存しました。場所は下で探すか、地図をタップしてください';
+    else $('#fGmHint').textContent = 'リンクを保存しました。場所は上で探すか地図をタップしてください';
   };
   $('#fGm').addEventListener('change', onGm);
   $('#fGm').addEventListener('paste', () => setTimeout(onGm, 0));
@@ -688,10 +657,10 @@ function openVisitForm(pid, existing = null) {
             ${v.files.map((x, i) => `<div class="ph" style="background-image:url('${x.preview}')"><button type="button" data-rm="${i}" aria-label="写真を外す"><i class="ti ti-x"></i></button></div>`).join('')}
             <label class="pick-add"><i class="ti ti-camera-plus"></i><input type="file" accept="image/*" multiple hidden id="vFile"></label>
           </div></div>
-        <label class="field"><span>食べたもの（読点で区切る）</span><input id="vDishes" value="${esc(v.dishes)}" placeholder="例：炭火焼き鳥、親子丼"></label>
+        <label class="field"><span>食べたもの</span><input id="vDishes" value="${esc(v.dishes)}" placeholder="例：つくね 親子丼"></label>
         <label class="field"><span>ひとこと</span><textarea id="vComment" placeholder="どうだった？">${esc(v.comment)}</textarea></label>
         <button class="btn primary block" id="vNext"><i class="ti ti-arrows-left-right"></i>くらべて点数をつける</button>
-        <button class="btn ghost block" id="vNoScore">点数はあとで、記録だけ保存</button>
+        <button class="btn ghost block" id="vNoScore">点数なしで保存</button>
       </div>`, { type: 'visit', id: pid });
     const keep = () => { v.visited_on = $('#vDate').value || today(); v.dishes = $('#vDishes').value; v.comment = $('#vComment').value; };
     $('#vFile').onchange = (e) => {
@@ -713,7 +682,7 @@ function openCompare(p, v) {
   const stepBucket = () => {
     openSheet(`
       <div class="sheet-title"><button class="icon-btn" id="cBack" aria-label="戻る"><i class="ti ti-chevron-left"></i></button><h2 class="grow">点数をつける</h2>${closeBtn}</div>
-      <p class="cmp-q">${esc(p.name)}、どうだった？</p>
+      <p class="cmp-q">${esc(p.name)}はどうだった？</p>
       <div class="bucket">${Object.entries(BUCKETS).map(([k, b]) => `
         <button data-b="${k}"><i class="ti ${b.icon}" style="color:${b.color}"></i><span><b>${b.label}</b><span class="small muted">${b.min}〜${b.max}点のあたり</span></span></button>`).join('')}
       </div>`, { type: 'compare' });
@@ -767,7 +736,7 @@ function openCompare(p, v) {
     const nb = above && below ? `「${esc(above.name)}」（${above.score}）と「${esc(below.name)}」（${below.score}）のあいだ`
       : above ? `「${esc(above.name)}」（${above.score}）のすぐ下`
       : below ? `「${esc(below.name)}」（${below.score}）より上`
-      : C.tie != null ? '同じくらいのお店と同じ点数' : 'このあたりのお店はまだないので、まんなかの点数';
+      : C.tie != null ? '同じくらいのお店と同じ点数' : 'くらべるお店がまだないので真ん中の点数';
     openSheet(`
       <div class="sheet-title"><button class="icon-btn" id="cBack" aria-label="やり直す"><i class="ti ti-chevron-left"></i></button><h2 class="grow">ふたりの点数</h2>${closeBtn}</div>
       <div class="big-score"><span id="cVal">${C.score}</span><small>点</small></div>
@@ -801,7 +770,7 @@ async function saveVisit(p, v, score, btn) {
   btn.disabled = true; const label = btn.innerHTML;
   const set = (t) => { btn.innerHTML = `<i class="ti ti-loader-2"></i>${t}`; };
   set('保存中…');
-  const dishes = v.dishes.split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+  const dishes = v.dishes.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean);
   const { data: visit, error } = await sb.from('visits').insert({
     place_id: p.id, visited_on: v.visited_on, score, dishes, comment: v.comment.trim() || null,
   }).select().single();
@@ -866,18 +835,15 @@ async function openNearby() {
     $('#nOpen').onclick = () => { N.openToday = !N.openToday; render(); };
 
     // 地図：現在地・範囲の円・行きたいお店のピン
-    const mm = L.map('nMini', { zoomControl: false, attributionControl: false }).setView([me.lat, me.lng], 15);
+    const mm = MapKit.create($('#nMini'), { center: [me.lat, me.lng], zoom: 15 });
     S.miniMap = mm;
-    baseTiles(false).addTo(mm);
-    if (N.radius) L.circle([me.lat, me.lng], { radius: N.radius, color: '#E8466A', weight: 1.5, fillOpacity: 0.05, interactive: false }).addTo(mm);
-    L.circleMarker([me.lat, me.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#2D7FF9', fillOpacity: 1, interactive: false }).addTo(mm);
-    items.slice(0, 40).forEach(({ p }) => {
-      L.marker([p.lat, p.lng], { icon: pinIcon(p) }).addTo(mm).on('click', () => openPlace(p.id));
-    });
+    if (N.radius) mm.circle([me.lat, me.lng], N.radius);
+    mm.me(me);
+    items.slice(0, 40).forEach(({ p }) => mm.pin([p.lat, p.lng], pinHtml(p), { onClick: () => openPlace(p.id), title: p.name }));
     const fit = () => {
-      mm.invalidateSize();
-      if (N.radius) mm.fitBounds(L.latLng(me.lat, me.lng).toBounds(N.radius * 2), { padding: [8, 8] });
-      else if (items.length) mm.fitBounds(L.latLngBounds([[me.lat, me.lng], ...items.slice(0, 40).map(({ p }) => [p.lat, p.lng])]), { padding: [24, 24], maxZoom: 16 });
+      mm.resize();
+      if (N.radius) mm.fitCircle([me.lat, me.lng], N.radius);
+      else if (items.length) mm.fit([[me.lat, me.lng], ...items.slice(0, 40).map(({ p }) => [p.lat, p.lng])], { padding: 24, maxZoom: 16 });
     };
     fit(); setTimeout(fit, 300);
     $$('.near-item [data-pid]').forEach((b) => b.onclick = () => openPlace(b.dataset.pid));
@@ -885,7 +851,7 @@ async function openNearby() {
       closeSheet();
       $$('.tab[data-view]')[0].click();
       const pts = [[me.lat, me.lng], ...items.slice(0, 40).map(({ p }) => [p.lat, p.lng])];
-      setTimeout(() => S.map.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 16 }), 50);
+      setTimeout(() => S.map.fit(pts, { padding: 60, maxZoom: 16 }), 50);
     };
   };
   render();
@@ -934,7 +900,7 @@ $('#recsBody').addEventListener('click', async (e) => {
 function renderMemories() {
   const vs = S.visits.filter((v) => !S.hidden.has(v.id) && !S.hidden.has(v.place_id) && placeById(v.place_id))
     .sort((a, b) => b.visited_on.localeCompare(a.visited_on) || b.created_at.localeCompare(a.created_at));
-  if (!vs.length) { $('#memBody').innerHTML = '<div class="empty"><i class="ti ti-photo-heart"></i>行ったお店を記録すると、ここに思い出が並びます</div>'; return; }
+  if (!vs.length) { $('#memBody').innerHTML = '<div class="empty"><i class="ti ti-photo-heart"></i>行ったお店を記録するとここに思い出が並びます</div>'; return; }
   const groups = {};
   vs.forEach((v) => { const [y, m] = v.visited_on.split('-'); (groups[`${y}年${Number(m)}月`] ||= []).push(v); });
   $('#memBody').innerHTML = Object.entries(groups).map(([k, list]) => `

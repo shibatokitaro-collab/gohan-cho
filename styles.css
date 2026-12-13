@@ -239,3 +239,9 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .btn{min-width:0}
 .btn-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .btn-pair .btn{padding-left:10px;padding-right:10px}
+
+/* Google マップのピン（先端が地点にくるように） */
+.gpin{width:38px;height:46px;position:relative;cursor:pointer}
+.gpin .pin{position:absolute;top:0;left:0}
+.gme{transform:translateY(50%)}
+.gclu{transform:translateY(50%);cursor:pointer}
