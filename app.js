@@ -843,8 +843,10 @@ async function openNearby() {
         <a class="btn line" href="${esc(route)}" target="_blank" rel="noopener" aria-label="経路"><i class="ti ${d < 1500 ? 'ti-walk' : 'ti-train'}"></i>経路</a>
       </div>`;
     }).join('');
+    if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
     $('#sheetBody').innerHTML = `
       <div class="sheet-title"><h2>この辺で探す</h2>${closeBtn}</div>
+      <div class="minimap near-map" id="nMini"></div>
       <div class="row gap8 wrap" style="margin-bottom:12px">
         ${choiceHtml('radius', [[1000, '1km'], [3000, '3km'], [10000, '10km'], [0, 'すべて']], N.radius)}
         <div class="choice honey"><button type="button" id="nOpen" class="${N.openToday ? 'on' : ''}">今日やってる</button></div>
@@ -854,6 +856,22 @@ async function openNearby() {
       ${items.length ? '<button class="btn line block" id="nMap" style="margin-top:8px"><i class="ti ti-map-2"></i>地図で見る</button>' : ''}`;
     $('[data-choice="radius"]').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; N.radius = Number(b.dataset.v); render(); };
     $('#nOpen').onclick = () => { N.openToday = !N.openToday; render(); };
+
+    // 地図：現在地・範囲の円・行きたいお店のピン
+    const mm = L.map('nMini', { zoomControl: false, attributionControl: false }).setView([me.lat, me.lng], 15);
+    S.miniMap = mm;
+    baseTiles(false).addTo(mm);
+    if (N.radius) L.circle([me.lat, me.lng], { radius: N.radius, color: '#E8466A', weight: 1.5, fillOpacity: 0.05, interactive: false }).addTo(mm);
+    L.circleMarker([me.lat, me.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#2D7FF9', fillOpacity: 1, interactive: false }).addTo(mm);
+    items.slice(0, 40).forEach(({ p }) => {
+      L.marker([p.lat, p.lng], { icon: pinIcon(p) }).addTo(mm).on('click', () => openPlace(p.id));
+    });
+    const fit = () => {
+      mm.invalidateSize();
+      if (N.radius) mm.fitBounds(L.latLng(me.lat, me.lng).toBounds(N.radius * 2), { padding: [8, 8] });
+      else if (items.length) mm.fitBounds(L.latLngBounds([[me.lat, me.lng], ...items.slice(0, 40).map(({ p }) => [p.lat, p.lng])]), { padding: [24, 24], maxZoom: 16 });
+    };
+    fit(); setTimeout(fit, 300);
     $$('.near-item [data-pid]').forEach((b) => b.onclick = () => openPlace(b.dataset.pid));
     if ($('#nMap')) $('#nMap').onclick = () => {
       closeSheet();

@@ -152,6 +152,7 @@ main{flex:1;position:relative;overflow:hidden}
 .choice.coral button.on{background:var(--coral)}
 .choice.honey button.on{background:var(--honey);color:var(--ink)}
 .minimap{height:200px;border-radius:var(--r-sm);overflow:hidden;border:1.5px solid var(--line);position:relative}
+.near-map{height:230px;margin-bottom:12px}
 .geo-results{display:grid;gap:4px}
 .geo-results button{text-align:left;padding:10px 12px;border-radius:var(--r-sm);background:var(--card);font-size:14px;min-height:44px}
 .geo-results button small{display:block;color:var(--muted);font-size:12px}
