@@ -103,6 +103,18 @@ Deno.serve(async (req) => {
       if (!q) return json({ places: [] });
       return json({ places: await searchPlaces(q, b.lat, b.lng) });
     }
+    if (b.action === 'peek') {
+      // 共有されたリンクを開いて 行き先と題名だけ読む（決まったサイトだけ）
+      const u = new URL(String(b.url ?? ''));
+      const ok = /(^|\.)(goo\.gl|google\.[a-z.]+|tabelog\.com|hotpepper\.jp|retty\.me|ikyu\.com|hitosara\.com|gnavi\.co\.jp)$/.test(u.hostname);
+      if (!ok || u.protocol !== 'https:') return json({ error: 'このリンクは読めません' }, 400);
+      const r = await fetch(u.toString(), { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', 'accept-language': 'ja' } });
+      const html = (await r.text()).slice(0, 200000);
+      const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
+      const tt = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+      return json({ final: r.url, title: dec((og?.[1] ?? tt?.[1] ?? '').slice(0, 200)) });
+    }
     if (b.action === 'screenshot') {
       const image = String(b.image ?? '');
       if (!image || image.length > 6000000) return json({ error: '画像が大きすぎるか空です' }, 400);

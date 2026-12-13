@@ -151,7 +151,19 @@ async function start(user) {
   await sb.from('profiles').upsert({ id: user.id }, { onConflict: 'id', ignoreDuplicates: true });
   await loadAll();
   subscribe();
+  const share = sessionStorage.getItem('gohan-share');
+  if (share) { sessionStorage.removeItem('gohan-share'); openPlaceForm(null, { share }); }
 }
+
+// 共有ボタンから ?share=… で開かれたら 中身をとっておいて アドレスはきれいにする
+(() => {
+  const q = new URLSearchParams(location.search);
+  const share = [q.get('share'), q.get('text'), q.get('url')].filter(Boolean).join('\n').trim();
+  if (share) {
+    sessionStorage.setItem('gohan-share', share.slice(0, 2000));
+    history.replaceState(null, '', location.pathname);
+  }
+})();
 
 /* ---------- データ ---------- */
 async function loadAll() {
@@ -469,7 +481,20 @@ function choiceHtml(name, items, value, cls = '') {
     `<button type="button" data-v="${v}" class="${(Array.isArray(value) ? value.includes(v) : value === v) ? 'on' : ''}">${label}</button>`).join('')}</div>`;
 }
 
-function openPlaceForm(place = null) {
+// 共有された文字を「リンク」と「探す言葉」に分ける
+function parseShare(text) {
+  const urls = (text.match(/https?:\/\/[^\s"'<>]+/g) || []).map((u) => u.replace(/[)\]、。]+$/, ''));
+  const gmaps = urls.find((u) => /(google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.)/.test(u)) || '';
+  const link = urls.find((u) => u !== gmaps) || '';
+  const lines = text.replace(/https?:\/\/[^\s]+/g, '\n').split(/\n+/).map((s) => s.trim())
+    .filter((s) => s && !/^(〒|\d{3}-\d{4}|日本、)/.test(s) && !/^(Google ?マップ|Instagram|TikTok)/i.test(s));
+  let query = (lines[0] || '').replace(/[「」『』]/g, '').slice(0, 60);
+  if (!query && gmaps) query = parseGmaps(gmaps).name || '';
+  const ig = link.match(/instagram\.com\/([A-Za-z0-9._]+)\/?$/);   // プロフィールのリンクなら名前に
+  return { gmaps, link, query, via: ig ? ig[1] : '' };
+}
+
+function openPlaceForm(place = null, opts = {}) {
   const editing = !!place;
   const f = place ? { ...place, tags: [...(place.tags || [])], closed_days: [...(place.closed_days || [])] }
     : { name: '', status: 'want', want_level: 2, budget: null, genre: '', closed_days: [], reservation: null, tags: [], hours: '', url: '', gmaps_url: '', memo: '', address: '', lat: null, lng: null };
@@ -621,6 +646,31 @@ function openPlaceForm(place = null) {
   };
   $('#fGm').addEventListener('change', onGm);
   $('#fGm').addEventListener('paste', () => setTimeout(onGm, 0));
+
+  // 共有ボタン（iPhoneのショートカット）から届いた文字やリンク
+  if (opts.share) {
+    const sh = parseShare(opts.share);
+    if (sh.gmaps) { $('#fGm').value = sh.gmaps; onGm(); }
+    if (sh.link) $('#fUrl').value = sh.link;
+    if (sh.via) $('#fVia').value = sh.via;
+    const noName = () => { $('#fResults').innerHTML = '<span class="hint">リンクを受け取りました。店名を入れて探すか「スクショから探す」を使ってください</span>'; };
+    if (sh.query) { $('#fSearch').value = sh.query; doSearch(); }
+    else if (sh.gmaps || /tabelog|hotpepper|retty|ikyu|hitosara|gnavi/.test(sh.link)) {
+      // 店名のないリンクだけ届いたときは リンク先の題名から店名を読む
+      $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>リンクを読んでいます…</span>';
+      findPlace({ action: 'peek', url: sh.gmaps || sh.link }).then((d) => {
+        let name = '';
+        if (sh.gmaps) {
+          const g = parseGmaps(d.final || '');
+          if (d.final) { $('#fGm').value = d.final; onGm(); }
+          name = g.name || (d.title || '').replace(/\s*[-–]\s*Google\s*マップ.*$/i, '').replace(/^Google\s*マップ$/i, '');
+        } else {
+          name = (d.title || '').split(/\s*[（(]|\s+[-–|｜]\s+/)[0];
+        }
+        if (name) { $('#fSearch').value = name.slice(0, 60); doSearch(); } else noName();
+      }).catch(noName);
+    } else noName();
+  }
 
   $('#fSave').onclick = async () => {
     const name = $('#fName').value.trim();
