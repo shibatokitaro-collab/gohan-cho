@@ -293,8 +293,16 @@ $('#listSort').addEventListener('change', async (e) => {
   renderList();
 });
 
+// 住所から「千代田区」「市川市」などの短い地名だけ取り出す
+function shortArea(addr) {
+  if (!addr) return '';
+  const a = addr.replace(/^(日本、?)?(〒?\d{3}-?\d{4}\s*)?/, '').replace(/^(東京都|北海道|(京都|大阪)府|.{2,3}県)/, '');
+  const m = a.match(/^(.+?[市区町村])/);
+  return m ? m[1].replace(/^.+?郡/, '') : a.slice(0, 8);
+}
+
 function placeCard(p, right = '') {
-  const meta = [p.genre, p.budget ? BUDGET[p.budget] : '', p.address].filter(Boolean).join(' · ');
+  const meta = [p.genre, p.budget ? BUDGET[p.budget] : '', shortArea(p.address)].filter(Boolean).join(' · ');
   const side = right || (p.status === 'went'
     ? (p.score != null ? `<div class="score">${p.score}<small>点</small></div>` : '')
     : hearts(p.want_level));
@@ -374,12 +382,12 @@ function openPlace(id) {
       <a class="gm-btn" href="${esc(g.page)}" target="_blank" rel="noopener"><i class="ti ti-building-store"></i>お店のページ</a>
     </div>
     <div class="row gap8">
-      <button class="btn primary grow" id="dRecord"><i class="ti ti-pencil-heart"></i>${p.status === 'went' ? 'また行った！記録する' : '行った！記録する'}</button>
+      <button class="btn primary grow" id="dRecord"><i class="ti ti-pencil-heart"></i>${p.status === 'went' ? 'また行った！' : '行った！記録する'}</button>
       <button class="btn line" id="dEdit"><i class="ti ti-edit"></i>編集</button>
     </div>
-    ${p.status === 'went' ? `<div class="row gap8" style="margin-top:10px">
-      <button class="btn ${p.again ? 'honey' : 'line'} grow" id="dAgain"><i class="ti ti-repeat"></i>${p.again ? 'また行きたい' : 'また行きたい？'}</button>
-      <button class="btn ${p.hall_at ? 'hall-on' : 'line'} grow" id="dHall"><i class="ti ti-crown"></i>${p.hall_at ? '百名店' : '百名店に認定'}</button></div>` : ''}
+    ${p.status === 'went' ? `<div class="btn-pair" style="margin-top:10px">
+      <button class="btn ${p.again ? 'honey' : 'line'}" id="dAgain"><i class="ti ${p.again ? 'ti-heart-filled' : 'ti-heart'}"></i>また行きたい</button>
+      <button class="btn ${p.hall_at ? 'hall-on' : 'line'}" id="dHall"><i class="ti ti-crown"></i>${p.hall_at ? '百名店' : '百名店に入れる'}</button></div>` : ''}
     ${rows.length ? `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
     ${vs.length ? `<div class="section-h"><i class="ti ti-notebook"></i>記録（${vs.length}）</div>${visitsHtml}` : ''}
     <div class="row" style="justify-content:center;margin-top:18px"><button class="btn ghost" id="dDelete"><i class="ti ti-trash"></i>このお店を削除</button></div>
@@ -499,7 +507,7 @@ function openPlaceForm(place = null) {
       <div class="field"><span>お店を探す</span>
         <div class="row gap8"><input id="fSearch" class="grow" type="search" enterkeyhint="search" placeholder="店名で探す（例：鳥貴族 有楽町）" style="min-height:46px;border-radius:12px;border:1.5px solid var(--line);padding:10px 12px;background:#fff">
           <button type="button" class="btn line" id="fSearchBtn" aria-label="探す"><i class="ti ti-search"></i></button></div>
-        <label class="btn line block shot-btn"><i class="ti ti-photo-search"></i>スクショから探す（インスタ・Xなど）<input type="file" accept="image/*" hidden id="fShot"></label>
+        <label class="btn line block shot-btn"><i class="ti ti-photo-search"></i>スクショから探す（インスタ・X）<input type="file" accept="image/*" hidden id="fShot"></label>
         <div class="geo-results" id="fResults"></div>
       </div>
       <label class="field"><span>店名</span><input id="fName" required value="${esc(f.name)}" placeholder="例：〇〇食堂"></label>
@@ -960,6 +968,53 @@ function openSettings() {
     await loadAll(); closeSheet(); toast('保存しました');
   };
   $('#sOut').onclick = async () => { await sb.auth.signOut(); };
+}
+
+/* ---------- 日本語の改行を自然に ----------
+   文節の切れ目にだけ改行の候補（<wbr>）を入れる。CSS の word-break: keep-all と組み合わせて、
+   「有楽|町店」のような単語の途中での改行を防ぐ。 */
+const SEG = window.Intl?.Segmenter ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
+const phraseDone = new WeakSet();
+const NO_BREAK_BEFORE = /^[ぁ-ゟ]{1,2}$|^[、。，．・：！？!?）」』】〕…ー〜~\-\s]+$/; // 助詞・句読点・閉じかっこの前では切らない
+function phrasify(node) {
+  if (!SEG) return;
+  const tw = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
+    acceptNode: (t) => {
+      if (phraseDone.has(t) || t.textContent.length < 8 || !/[぀-ヿ一-鿿]/.test(t.textContent)) return NodeFilter.FILTER_REJECT;
+      const el = t.parentElement;
+      if (!el || el.closest('input, textarea, script, style, .leaflet-container, .ti')) return NodeFilter.FILTER_REJECT;
+      // ボタンなど flex/grid の箱の中の文字を分けると、ばらばらに並んでしまうので触らない
+      if (/flex|grid/.test(getComputedStyle(el).display)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const list = []; let t;
+  while ((t = tw.nextNode())) list.push(t);
+  list.forEach((text) => {
+    const segs = [...SEG.segment(text.textContent)].map((s) => s.segment);
+    const parts = [];
+    segs.forEach((s, i) => {
+      if (i > 0 && !NO_BREAK_BEFORE.test(s) && !/^[（「『【〔(]$/.test(segs[i - 1])) parts.push(null);
+      parts.push(s);
+    });
+    if (!parts.includes(null)) { phraseDone.add(text); return; }
+    const frag = document.createDocumentFragment();
+    let buf = '';
+    parts.forEach((x) => {
+      if (x === null) { if (buf) { const tn = document.createTextNode(buf); phraseDone.add(tn); frag.appendChild(tn); buf = ''; } frag.appendChild(document.createElement('wbr')); }
+      else buf += x;
+    });
+    if (buf) { const tn = document.createTextNode(buf); phraseDone.add(tn); frag.appendChild(tn); }
+    text.replaceWith(frag);
+  });
+}
+if (SEG) {
+  document.documentElement.classList.add('phrase');
+  phrasify(document.body);
+  new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+    if (n.nodeType === 1 && n.tagName !== 'WBR') phrasify(n);
+    else if (n.nodeType === 3 && !phraseDone.has(n) && n.parentElement) phrasify(n.parentElement);
+  }))).observe(document.body, { childList: true, subtree: true });
 }
 
 init();

@@ -176,7 +176,7 @@ main{flex:1;position:relative;overflow:hidden}
 .gm-btn i{font-size:24px;color:var(--ink)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:14px;background:var(--card);border-radius:var(--r);padding:12px 14px;box-shadow:var(--shadow);margin:12px 0}
 .kv dt{color:var(--muted);font-weight:700}
-.kv dd{margin:0;word-break:break-all}
+.kv dd{margin:0;overflow-wrap:anywhere}
 .kv a{color:var(--coral)}
 .visit{background:var(--card);border-radius:var(--r);padding:12px 14px;box-shadow:var(--shadow);margin:10px 0}
 .photos{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:8px}
@@ -230,3 +230,12 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
   .sheet{left:auto;right:24px;bottom:24px;top:24px;max-height:none;border-radius:26px;width:440px}
   .sheet-grip{display:none}
 }
+
+/* ---------- 改行の調整 ---------- */
+/* 文節の切れ目（<wbr>）でだけ改行する。長すぎる語は最後の手段で折り返す */
+html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
+/* ボタン・チップ・バッジは1行に収める */
+.btn,.gm-btn,.badge,.chip,.choice button,.seg button,.tab,.icon-btn{white-space:nowrap}
+.btn{min-width:0}
+.btn-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-pair .btn{padding-left:10px;padding-right:10px}
