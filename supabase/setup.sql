@@ -19,7 +19,7 @@ create table if not exists public.places (
   lng double precision,
   address text,
   genre text,
-  budget smallint check (budget between 1 and 4),        -- 1:〜1,000円 2:〜3,000円 3:〜5,000円 4:それ以上
+  budget smallint check (budget between 1 and 4),        -- 1:〜1,500円 2:〜3,000円 3:〜5,000円 4:それ以上
   hours text,                                            -- 営業時間メモ
   closed_days smallint[] not null default '{}',          -- 定休日 0=日〜6=土
   reservation text check (reservation in ('none','recommended','required')),

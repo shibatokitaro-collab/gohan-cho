@@ -11,7 +11,7 @@ const S = {
   map: null, cluster: null, meMarker: null, miniMap: null, fitted: false,
 };
 
-const BUDGET = { 1: '〜1,000円', 2: '〜3,000円', 3: '〜5,000円', 4: '5,000円〜' };
+const BUDGET = { 1: '〜1,500円', 2: '〜3,000円', 3: '〜5,000円', 4: '5,000円〜' };
 const DAYS = ['日', '月', '火', '水', '木', '金', '土'];
 const RES = { none: '予約なしでOK', recommended: '予約がおすすめ', required: '要予約' };
 const GENRES = ['和食', '寿司', '焼肉', 'ラーメン', '中華', 'イタリアン', 'フレンチ', '洋食', 'カフェ', '居酒屋', 'カレー', 'アジア', 'スイーツ', 'バー'];
@@ -211,11 +211,17 @@ $('#addBtn').addEventListener('click', () => openPlaceForm());
 $('#settingsBtn').addEventListener('click', openSettings);
 
 /* ---------- 地図 ---------- */
+// 地図の絵：OpenStreetMap 標準地図（無料・登録不要。出典表示が必要）
+function baseTiles(withCredit) {
+  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: withCredit ? '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' : '',
+    maxNativeZoom: 19, maxZoom: 20,
+  });
+}
+
 function initMap() {
   S.map = L.map('map', { zoomControl: false }).setView([35.6749, 139.7628], 13);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 20,
-  }).addTo(S.map);
+  baseTiles(true).addTo(S.map);
   S.cluster = L.markerClusterGroup({
     showCoverageOnHover: false, maxClusterRadius: 44,
     iconCreateFunction(c) {
@@ -546,7 +552,7 @@ function openPlaceForm(place = null) {
   // ミニ地図
   const center = f.lat != null ? [f.lat, f.lng] : S.me ? [S.me.lat, S.me.lng] : S.map.getCenter();
   S.miniMap = L.map('fMap', { zoomControl: false, attributionControl: false }).setView(center, f.lat != null ? 16 : 14);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 20 }).addTo(S.miniMap);
+  baseTiles(false).addTo(S.miniMap);
   let mk = null;
   const setLoc = async (lat, lng, addr, zoom) => {
     f.lat = lat; f.lng = lng;
