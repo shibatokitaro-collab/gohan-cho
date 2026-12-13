@@ -312,6 +312,27 @@ Deno.serve(async (req) => {
       // 店名で探して Google に無ければ 食べログでも探す（「ラーメン 新宿」のような探し方では名前が合わないので出ない）
       return json({ places, alt: b.deep === false ? null : await notOnGoogle({ name: q }, places) });
     }
+    if (b.action === 'nearby') {
+      // 写真の撮影場所のまわりにある 飲食店（近い順）
+      if (typeof b.lat !== 'number' || typeof b.lng !== 'number') return json({ places: [] });
+      const r = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
+          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName' },
+        body: JSON.stringify({
+          includedTypes: ['restaurant', 'cafe', 'bar', 'bakery', 'meal_takeaway', 'coffee_shop', 'food_court'],
+          maxResultCount: 10, rankPreference: 'DISTANCE', languageCode: 'ja', regionCode: 'JP',
+          locationRestriction: { circle: { center: { latitude: b.lat, longitude: b.lng }, radius: 120 } },
+        }),
+      });
+      if (!r.ok) return json({ places: [] });
+      const d = await r.json();
+      return json({ places: (d.places ?? []).map((p: any) => ({
+        id: p.id, name: p.displayName?.text ?? '',
+        address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''),
+        lat: p.location?.latitude, lng: p.location?.longitude, gmaps_url: p.googleMapsUri ?? '', type: p.primaryTypeDisplayName?.text ?? '',
+      })) });
+    }
     if (b.action === 'tabelog') {
       // 食べログのスコア・予約可否・営業時間（リンクが分かっていれば そのページ。なければ店名と場所で探す）
       const url = String(b.url ?? '');

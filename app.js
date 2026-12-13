@@ -581,6 +581,7 @@ function openPlaceForm(place = null, opts = {}) {
         <div class="row gap8"><input id="fSearch" class="grow" type="search" enterkeyhint="search" placeholder="店名で探す（例：鳥貴族 有楽町）" style="min-height:46px;border-radius:12px;border:1.5px solid var(--line);padding:10px 12px;background:#fff">
           <button type="button" class="btn line" id="fSearchBtn" aria-label="探す"><i class="ti ti-search"></i></button></div>
         <label class="btn line block shot-btn"><i class="ti ti-photo-search"></i>スクショから探す（インスタ・X）<input type="file" accept="image/*" hidden id="fShot"></label>
+        <label class="btn line block shot-btn"><i class="ti ti-map-pin-search"></i>写真の撮影場所から探す<input type="file" accept="image/*" hidden id="fGeo"></label>
         <div class="geo-results" id="fResults"></div>
       </div>
       <label class="field"><span>店名</span><input id="fName" required value="${esc(f.name)}" placeholder="例：〇〇食堂"></label>
@@ -780,6 +781,25 @@ function openPlaceForm(place = null, opts = {}) {
       $('#fResults').innerHTML = '<span class="hint">読み取れませんでした。店名で探してみてください</span>';
     }
   };
+  // 料理の写真の撮影場所 → まわりのお店を近い順に候補として出す
+  $('#fGeo').onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    const x = await photoExif(file);
+    if (x.lat == null) {
+      $('#fResults').innerHTML = '<span class="hint">この写真には撮影場所が入っていませんでした。iPhoneのカメラで撮った写真でどうぞ（送られてきた写真やスクショには入っていないことが多いです）</span>';
+      return;
+    }
+    $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>撮影場所のまわりのお店を探しています…</span>';
+    try {
+      const d = await findPlace({ action: 'nearby', lat: x.lat, lng: x.lng });
+      const when = x.date ? `${fmtDate(x.date)}に` : '';
+      if (!d.places?.length) { $('#fResults').innerHTML = `<span class="hint">撮影場所（${when}撮影）の近くにお店が見つかりませんでした。地図をタップするか店名で探してください</span>`; setLoc(x.lat, x.lng, null, 18); return; }
+      showHits(d.places, `<span class="hint ok"><i class="ti ti-map-pin"></i>${when}撮った場所に近い順です</span>`);
+    } catch (err) {
+      console.warn('nearby', err);
+      $('#fResults').innerHTML = '<span class="hint">探せませんでした。少し待ってもう一度どうぞ</span>';
+    }
+  };
   // AI が読み取ったお店を出す（スクショ・SNS の投稿リンク 共通）
   function showFound(d, emptyMsg) {
     const found = d.found || [];
@@ -915,10 +935,13 @@ function openPlaceForm(place = null, opts = {}) {
 
 /* ---------- 記録をつける ---------- */
 // 写真の撮影日（JPEG の Exif）を 'YYYY-MM-DD' で返す。読めなければ null
-async function photoDate(file) {
+async function photoDate(file) { return (await photoExif(file)).date; }
+// 写真の撮影日と撮影場所 { date, lat, lng }（無いものは null）
+async function photoExif(file) {
+  const out = { date: null, lat: null, lng: null };
   try {
     const b = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
-    if (b.getUint16(0) !== 0xFFD8) return null;
+    if (b.getUint16(0) !== 0xFFD8) return out;
     let o = 2;
     while (o + 4 < b.byteLength) {
       const mk = b.getUint16(o), len = b.getUint16(o + 2);
@@ -932,13 +955,24 @@ async function photoDate(file) {
         if (ifd0[0x8769]) { const ex = tags(u32(ifd0[0x8769] + 8)); if (ex[0x9003]) s = str(ex[0x9003]); }
         if (!s && ifd0[0x0132]) s = str(ifd0[0x0132]);
         const m = s.match(/^(\d{4}):(\d{2}):(\d{2})/);
-        return m && m[1] !== '0000' ? `${m[1]}-${m[2]}-${m[3]}` : null;
+        if (m && m[1] !== '0000') out.date = `${m[1]}-${m[2]}-${m[3]}`;
+        // 撮影場所（GPS）：度・分・秒の分数3つ
+        if (ifd0[0x8825]) {
+          const g = tags(u32(ifd0[0x8825] + 8));
+          const dms = (e) => { const off = u32(e + 8); let v = 0; for (let i = 0; i < 3; i++) { const n = u32(off + i * 8), dd = u32(off + i * 8 + 4); v += (dd ? n / dd : 0) / [1, 60, 3600][i]; } return v; };
+          const ref = (e) => String.fromCharCode(b.getUint8(t + e + 8));
+          if (g[2] && g[4]) {
+            const lat = dms(g[2]) * (g[1] && ref(g[1]) === 'S' ? -1 : 1), lng = dms(g[4]) * (g[3] && ref(g[3]) === 'W' ? -1 : 1);
+            if (lat || lng) { out.lat = lat; out.lng = lng; }
+          }
+        }
+        return out;
       }
-      if ((mk & 0xFF00) !== 0xFF00) return null;
+      if ((mk & 0xFF00) !== 0xFF00) return out;
       o += 2 + len;
     }
   } catch { /* 読めない写真 */ }
-  return null;
+  return out;
 }
 
 // 前の記録をなおす（点数・日付・食べたもの・ひとこと・写真の追加）
