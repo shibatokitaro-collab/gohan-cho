@@ -598,14 +598,42 @@ function openPlaceForm(place = null, opts = {}) {
 
   // auto：共有から来たときは いちばん合う候補をそのまま入れる
   const sameName = (a, b) => { const n = (s) => String(s).toLowerCase().replace(/[\s　・\-()（）]/g, ''); const x = n(a), y = n(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
-  const doSearch = async (auto) => {
+  const isShopLink = (s) => /^https:\/\/[^\s]*(tabelog\.com|hotpepper\.jp|retty\.me|ikyu\.com|hitosara\.com|gnavi\.co\.jp)\/\S*$/.test(s);
+  // 食べログなどのリンク：ページのお店データを読んでから Google で探す。Google に無い新しい店は 食べログの場所で入れる
+  const fromShopLink = async (url, nameHint = '') => {
+    $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>リンクを読んでいます…</span>';
+    if (!$('#fUrl').value.trim()) $('#fUrl').value = url;
+    let d = {};
+    try { d = await findPlace({ action: 'peek', url }); } catch (_) { d = {}; }
+    const name = d.place?.name || nameHint || (d.title || '').split(/\s*[（(]|\s+[-–|｜]\s+/)[0];
+    if (!name) { $('#fResults').innerHTML = '<span class="hint">リンクから店名を読めませんでした。店名を入れて探してください</span>'; return; }
+    $('#fSearch').value = name.slice(0, 60); $('#fName').value = name.slice(0, 60);
+    doSearch(true, d.place && d.place.lat != null ? d.place : null);
+  };
+  const doSearch = async (auto, alt = null) => {
     const q = $('#fSearch').value.trim() || $('#fName').value.trim(); if (!q) return;
+    if (auto !== true && isShopLink(q)) { $('#fSearch').value = ''; return fromShopLink(q); }
     $('#fSearch').blur();
     $('#fResults').innerHTML = '<span class="hint">探しています…</span>';
     try {
-      const d = await findPlace({ action: 'search', q, ...near() });
-      const rs = d.places || [];
-      if (auto === true && rs.length && (rs.length === 1 || sameName(rs[0].name, q))) {
+      let rs = [];
+      try { rs = (await findPlace({ action: 'search', q, ...near() })).places || []; } catch (e) { if (!alt) throw e; }
+      const hit = rs.length && (rs.length === 1 || sameName(rs[0].name, q));
+      if (alt && !(hit && sameName(rs[0].name, alt.name))) {
+        // Google にまだ無いお店（オープンしたばかり など）は 食べログのデータで入れる
+        pick(alt);
+        $('#fResults').insertAdjacentHTML('beforeend', ' <span class="hint">（Googleにまだ無いので 食べログの場所で入れました）</span>');
+        if (rs.length) {
+          $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">Googleの候補を見る</button>');
+          $('#fOther').onclick = () => showHits(rs);
+        }
+        return;
+      }
+      if (!rs.length && auto !== true) {
+        $('#fResults').innerHTML = '<span class="hint">見つかりませんでした。新しいお店なら 食べログのページのリンクを ここに貼って探すと見つかります</span>';
+        return;
+      }
+      if (auto === true && hit) {
         pick(rs[0]);
         if (rs.length > 1) {
           $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">ちがうお店</button>');
@@ -711,8 +739,9 @@ function openPlaceForm(place = null, opts = {}) {
           if (!$('#fName').value.trim() && d.found?.[0]?.name) $('#fName').value = d.found[0].name;
         })
         .catch(() => { $('#fResults').innerHTML = '<span class="hint">投稿を読めませんでした。スクショを撮って「スクショから探す」を押してください</span>'; });
-    } else if (sh.query) { $('#fSearch').value = sh.query; $('#fName').value = sh.query; doSearch(true); }
-    else if (sh.gmaps || /tabelog|hotpepper|retty|ikyu|hitosara|gnavi/.test(sh.link)) {
+    } else if (!sh.gmaps && sh.link && isShopLink(sh.link)) fromShopLink(sh.link, sh.query || '');
+    else if (sh.query) { $('#fSearch').value = sh.query; $('#fName').value = sh.query; doSearch(true); }
+    else if (sh.gmaps) {
       // 店名のないリンクだけ届いたときは リンク先の題名から店名を読む
       $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>リンクを読んでいます…</span>';
       findPlace({ action: 'peek', url: sh.gmaps || sh.link }).then((d) => {

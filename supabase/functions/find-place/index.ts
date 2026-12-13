@@ -173,11 +173,29 @@ Deno.serve(async (req) => {
       const ok = /(^|\.)(goo\.gl|google\.[a-z.]+|tabelog\.com|hotpepper\.jp|retty\.me|ikyu\.com|hitosara\.com|gnavi\.co\.jp)$/.test(u.hostname);
       if (!ok || u.protocol !== 'https:') return json({ error: 'このリンクは読めません' }, 400);
       const r = await fetch(u.toString(), { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', 'accept-language': 'ja' } });
-      const html = (await r.text()).slice(0, 200000);
+      const html = (await r.text()).slice(0, 1500000);
       const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
       const tt = html.match(/<title[^>]*>([^<]+)<\/title>/i);
       const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
-      return json({ final: r.url, title: dec((og?.[1] ?? tt?.[1] ?? '').slice(0, 200)) });
+      // 食べログなどのページに入っている お店のデータ（店名・住所・緯度経度）を読む → Google にまだ無い新しい店でも入れられる
+      let place: any = null;
+      for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+        let d: any; try { d = JSON.parse(m[1]); } catch { continue; }
+        const list = [d, ...(Array.isArray(d) ? d : []), ...(Array.isArray(d?.['@graph']) ? d['@graph'] : [])];
+        const x = list.find((o) => o && /Restaurant|FoodEstablishment|CafeOrCoffeeShop|BarOrPub|Bakery/.test(String(o['@type'] ?? '')) && o.name);
+        if (!x) continue;
+        const a = x.address ?? {};
+        const lat = Number(x.geo?.latitude), lng = Number(x.geo?.longitude);
+        const addr = typeof a === 'string' ? a : [a.addressRegion, a.addressLocality, a.streetAddress].filter(Boolean).join('');
+        place = {
+          name: dec(String(x.name)).slice(0, 80), address: dec(addr).slice(0, 120),
+          lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
+          type: dec(String(Array.isArray(x.servesCuisine) ? x.servesCuisine[0] ?? '' : x.servesCuisine ?? '')).slice(0, 30),
+          gmaps_url: '',
+        };
+        break;
+      }
+      return json({ final: r.url, title: dec((og?.[1] ?? tt?.[1] ?? '').slice(0, 200)), place });
     }
     if (b.action === 'post') {
       // SNS の投稿リンク（＋共有のときに一緒に来た文字）から お店を探す
