@@ -336,6 +336,7 @@ function openPlace(id) {
 
   openSheet(`
     <div class="sheet-title" style="margin-bottom:4px"><span></span>${closeBtn}</div>
+    ${p.photo_url ? `<div class="rec-photo d-photo"><img src="${esc(p.photo_url)}" alt="" onerror="this.parentNode.remove()">${p.photo_by ? `<small>写真：${esc(p.photo_by)}（Google）</small>` : ''}</div>` : ''}
     <div class="d-head">
       <div class="grow">
         <h2>${esc(p.name)}</h2>
@@ -868,6 +869,7 @@ function renderRecs() {
   $('#recsSub').textContent = rs.length ? `毎朝7時ごろに届きます · ${rs.length}軒` : '毎朝7時ごろに届きます';
   $('#recsBody').innerHTML = rs.length ? rs.map((r) => `
     <div class="card rec">
+      ${r.photo_url ? `<div class="rec-photo"><img loading="lazy" src="${esc(r.photo_url)}" alt="" onerror="this.parentNode.remove()">${r.photo_by ? `<small>写真：${esc(r.photo_by)}（Google）</small>` : ''}</div>` : ''}
       <div class="row gap8"><h3 class="grow" style="font-size:18px">${esc(r.name)}</h3>${r.via ? `<span class="badge hall"><i class="ti ti-heart"></i>${esc(r.via)}さん</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}</div>
       <div class="small muted">${esc([r.area, r.genre, r.budget ? BUDGET[r.budget] : '', r.week_of ? r.week_of.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/') + 'に届いた' : ''].filter(Boolean).join(' · '))}</div>
       ${r.reason ? `<div class="reason"><i class="ti ti-sparkles want-c"></i> ${esc(r.reason)}</div>` : ''}
@@ -907,7 +909,7 @@ $('#recsBody').addEventListener('click', async (e) => {
     const { data, error } = await sb.from('places').insert({
       name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget,
       ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url, url: r.ref_url || null } : { url: r.url }),
-      via: r.via || null, ref_url: r.ref_url || null,
+      via: r.via || null, ref_url: r.ref_url || null, photo_url: r.photo_url || null, photo_by: r.photo_by || null,
       status: 'want', want_level: 2, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
     }).select().single();
     if (error) { add.disabled = false; toast('追加できませんでした'); return; }

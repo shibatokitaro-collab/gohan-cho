@@ -7,6 +7,12 @@ alter table public.recommendations add column if not exists ref_url text;
 alter table public.places add column if not exists via text;
 alter table public.places add column if not exists ref_url text;
 
+-- お店の写真（Google の写真1枚と 撮った人の名前）
+alter table public.recommendations add column if not exists photo_url text;
+alter table public.recommendations add column if not exists photo_by text;
+alter table public.places add column if not exists photo_url text;
+alter table public.places add column if not exists photo_by text;
+
 -- もう見た動画（同じ動画を何度も見ないため。サーバーの関数だけが使う）
 create table if not exists public.creator_videos (
   video_id text primary key,

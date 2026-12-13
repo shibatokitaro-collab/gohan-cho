@@ -84,7 +84,7 @@ async function searchPlaces(q: string, area: { lat: number; lng: number; r: numb
     headers: {
       'Content-Type': 'application/json',
       'X-Goog-Api-Key': PLACES_KEY,
-      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.priceLevel,places.priceRange',
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.priceLevel,places.priceRange,places.photos',
     },
     body: JSON.stringify({
       textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 20, includedType: 'restaurant', strictTypeFiltering: false,
@@ -98,7 +98,7 @@ async function searchPlaces(q: string, area: { lat: number; lng: number; r: numb
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': PLACES_KEY,
-        'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.priceLevel,places.priceRange',
+        'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.priceLevel,places.priceRange,places.photos',
       },
       body: JSON.stringify({ textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 20, locationBias: { circle: { center: { latitude: area.lat, longitude: area.lng }, radius: Math.min(area.r * 1.5, 50000) } } }),
     });
@@ -219,7 +219,7 @@ async function makeRecs(batch: string, areaKey?: string) {
         name, lat, lng, area: A.label,
         address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''),
         url: p.googleMapsUri ?? '', type: p.primaryTypeDisplayName?.text ?? '',
-        rating: p.rating, count: p.userRatingCount, budget: budgetOf(p),
+        rating: p.rating, count: p.userRatingCount, budget: budgetOf(p), photo: p.photos?.[0] ?? null,
       });
     }
   }
@@ -239,7 +239,9 @@ async function makeRecs(batch: string, areaKey?: string) {
     rows = shuffle(top.slice(0, 12)).slice(0, n).map((c) => ({ ...c, reason: null, genre: null }));
   }
   const today = jstToday();
-  const insert = rows.map((c) => ({
+  const photos = await Promise.all(rows.map((c) => photoOf(c.photo)));
+  const insert = rows.map((c, i) => ({
+    ...photos[i],
     week_of: today, name: c.name, area: c.area, address: c.address, lat: c.lat, lng: c.lng,
     genre: c.genre, budget: c.budget, reason: c.reason, url: c.url, batch,
     source: c.rating ? 'Google ' + Number(c.rating).toFixed(1) : null,
@@ -324,7 +326,7 @@ async function findOne(q: string) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
-      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.priceLevel,places.priceRange',
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.priceLevel,places.priceRange,places.photos',
     },
     body: JSON.stringify({ textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 1, locationBias: { circle: { center: { latitude: 35.68, longitude: 139.77 }, radius: 50000 } } }),
   });
@@ -401,6 +403,7 @@ async function creators(pickId = '') {
         via: v.creator, ref_url: 'https://youtu.be/' + v.id + (s.t ? '?t=' + s.t : ''),
         reason: (s.note ? String(s.note).slice(0, 60) : '動画で紹介') + '（' + v.title.replace(/[【】]/g, ' ').trim().slice(0, 24) + '…）',
         source: v.creator + 'さん',
+        ...(await photoOf(p.photos?.[0])),
       });
     }
     seenLog.push({ video: v.title.slice(0, 30), read: shops.map((s: any) => s.name), kept: rows.map((r) => r.name), drop });
@@ -409,6 +412,32 @@ async function creators(pickId = '') {
     done++;
   }
   return { watched: done, waiting: Math.max(0, todo.length - done), made, log: seenLog, todo: todo.map((v) => v.id + ' ' + v.title.slice(0, 30)) };
+}
+
+// ---------- 写真（Google のお店の写真を1枚） ----------
+async function photoOf(ph: any) {
+  if (!ph?.name) return { photo_url: null, photo_by: null };
+  try {
+    const r = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
+    if (!r.ok) { console.error('photo', r.status, (await r.text()).slice(0, 200)); return { photo_url: null, photo_by: null }; }
+    const d = await r.json();
+    return { photo_url: d.photoUri ?? null, photo_by: ph.authorAttributions?.[0]?.displayName ?? null };
+  } catch (e) { console.error(e); return { photo_url: null, photo_by: null }; }
+}
+
+// 写真がまだないおすすめに あとから写真をつける
+async function fillPhotos() {
+  const recs = await db('recommendations?select=id,name,address&status=eq.new&photo_url=is.null&limit=20');
+  let n = 0;
+  for (const r of recs) {
+    let p: any = null;
+    try { p = await findOne(r.name + ' ' + (r.address ?? '')); } catch (e) { console.error(e); }
+    const ph = await photoOf(p?.photos?.[0]);
+    if (!ph.photo_url) continue;
+    await db('recommendations?id=eq.' + r.id, { method: 'PATCH', body: JSON.stringify(ph) });
+    n++;
+  }
+  return { filled: n, checked: recs.length };
 }
 
 Deno.serve(async (req) => {
@@ -426,6 +455,10 @@ Deno.serve(async (req) => {
       await db('recommendations?status=eq.new&batch=neq.creator&created_at=lt.' + encodeURIComponent(old), { method: 'PATCH', body: JSON.stringify({ status: 'skipped' }) });
       const made = await makeRecs('daily');
       return json({ made: made.length });
+    }
+
+    if (b.action === 'photos') {
+      return json(await fillPhotos());
     }
 
     if (b.action === 'creators') {

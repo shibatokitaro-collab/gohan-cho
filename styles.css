@@ -254,3 +254,8 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .rec-links{margin-top:6px;gap:14px}
 .rec-links a{color:var(--coral);display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 
+.rec-photo{position:relative;margin:-14px -14px 12px;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;overflow:hidden;background:var(--honey-soft);aspect-ratio:16/9}
+.rec-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.rec-photo small{position:absolute;right:6px;bottom:5px;font-size:10px;color:#fff;background:rgba(0,0,0,.35);padding:1px 6px;border-radius:8px;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-photo{margin:0 0 12px;border-radius:16px;aspect-ratio:16/9}
+
