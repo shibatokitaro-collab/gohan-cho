@@ -242,6 +242,14 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
 @keyframes popfade{from{opacity:0}}
 @keyframes popin{from{transform:scale(.85);opacity:0}}
 
+/* おすすめの詳細 */
+.card.rec{cursor:pointer}
+.card.rec .btn{padding-left:12px;padding-right:12px;white-space:nowrap}
+.rec-gallery{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -4px;padding:0 4px;-webkit-overflow-scrolling:touch}
+.rec-gallery .rec-photo{flex:0 0 88%;scroll-snap-align:center;margin:0;border-radius:18px}
+.rec-gallery .rec-photo:only-child{flex-basis:100%}
+.rec-review{background:var(--cream2);border-radius:14px;padding:10px 12px;margin-bottom:8px;line-height:1.55}
+
 /* おすすめのスワイプ（右：行きたい 左：見送る） */
 .card.rec{touch-action:pan-y;position:relative;will-change:transform}
 .card.rec.dragging{transition:none}

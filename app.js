@@ -1064,8 +1064,7 @@ function renderRecs() {
         ${r.ref_url ? `<a class="small" href="${esc(r.ref_url)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i>動画を見る</a>` : ''}
       </div>
       <div class="row gap8" style="margin-top:10px">
-        <button class="btn honey grow" data-add="${r.id}"><i class="ti ti-bookmark-plus"></i>行きたいに追加</button>
-        <button class="btn line" data-skip="${r.id}">見送る</button>
+        ${recButtons(r.id)}
       </div>
     </div>`).join('')
     : '<div class="empty"><i class="ti ti-sparkles"></i>いまはおすすめがありません<br>「もっと探す」を押すとその場で探します</div>';
@@ -1088,29 +1087,96 @@ $('#recsMore').addEventListener('click', async () => {
     btn.disabled = false; btn.innerHTML = '<i class="ti ti-sparkles"></i>もっと探す';
   }
 });
+// おすすめのボタン（カードと詳細で共通）：行きたい / 行った / 見送る
+function recButtons(id) {
+  return `<button class="btn honey grow" data-add="${id}"><i class="ti ti-bookmark-plus"></i>行きたい</button>
+        <button class="btn line" data-went="${id}"><i class="ti ti-circle-check"></i>行った</button>
+        <button class="btn line" data-skip="${id}">見送る</button>`;
+}
+const recAbout = {};   // 詳細で取ってきた情報（営業時間など）を 追加のときにも使う
+async function recAdd(r, status) {
+  const ab = recAbout[r.id] || {};
+  const { data, error } = await sb.from('places').insert({
+    name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget,
+    ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url, url: r.ref_url || null } : { url: r.url }),
+    via: r.via || null, ref_url: r.ref_url || null, photo_url: r.photo_url || null, photo_by: r.photo_by || null,
+    closed_days: ab.closed_days || [], hours: ab.hours || null,
+    status, want_level: status === 'want' ? 2 : null, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
+  }).select().single();
+  if (error) { toast('追加できませんでした'); renderRecs(); return; }
+  await sb.from('recommendations').update({ status: 'added', place_id: data.id }).eq('id', r.id);
+  await loadAll();
+  if (status === 'went') { openVisitForm(data.id); toast('行ったに入れました。記録もつけましょう'); }
+  else { closeSheet(); toast(`「${r.name}」を行きたいに追加しました`); }
+}
+function recSkip(r) {
+  S.recs = S.recs.filter((x) => x.id !== r.id); renderRecs(); closeSheet();
+  toast(`「${r.name}」を見送りました`, '元に戻す', () => { loadAll(); }, 5000, async () => {
+    await sb.from('recommendations').update({ status: 'skipped' }).eq('id', r.id);
+  });
+}
+async function recAction(e) {
+  const b = e.target.closest('[data-add],[data-went],[data-skip]'); if (!b) return false;
+  const id = b.dataset.add || b.dataset.went || b.dataset.skip;
+  const r = S.recs.find((x) => x.id === id); if (!r) return true;
+  if (b.dataset.skip) recSkip(r);
+  else { b.disabled = true; await recAdd(r, b.dataset.went ? 'went' : 'want'); }
+  return true;
+}
+let recDragged = 0;
 $('#recsBody').addEventListener('click', async (e) => {
-  const add = e.target.closest('[data-add]'), skip = e.target.closest('[data-skip]');
-  if (add) {
-    const r = S.recs.find((x) => x.id === add.dataset.add); add.disabled = true;
-    const { data, error } = await sb.from('places').insert({
-      name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget,
-      ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url, url: r.ref_url || null } : { url: r.url }),
-      via: r.via || null, ref_url: r.ref_url || null, photo_url: r.photo_url || null, photo_by: r.photo_by || null,
-      status: 'want', want_level: 2, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
-    }).select().single();
-    if (error) { add.disabled = false; toast('追加できませんでした'); renderRecs(); return; }
-    await sb.from('recommendations').update({ status: 'added', place_id: data.id }).eq('id', r.id);
-    toast(`「${r.name}」を行きたいに追加しました`);
-    await loadAll();
-  }
-  if (skip) {
-    const id = skip.dataset.skip; const r = S.recs.find((x) => x.id === id);
-    S.recs = S.recs.filter((x) => x.id !== id); renderRecs();
-    toast(`「${r.name}」を見送りました`, '元に戻す', () => { loadAll(); }, 5000, async () => {
-      await sb.from('recommendations').update({ status: 'skipped' }).eq('id', id);
-    });
-  }
+  if (await recAction(e)) return;
+  if (e.target.closest('a') || Date.now() - recDragged < 400) return;
+  const c = e.target.closest('.card.rec'); if (c) openRec(c.dataset.rid);
 });
+$('#sheetBody').addEventListener('click', (e) => { if (S.sheetCtx === 'rec') recAction(e); });
+
+// おすすめのお店の詳細：Google の評価・営業時間・口コミ・写真
+function openRec(id) {
+  const r = S.recs.find((x) => x.id === id); if (!r) return;
+  const g = gmapsLinks({ name: r.name, address: r.address, lat: r.lat, lng: r.lng, gmaps_url: /google\.|goo\.gl/.test(r.url || '') ? r.url : '' });
+  const draw = (ab) => {
+    const photos = [...(r.photo_url ? [{ url: r.photo_url, by: r.photo_by }] : []), ...((ab?.photos) || [])].filter((p, i, a) => a.findIndex((x) => x.url === p.url) === i);
+    const rows = [
+      r.address && ['住所', esc(r.address)],
+      ab?.hours && ['営業時間', esc(ab.hours)],
+      ab?.closed_days?.length ? ['定休日', ab.closed_days.map((d) => DAYS[d]).join('・')] : null,
+      r.via && ['紹介', `${esc(r.via)}さん${r.ref_url ? ` <a href="${esc(r.ref_url)}" target="_blank" rel="noopener">動画を見る</a>` : ''}`],
+    ].filter(Boolean);
+    openSheet(`
+      <div class="sheet-title" style="margin-bottom:4px"><span></span>${closeBtn}</div>
+      ${photos.length ? `<div class="rec-gallery">${photos.map((p) => `<div class="rec-photo"><img src="${esc(p.url)}" alt="" onerror="this.parentNode.remove()">${p.by ? `<small>写真：${esc(p.by)}（Google）</small>` : ''}</div>`).join('')}</div>` : ''}
+      <h2 class="rec-name" style="margin:10px 0 6px">${esc(r.name)}</h2>
+      <div class="d-meta">
+        ${ab?.rating ? `<span class="badge want"><i class="ti ti-star-filled"></i>${ab.rating.toFixed(1)}${ab.count ? `（${ab.count}件）` : ''}</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}
+        ${r.genre ? `<span class="badge plain">${esc(r.genre)}</span>` : ''}
+        ${r.budget ? `<span class="badge plain">${BUDGET[r.budget]}</span>` : ''}
+        ${r.area ? `<span class="badge plain">${esc(r.area)}</span>` : ''}
+      </div>
+      ${r.reason ? `<div class="reason"><i class="ti ti-sparkles want-c"></i> ${esc(r.reason)}</div>` : ''}
+      ${ab?.summary ? `<p style="margin:10px 0 0">${esc(ab.summary)}</p>` : ''}
+      <div class="gm-row" style="margin-top:12px">
+        <a class="gm-btn" href="${esc(g.walk)}" target="_blank" rel="noopener"><i class="ti ti-walk"></i>徒歩で経路</a>
+        <a class="gm-btn" href="${esc(g.transit)}" target="_blank" rel="noopener"><i class="ti ti-train"></i>電車で経路</a>
+        <a class="gm-btn" href="${esc(ab?.gmaps_url || g.page)}" target="_blank" rel="noopener"><i class="ti ti-building-store"></i>お店のページ</a>
+      </div>
+      <div class="row gap8" style="margin-top:4px">${recButtons(r.id)}</div>
+      ${rows.length ? `<dl class="kv" style="margin-top:14px">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
+      ${ab?.reviews?.length ? `<h3 style="margin:18px 0 8px">Googleの口コミ</h3>${ab.reviews.map((v) => `<div class="rec-review"><div class="small muted">${v.rating ? '★'.repeat(Math.round(v.rating)) : ''} ${esc(v.when || '')}</div><div>${esc(v.text)}${v.text.length >= 220 ? '…' : ''}</div></div>`).join('')}` : ''}
+      ${ab === undefined ? '<p class="hint" style="margin-top:14px"><i class="ti ti-loader-2 spin"></i>Googleの情報を読んでいます…</p>' : ''}
+    `, 'rec');
+  };
+  draw(recAbout[id]);
+  if (recAbout[id] === undefined) {
+    findPlace({ action: 'about', name: r.name, lat: r.lat, lng: r.lng })
+      .then((ab) => { recAbout[id] = ab || {}; })
+      .catch(() => { recAbout[id] = {}; })
+      .finally(() => {
+        // まだ同じお店の詳細を開いていれば 書きなおす
+        if (S.sheetCtx === 'rec' && $('#sheetBody .rec-name')?.textContent === r.name) { const st = $('#sheetBody').scrollTop; draw(recAbout[id]); $('#sheetBody').scrollTop = st; }
+      });
+  }
+}
 
 // おすすめのカードを左右にスワイプ：右＝行きたいに追加 左＝見送る
 (() => {
@@ -1133,6 +1199,7 @@ $('#recsBody').addEventListener('click', async (e) => {
     if (!card) return;
     const c = card; card = null; c.classList.remove('dragging');
     if (mode !== 'x') return;
+    recDragged = Date.now();   // スワイプのあとに 詳細が開かないように
     if (Math.abs(dx) > 90) {
       const yes = dx > 0;
       c.classList.add('flying'); c.style.transform = `translateX(${yes ? 120 : -120}vw) rotate(${yes ? 12 : -12}deg)`; c.style.opacity = '0';

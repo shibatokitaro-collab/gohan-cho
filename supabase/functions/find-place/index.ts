@@ -291,6 +291,45 @@ Deno.serve(async (req) => {
       // 店名で探して Google に無ければ 食べログでも探す（「ラーメン 新宿」のような探し方では名前が合わないので出ない）
       return json({ places, alt: b.deep === false ? null : await notOnGoogle({ name: q }, places) });
     }
+    if (b.action === 'about') {
+      // おすすめのカードを開いたときだけ：評価・営業時間・紹介文・口コミ・写真を数枚
+      const name = String(b.name ?? '').trim().slice(0, 80);
+      if (!name) return json({});
+      const body: Record<string, unknown> = { textQuery: name, languageCode: 'ja', regionCode: 'JP', pageSize: 1 };
+      if (typeof b.lat === 'number' && typeof b.lng === 'number') body.locationBias = { circle: { center: { latitude: b.lat, longitude: b.lng }, radius: 300 } };
+      const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
+          'X-Goog-FieldMask': 'places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.editorialSummary,places.reviews,places.photos,places.googleMapsUri' },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) return json({});
+      const p = (await r.json()).places?.[0];
+      if (!p || !sameName(p.displayName?.text ?? '', name)) return json({});
+      let hours: any = null;
+      const periods = p.regularOpeningHours?.periods;
+      if (Array.isArray(periods) && periods.length) {
+        if (periods.length === 1 && !periods[0].close) hours = { closed_days: [], hours: '24時間' };
+        else {
+          const hm = (x: any) => (x.hour ?? 0) + ':' + String(x.minute ?? 0).padStart(2, '0');
+          const byDay: Record<number, string> = {};
+          for (const x of periods) { const d = x.open?.day; if (typeof d !== 'number') continue; const s = hm(x.open) + '–' + (x.close ? hm(x.close) : ''); byDay[d] = byDay[d] ? byDay[d] + ', ' + s : s; }
+          hours = { closed_days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !byDay[d]), hours: hoursMemo(byDay) };
+        }
+      }
+      const photos: { url: string; by: string }[] = [];
+      for (const ph of (p.photos ?? []).slice(0, 4)) {
+        try {
+          const q = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
+          const u = (await q.json()).photoUri; if (u) photos.push({ url: u, by: ph.authorAttributions?.[0]?.displayName ?? '' });
+        } catch { /* 写真なし */ }
+      }
+      return json({
+        id: p.id, rating: p.rating ?? null, count: p.userRatingCount ?? null, gmaps_url: p.googleMapsUri ?? '',
+        summary: p.editorialSummary?.text ?? '', ...(hours ?? {}), photos,
+        reviews: (p.reviews ?? []).slice(0, 3).map((v: any) => ({ rating: v.rating ?? null, when: v.relativePublishTimeDescription ?? '', text: String(v.text?.text ?? v.originalText?.text ?? '').slice(0, 220) })).filter((v: any) => v.text),
+      });
+    }
     if (b.action === 'hours') {
       return json((await googleHours(String(b.id ?? ''))) ?? {});
     }
