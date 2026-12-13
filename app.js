@@ -1015,6 +1015,7 @@ function openSettings() {
     <div class="form">
       <label class="field"><span>表示名（相手の画面に出る名前）</span><input id="sName" value="${esc(pr.display_name || '')}" placeholder="例：ひとちゃん"></label>
       <button class="btn primary block" id="sSave">保存</button>
+      <div class="field"><span>通知</span><div id="sPush" class="push-box"><p class="small muted">確認しています…</p></div></div>
       <p class="small muted">ログイン中：${esc(S.user.email)}</p>
       <button class="btn line block" id="sOut"><i class="ti ti-logout"></i>ログアウト</button>
       <p class="hint">おみせ帖 v0.1</p>
@@ -1025,6 +1026,76 @@ function openSettings() {
     await loadAll(); closeSheet(); toast('保存しました');
   };
   $('#sOut').onclick = async () => { await sb.auth.signOut(); };
+  renderPushBox();
+}
+
+/* ---------- 通知 ----------
+   iPhone はホーム画面に追加したおみせ帖からだけ通知を受け取れる。
+   相手がお店や思い出を追加したときと おすすめが届いたときに知らせる（送るのはサーバーの notify 関数）。 */
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const swReady = pushOK() ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : Promise.resolve(null);
+
+function b64ToBytes(s) {
+  const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+async function currentSub() {
+  const reg = await swReady;
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function renderPushBox() {
+  const box = $('#sPush');
+  if (!box) return;
+  if (!pushOK()) {
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    box.innerHTML = `<p class="small muted">${ios ? 'ホーム画面に追加したおみせ帖から開くと 通知をオンにできます' : 'このブラウザでは通知を使えません'}</p>`;
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    box.innerHTML = /iPhone|iPad/.test(navigator.userAgent)
+      ? '<p class="small muted">通知が止められています。iPhone の「設定」→「通知」→「おみせ帖」で許可してください</p>'
+      : '<p class="small muted">通知が止められています。ブラウザの設定でこのページの通知を許可してください</p>';
+    return;
+  }
+  const sub = await currentSub();
+  if (sub) {
+    box.innerHTML = `<p class="small">オンになっています（相手の追加とおすすめをお知らせ）</p>
+      <div class="row-btns"><button class="btn line" id="pTest"><i class="ti ti-bell-ringing"></i>試しに送る</button>
+      <button class="btn line" id="pOff"><i class="ti ti-bell-off"></i>オフにする</button></div>`;
+    $('#pTest').onclick = async () => {
+      const { data, error } = await sb.functions.invoke('notify', { body: { action: 'test' } });
+      toast(error || !data?.ok ? '送れませんでした' : '送りました');
+    };
+    $('#pOff').onclick = async () => {
+      await sb.from('push_subs').delete().eq('endpoint', sub.endpoint);
+      await sub.unsubscribe();
+      toast('通知をオフにしました'); renderPushBox();
+    };
+  } else {
+    box.innerHTML = '<button class="btn primary block" id="pOn"><i class="ti ti-bell"></i>通知をオンにする</button>';
+    $('#pOn').onclick = pushOn;
+  }
+}
+
+async function pushOn() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('通知が許可されませんでした'); return renderPushBox(); }
+    const { data, error } = await sb.functions.invoke('notify', { body: { action: 'key' } });
+    if (error || !data?.key) throw new Error('key');
+    const reg = await swReady;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(data.key) });
+    const j = sub.toJSON();
+    const { error: e2 } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, user_id: S.user.id, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    if (e2) throw e2;
+    toast('通知をオンにしました');
+  } catch (e) {
+    console.error(e);
+    toast('通知をオンにできませんでした');
+  }
+  renderPushBox();
 }
 
 /* ---------- 日本語の改行を自然に ----------
