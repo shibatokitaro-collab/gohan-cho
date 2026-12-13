@@ -219,7 +219,7 @@ async function makeRecs(batch: string, areaKey?: string) {
         name, lat, lng, area: A.label,
         address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''),
         url: p.googleMapsUri ?? '', type: p.primaryTypeDisplayName?.text ?? '',
-        rating: p.rating, count: p.userRatingCount, budget: budgetOf(p), photo: p.photos?.[0] ?? null,
+        rating: p.rating, count: p.userRatingCount, budget: budgetOf(p), photo: p.photos ?? [],
       });
     }
   }
@@ -403,7 +403,7 @@ async function creators(pickId = '') {
         via: v.creator, ref_url: 'https://youtu.be/' + v.id + (s.t ? '?t=' + s.t : ''),
         reason: (s.note ? String(s.note).slice(0, 60) : '動画で紹介') + '（' + v.title.replace(/[【】]/g, ' ').trim().slice(0, 24) + '…）',
         source: v.creator + 'さん',
-        ...(await photoOf(p.photos?.[0])),
+        ...(await photoOf(p.photos)),
       });
     }
     seenLog.push({ video: v.title.slice(0, 30), read: shops.map((s: any) => s.name), kept: rows.map((r) => r.name), drop });
@@ -414,25 +414,64 @@ async function creators(pickId = '') {
   return { watched: done, waiting: Math.max(0, todo.length - done), made, log: seenLog, todo: todo.map((v) => v.id + ' ' + v.title.slice(0, 30)) };
 }
 
-// ---------- 写真（Google のお店の写真を1枚） ----------
-async function photoOf(ph: any) {
-  if (!ph?.name) return { photo_url: null, photo_by: null };
-  try {
-    const r = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
-    if (!r.ok) { console.error('photo', r.status, (await r.text()).slice(0, 200)); return { photo_url: null, photo_by: null }; }
-    const d = await r.json();
-    return { photo_url: d.photoUri ?? null, photo_by: ph.authorAttributions?.[0]?.displayName ?? null };
-  } catch (e) { console.error(e); return { photo_url: null, photo_by: null }; }
+// ---------- 写真（Google のお店の写真から 料理が写った1枚を選ぶ） ----------
+const PHOTO_TRIES = 4;   // 1軒につき見る写真は4枚まで（無料枠を使いすぎない）
+
+async function photoUri(ph: any) {
+  const r = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
+  if (!r.ok) { console.error('photo', r.status, (await r.text()).slice(0, 200)); return null; }
+  return (await r.json()).photoUri ?? null;
 }
 
-// 写真がまだないおすすめに あとから写真をつける
-async function fillPhotos() {
-  const recs = await db('recommendations?select=id,name,address&status=eq.new&photo_url=is.null&limit=20');
+async function isFood(uri: string) {
+  if (!GEMINI_KEY) return false;
+  const img = await fetch(uri);
+  if (!img.ok) return false;
+  const buf = new Uint8Array(await img.arrayBuffer());
+  let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const payload = {
+    contents: [{ parts: [
+      { inline_data: { mime_type: img.headers.get('content-type') ?? 'image/jpeg', data: btoa(bin) } },
+      { text: 'この写真は料理・飲み物・スイーツがおいしそうに大きく写った写真ですか？店の外観や内装 メニュー表 人物が主役の写真は false。' },
+    ] }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: { food: { type: 'BOOLEAN' } }, required: ['food'] } },
+  };
+  for (const model of ['gemini-flash-lite-latest', 'gemini-flash-latest']) {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY }, body: JSON.stringify(payload),
+      });
+      if (!r.ok) { console.error('gemini photo', model, r.status); continue; }
+      const d = await r.json();
+      return JSON.parse(d.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}').food === true;
+    } catch (e) { console.error(e); }
+  }
+  return false;
+}
+
+async function photoOf(list: any) {
+  const phs = (Array.isArray(list) ? list : list ? [list] : []).filter((x: any) => x?.name).slice(0, PHOTO_TRIES);
+  let first: any = null;
+  for (const ph of phs) {
+    try {
+      const uri = await photoUri(ph);
+      if (!uri) continue;
+      const hit = { photo_url: uri, photo_by: ph.authorAttributions?.[0]?.displayName ?? null };
+      if (!first) first = hit;
+      if (await isFood(uri)) return hit;
+    } catch (e) { console.error(e); }
+  }
+  return first ?? { photo_url: null, photo_by: null };   // 料理の写真がなければ最初の1枚
+}
+
+// 写真がまだないおすすめに あとから写真をつける（redo なら いま届いているものを選び直す）
+async function fillPhotos(redo = false) {
+  const recs = await db('recommendations?select=id,name,address&status=eq.new' + (redo ? '' : '&photo_url=is.null') + '&limit=20');
   let n = 0;
   for (const r of recs) {
     let p: any = null;
     try { p = await findOne(r.name + ' ' + (r.address ?? '')); } catch (e) { console.error(e); }
-    const ph = await photoOf(p?.photos?.[0]);
+    const ph = await photoOf(p?.photos);
     if (!ph.photo_url) continue;
     await db('recommendations?id=eq.' + r.id, { method: 'PATCH', body: JSON.stringify(ph) });
     n++;
@@ -458,7 +497,7 @@ Deno.serve(async (req) => {
     }
 
     if (b.action === 'photos') {
-      return json(await fillPhotos());
+      return json(await fillPhotos(!!b.redo));
     }
 
     if (b.action === 'creators') {
