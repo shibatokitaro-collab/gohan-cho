@@ -226,7 +226,21 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabh) + var(--safe-b) + 24px);background:var(--ink);color:#fff;border-radius:999px;padding:10px 10px 10px 18px;display:flex;align-items:center;gap:10px;z-index:2000;box-shadow:var(--shadow-lg);font-size:14px;max-width:92vw}
 .toast button{color:var(--honey);font-weight:700;min-height:36px;padding:0 10px;white-space:nowrap;flex-shrink:0}
 .toast{width:max-content;max-width:min(92vw,520px)}
-.toast span{word-break:keep-all;overflow-wrap:anywhere}
+.toast span{text-wrap:pretty;line-height:1.45}
+.nw{white-space:nowrap}
+
+/* まんなかのお知らせ（百名店の認定など） */
+.pop-back{position:fixed;inset:0;z-index:2500;background:rgba(42,26,18,.45);display:grid;place-items:center;padding:24px;animation:popfade .18s ease-out}
+.pop-back.out{opacity:0;transition:opacity .18s}
+.pop{background:var(--card);border-radius:26px;padding:26px 22px 20px;width:min(340px,100%);text-align:center;box-shadow:var(--shadow-lg);animation:popin .28s cubic-bezier(.2,1.4,.4,1)}
+.pop-icon{width:64px;height:64px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:var(--cream2);color:var(--honey);font-size:34px}
+.pop.hall .pop-icon{background:var(--honey);color:#fff;box-shadow:0 6px 18px rgba(255,176,32,.45)}
+.pop-title{font-weight:700;font-size:18px;line-height:1.5;color:var(--ink)}
+.pop-text{margin:10px 0 2px;color:var(--ink);opacity:.8;line-height:1.5}
+.pop-count{font-size:30px;color:var(--coral)}
+.pop .btn{margin-top:16px}
+@keyframes popfade{from{opacity:0}}
+@keyframes popin{from{transform:scale(.85);opacity:0}}
 
 /* おすすめのスワイプ（右：行きたい 左：見送る） */
 .card.rec{touch-action:pan-y;position:relative;will-change:transform}

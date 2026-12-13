@@ -80,6 +80,20 @@ function gmapsLinks(p) {
 
 /* ---------- トースト（元に戻す付き） ---------- */
 let toastTimer = null, toastExpire = null;
+// まんなかに出るお知らせ（お祝いなど）。背景か「閉じる」を押すと消える
+function popup({ icon = '', cls = '', title = '', text = '', button = '閉じる' }) {
+  document.querySelector('.pop-back')?.remove();
+  const el = document.createElement('div');
+  el.className = 'pop-back';
+  el.innerHTML = `<div class="pop ${cls}" role="dialog" aria-modal="true">
+    ${icon ? `<div class="pop-icon"><i class="ti ${icon}"></i></div>` : ''}
+    <div class="pop-title">${title}</div>${text ? `<div class="pop-text">${text}</div>` : ''}
+    <button class="btn honey block">${esc(button)}</button></div>`;
+  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 180); };
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('button')) close(); });
+  document.body.appendChild(el);
+}
+
 function toast(msg, actionLabel, onAction, ms = 3000, onExpire) {
   const el = $('#toast');
   if (toastExpire) { const f = toastExpire; toastExpire = null; f(); }
@@ -394,9 +408,12 @@ function openPlace(id) {
       }, 5000);
       return;
     }
-    if (hallCount() >= HALL_MAX) { toast(`${HALL_NAME}は${HALL_MAX}軒まで。どこかを外してから認定してください`, null, null, 5000); return; }
+    if (hallCount() >= HALL_MAX) {
+      popup({ icon: 'ti-crown', title: `${HALL_NAME}は<br>${HALL_MAX}軒まで`, text: 'どこかを外してから<br>認定してください' });
+      return;
+    }
     await sb.from('places').update({ hall_at: new Date().toISOString() }).eq('id', id); await loadAll();
-    toast(`${HALL_NAME}に認定しました！（${hallCount()}/${HALL_MAX}）`, null, null, 3500);
+    popup({ icon: 'ti-crown', cls: 'hall', title: `${p.name.length <= 14 ? `<span class="nw">「${esc(p.name)}」を</span>` : `「${esc(p.name)}」を`}<br><span class="nw">${HALL_NAME}に</span><span class="nw">認定しました</span>`, text: `<b class="pop-count">${hallCount()}</b><small> / ${HALL_MAX}軒</small>` });
   };
   $('#dDelete').onclick = () => deletePlace(p);
   $$('[data-delvisit]', $('#sheetBody')).forEach((b) => b.onclick = () => deleteVisit(b.dataset.delvisit));
