@@ -78,6 +78,16 @@ function gmapsLinks(p) {
   };
 }
 
+// 経路・お店のページ・食べログ のボタン
+function gmRow(g, tabelogUrl) {
+  return `<div class="gm-row">
+      <a class="gm-btn" href="${esc(g.walk)}" target="_blank" rel="noopener"><i class="ti ti-walk"></i>徒歩で経路</a>
+      <a class="gm-btn" href="${esc(g.transit)}" target="_blank" rel="noopener"><i class="ti ti-train"></i>電車で経路</a>
+      <a class="gm-btn" href="${esc(g.page)}" target="_blank" rel="noopener"><i class="ti ti-${tabelogUrl ? 'map-pin' : 'building-store'}"></i>${tabelogUrl ? 'Google' : 'お店のページ'}</a>
+      ${tabelogUrl ? `<a class="gm-btn tb" href="${esc(tabelogUrl)}" target="_blank" rel="noopener"><i class="ti ti-tools-kitchen-2"></i>食べログ</a>` : ''}
+    </div>`;
+}
+
 /* ---------- トースト（元に戻す付き） ---------- */
 let toastTimer = null, toastExpire = null;
 // まんなかに出るお知らせ（お祝いなど）。背景か「閉じる」を押すと消える
@@ -403,7 +413,7 @@ function openPlace(id) {
       ${v.dishes?.length ? `<div class="small muted">食べたもの：${v.dishes.map(esc).join('、')}</div>` : ''}
       ${v.comment ? `<div>${esc(v.comment).replace(/\n/g, '<br>')}</div>` : ''}
       ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(S.photoUrls[ph.path] || '')}" alt="">`).join('')}</div>` : ''}
-      <div class="row" style="justify-content:flex-end"><button class="btn ghost small" data-delvisit="${v.id}" style="min-height:36px;font-size:13px">この記録を削除</button></div>
+      <div class="row gap8" style="justify-content:flex-end"><button class="btn ghost small" data-delvisit="${v.id}" style="min-height:36px;font-size:13px">この記録を削除</button><button class="btn line small" data-editvisit="${v.id}" style="min-height:36px;font-size:13px"><i class="ti ti-pencil"></i>なおす</button></div>
     </div>`;
   }).join('');
 
@@ -422,15 +432,11 @@ function openPlace(id) {
           ${p.status === 'want' && p.want_level ? hearts(p.want_level) : ''}
         </div>
       </div>
-      ${p.status === 'went' && p.score != null ? `<div class="d-score"><div class="score">${p.score}</div><div class="small muted">点</div></div>` : ''}
+      ${p.status === 'went' ? `<button class="d-score" id="dScore" aria-label="点数をつけ直す">${p.score != null ? `<div class="score">${p.score}</div><div class="small muted">点</div>` : '<div class="small muted" style="padding:6px 0">点数なし</div>'}<div class="fix"><i class="ti ti-pencil"></i>${p.score != null ? 'つけ直す' : 'つける'}</div></button>` : ''}
     </div>
-    <div class="gm-row">
-      <a class="gm-btn" href="${esc(g.walk)}" target="_blank" rel="noopener"><i class="ti ti-walk"></i>徒歩で経路</a>
-      <a class="gm-btn" href="${esc(g.transit)}" target="_blank" rel="noopener"><i class="ti ti-train"></i>電車で経路</a>
-      <a class="gm-btn" href="${esc(g.page)}" target="_blank" rel="noopener"><i class="ti ti-building-store"></i>お店のページ</a>
-    </div>
+    ${gmRow(g, p.tabelog_url)}
     <div class="row gap8">
-      <button class="btn primary grow" id="dRecord"><i class="ti ti-pencil-heart"></i>${p.status === 'went' ? 'また行った！' : '行った！記録する'}</button>
+      <button class="btn primary grow" id="dRecord"><i class="ti ti-pencil-heart"></i>${p.status === 'went' && vs.length ? 'また行った！' : '行った！記録する'}</button>
       <button class="btn line" id="dEdit"><i class="ti ti-edit"></i>編集</button>
     </div>
     ${p.status === 'went' ? `<div class="btn-pair" style="margin-top:10px">
@@ -442,6 +448,9 @@ function openPlace(id) {
   `, { type: 'place', id });
 
   $('#dRecord').onclick = () => openVisitForm(id);
+  // 点数をつけ直す：いちばん新しい記録をなおす（記録がなければ 新しく記録する）
+  if ($('#dScore')) $('#dScore').onclick = () => { const last = vs[0]; last ? editVisit(last) : openVisitForm(id); };
+  $$('[data-editvisit]', $('#sheetBody')).forEach((b) => b.onclick = () => editVisit(S.visits.find((x) => x.id === b.dataset.editvisit)));
   $('#dEdit').onclick = () => openPlaceForm(p);
   if ($('#dAgain')) $('#dAgain').onclick = async () => {
     await sb.from('places').update({ again: !p.again }).eq('id', id); await loadAll();
@@ -905,13 +914,19 @@ function openPlaceForm(place = null, opts = {}) {
 }
 
 /* ---------- 記録をつける ---------- */
+// 前の記録をなおす（点数・日付・食べたもの・ひとこと・写真の追加）
+function editVisit(rec) {
+  if (!rec) return;
+  openVisitForm(rec.place_id, { id: rec.id, visited_on: rec.visited_on, dishes: (rec.dishes || []).join(' '), comment: rec.comment || '', files: [], score: rec.score });
+}
+
 function openVisitForm(pid, existing = null) {
   const p = placeById(pid); if (!p) return;
   const v = existing || { visited_on: today(), dishes: '', comment: '', files: [] };
 
   const render = () => {
     openSheet(`
-      <div class="sheet-title"><h2>記録をつける</h2>${closeBtn}</div>
+      <div class="sheet-title"><h2>${v.id ? '記録をなおす' : '記録をつける'}</h2>${closeBtn}</div>
       <p class="muted" style="margin-top:-6px">${esc(p.name)}</p>
       <div class="form">
         <label class="field"><span>行った日</span><input type="date" id="vDate" value="${v.visited_on}" max="${today()}"></label>
@@ -922,9 +937,15 @@ function openVisitForm(pid, existing = null) {
           </div></div>
         <label class="field"><span>食べたもの</span><input id="vDishes" value="${esc(v.dishes)}" placeholder="例：つくね 親子丼"></label>
         <label class="field"><span>ひとこと</span><textarea id="vComment" placeholder="どうだった？">${esc(v.comment)}</textarea></label>
-        <button class="btn primary block" id="vNext"><i class="ti ti-arrows-left-right"></i>くらべて点数をつける</button>
-        <button class="btn ghost block" id="vNoScore">点数なしで保存</button>
+        ${v.id && v.score != null ? `<div class="field"><span>点数</span>
+          <div class="row gap8"><input type="range" min="0" max="100" value="${v.score}" id="vScore" class="grow" aria-label="点数"><b class="score" style="font-size:26px;min-width:64px;text-align:right"><span id="vScoreVal">${v.score}</span><small>点</small></b></div></div>` : ''}
+        ${v.id ? `<button class="btn primary block" id="vKeep"><i class="ti ti-check"></i>${v.score != null ? 'この点数で保存' : '点数なしのまま保存'}</button>
+        <button class="btn line block" id="vNext"><i class="ti ti-arrows-left-right"></i>くらべて点数をつけ直す</button>`
+        : `<button class="btn primary block" id="vNext"><i class="ti ti-arrows-left-right"></i>くらべて点数をつける</button>
+        <button class="btn ghost block" id="vNoScore">点数なしで保存</button>`}
       </div>`, { type: 'visit', id: pid });
+    if ($('#vScore')) $('#vScore').oninput = (e) => { v.score = Number(e.target.value); $('#vScoreVal').textContent = v.score; };
+    if ($('#vKeep')) $('#vKeep').onclick = () => { keep(); saveVisit(p, v, v.score ?? null, $('#vKeep')); };
     const keep = () => { v.visited_on = $('#vDate').value || today(); v.dishes = $('#vDishes').value; v.comment = $('#vComment').value; };
     $('#vFile').onchange = (e) => {
       keep();
@@ -933,7 +954,7 @@ function openVisitForm(pid, existing = null) {
     };
     $$('[data-rm]', $('#sheetBody')).forEach((b) => b.onclick = () => { keep(); v.files.splice(Number(b.dataset.rm), 1); render(); });
     $('#vNext').onclick = () => { keep(); openCompare(p, v); };
-    $('#vNoScore').onclick = () => { keep(); saveVisit(p, v, null, $('#vNoScore')); };
+    if ($('#vNoScore')) $('#vNoScore').onclick = () => { keep(); saveVisit(p, v, null, $('#vNoScore')); };
   };
   render();
 }
@@ -1034,9 +1055,10 @@ async function saveVisit(p, v, score, btn) {
   const set = (t) => { btn.innerHTML = `<i class="ti ti-loader-2"></i>${t}`; };
   set('保存中…');
   const dishes = v.dishes.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean);
-  const { data: visit, error } = await sb.from('visits').insert({
-    place_id: p.id, visited_on: v.visited_on, score, dishes, comment: v.comment.trim() || null,
-  }).select().single();
+  const fields = { visited_on: v.visited_on, score, dishes, comment: v.comment.trim() || null };
+  const { data: visit, error } = v.id
+    ? await sb.from('visits').update(fields).eq('id', v.id).select().single()
+    : await sb.from('visits').insert({ place_id: p.id, ...fields }).select().single();
   if (error) { console.error(error); btn.disabled = false; btn.innerHTML = label; toast('保存できませんでした：' + error.message, null, null, 5000); return; }
   let failed = 0;
   for (let i = 0; i < v.files.length; i++) {
@@ -1050,13 +1072,18 @@ async function saveVisit(p, v, score, btn) {
       if (ins.error) throw ins.error;
     } catch (e) { console.error(e); failed++; }
   }
+  // お店の点数＝点数のある いちばん新しい記録（なおしたときも ここで計算しなおす）
   const upd = { status: 'went' };
-  const latest = S.visits.filter((x) => x.place_id === p.id && x.score != null).sort((a, b) => b.visited_on.localeCompare(a.visited_on))[0];
-  if (score != null && (!latest || v.visited_on >= latest.visited_on)) upd.score = score;
+  const mine = [...S.visits.filter((x) => x.place_id === p.id && x.id !== visit.id), visit]
+    .filter((x) => x.score != null && !S.hidden.has(x.id))
+    .sort((a, b) => (b.visited_on || '').localeCompare(a.visited_on || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+  if (mine.length) upd.score = mine[0].score;
+  else if (v.id) upd.score = null;
   await sb.from('places').update(upd).eq('id', p.id);
   await loadAll();
   openPlace(p.id);
-  toast(failed ? `記録しました（写真${failed}枚は保存できませんでした）` : score != null ? `${score}点で記録しました` : '記録しました', null, null, 3500);
+  const done = v.id ? 'なおしました' : '記録しました';
+  toast(failed ? `${done}（写真${failed}枚は保存できませんでした）` : score != null ? `${score}点で${done}` : done, null, null, 3500);
 }
 
 /* ---------- この辺で探す ---------- */
@@ -1235,11 +1262,7 @@ function openRec(id) {
       </div>
       ${r.reason ? `<div class="reason"><i class="ti ti-sparkles want-c"></i> ${esc(r.reason)}</div>` : ''}
       ${ab?.summary ? `<p style="margin:10px 0 0">${esc(ab.summary)}</p>` : ''}
-      <div class="gm-row" style="margin-top:12px">
-        <a class="gm-btn" href="${esc(g.walk)}" target="_blank" rel="noopener"><i class="ti ti-walk"></i>徒歩で経路</a>
-        <a class="gm-btn" href="${esc(g.transit)}" target="_blank" rel="noopener"><i class="ti ti-train"></i>電車で経路</a>
-        <a class="gm-btn" href="${esc(ab?.gmaps_url || g.page)}" target="_blank" rel="noopener"><i class="ti ti-building-store"></i>お店のページ</a>
-      </div>
+      ${gmRow({ ...g, page: ab?.gmaps_url || g.page }, r.tabelog_url)}
       <div class="row gap8" style="margin-top:4px">${recButtons(r.id)}</div>
       ${rows.length ? `<dl class="kv" style="margin-top:14px">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
       ${ab?.reviews?.length ? `<h3 style="margin:18px 0 8px">Googleの口コミ</h3>${ab.reviews.map((v) => `<div class="rec-review"><div class="small muted">${v.rating ? '★'.repeat(Math.round(v.rating)) : ''} ${esc(v.when || '')}</div><div>${esc(v.text)}${v.text.length >= 220 ? '…' : ''}</div></div>`).join('')}` : ''}
