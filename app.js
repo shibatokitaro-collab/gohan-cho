@@ -1089,9 +1089,10 @@ $('#recsMore').addEventListener('click', async () => {
 });
 // おすすめのボタン（カードと詳細で共通）：行きたい / 行った / 見送る
 function recButtons(id) {
-  return `<button class="btn honey grow" data-add="${id}"><i class="ti ti-bookmark-plus"></i>行きたい</button>
+  // スワイプと向きをそろえる：左＝見送る 右＝行きたい
+  return `<button class="btn line" data-skip="${id}">見送る</button>
         <button class="btn line" data-went="${id}"><i class="ti ti-circle-check"></i>行った</button>
-        <button class="btn line" data-skip="${id}">見送る</button>`;
+        <button class="btn honey grow" data-add="${id}"><i class="ti ti-bookmark-plus"></i>行きたい</button>`;
 }
 const recAbout = {};   // 詳細で取ってきた情報（営業時間など）を 追加のときにも使う
 async function recAdd(r, status) {
