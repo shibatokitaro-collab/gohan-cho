@@ -55,6 +55,7 @@ const MapKit = (() => {
       setView(c, z) { map.setCenter(ll(c)); if (z != null) map.setZoom(z); },
       getCenter() { const c = map.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
       getZoom() { return map.getZoom(); },
+      getBounds() { const b = map.getBounds(); if (!b) return null; const ne = b.getNorthEast(), sw = b.getSouthWest(); return { n: ne.lat(), e: ne.lng(), s: sw.lat(), w: sw.lng() }; },
       fit(points, opt = {}) {
         if (!points.length) return;
         if (points.length === 1) { api.setView(points[0], opt.maxZoom || 15); return; }
@@ -119,6 +120,7 @@ const MapKit = (() => {
       setView(c, z) { map.setView(ll(c), z ?? map.getZoom()); },
       getCenter() { const c = map.getCenter(); return { lat: c.lat, lng: c.lng }; },
       getZoom() { return map.getZoom(); },
+      getBounds() { const b = map.getBounds(); return { n: b.getNorth(), e: b.getEast(), s: b.getSouth(), w: b.getWest() }; },
       fit(points, opt = {}) {
         if (!points.length) return;
         if (points.length === 1) { map.setView(ll(points[0]), opt.maxZoom || 15); return; }

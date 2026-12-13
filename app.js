@@ -1220,64 +1220,118 @@ async function saveVisit(p, v, score, btn) {
 }
 
 /* ---------- この辺で探す ---------- */
+// エリアで探す：現在地から / いま見ている地図の範囲 / 駅名から。保存したお店を近い順に
+const AREA = { src: 'me', radius: 3000, openToday: false, status: 'want', station: '' };
 async function openNearby() {
-  const N = { radius: 3000, openToday: false };
-  openSheet(`<div class="sheet-title"><h2>この辺で探す</h2>${closeBtn}</div><p class="muted">現在地を調べています…</p>`, { type: 'nearby' });
-  const me = await locate();
-  if (S.sheetCtx?.type !== 'nearby') return;
-  if (!me) { $('#sheetBody').innerHTML = `<div class="sheet-title"><h2>この辺で探す</h2>${closeBtn}</div><p>現在地がわからないため探せませんでした。iPhoneの「設定 → プライバシー → 位置情報サービス」で許可を確認してください。</p>`; return; }
+  const N = AREA;
+  // 地図の範囲は 開いた瞬間のものを使う（シートの下の地図）
+  const view = S.map.getBounds?.() || null;
+  let center = null, centerName = '', msg = '';
+  const title = `<div class="sheet-title"><h2>エリアで探す</h2>${closeBtn}</div>`;
+  const srcHtml = () => `<div class="seg area-src" id="nSrc">${[['me', 'ti-current-location', '現在地'], ['view', 'ti-map-2', '地図の範囲'], ['station', 'ti-train', '駅名']]
+    .map(([k, i, l]) => `<button type="button" data-src="${k}" class="${N.src === k ? 'on' : ''}"><i class="ti ${i}"></i>${l}</button>`).join('')}</div>`;
+
+  const locateCenter = async () => {
+    center = null; centerName = ''; msg = '';
+    if (N.src === 'me') {
+      msg = '現在地を調べています…'; render();
+      const me = await locate();
+      if (S.sheetCtx?.type !== 'nearby' || N.src !== 'me') return;
+      if (me) { center = me; centerName = '現在地'; msg = ''; }
+      else msg = '現在地がわかりませんでした。iPhoneの「設定 → プライバシー → 位置情報サービス」で許可を確認するか 駅名で探してください';
+    } else if (N.src === 'view') {
+      if (view) { center = { lat: (view.n + view.s) / 2, lng: (view.e + view.w) / 2 }; centerName = '地図の真ん中'; }
+      else msg = '地図の範囲がわかりませんでした。地図を少し動かしてからもう一度どうぞ';
+    } else if (N.src === 'station') {
+      const name = N.station.trim().replace(/駅$/, '');
+      if (!name) { msg = ''; render(); setTimeout(() => $('#nStation')?.focus(), 50); return; }
+      msg = `「${name}駅」を探しています…`; render();
+      try {
+        const c = S.me || S.map.getCenter();
+        const d = await findPlace({ action: 'search', q: name + '駅', deep: false, lat: c.lat, lng: c.lng });
+        if (N.src !== 'station') return;
+        const st = (d.places || []).find((x) => /駅/.test(x.name) && x.lat != null) || (d.places || [])[0];
+        if (st) { center = { lat: st.lat, lng: st.lng }; centerName = st.name; msg = ''; }
+        else msg = `「${name}駅」が見つかりませんでした`;
+      } catch { msg = '駅を探せませんでした。少し待ってもう一度どうぞ'; }
+    }
+    render();
+  };
 
   const render = () => {
+    if (S.sheetCtx?.type !== 'nearby') return;
+    if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
+    const stationBox = N.src === 'station' ? `<div class="row gap8" style="margin-bottom:10px"><input id="nStation" class="grow" type="search" enterkeyhint="search" value="${esc(N.station)}" placeholder="駅名（例：神保町）" style="min-height:46px;border-radius:12px;border:1.5px solid var(--line);padding:10px 12px;background:#fff">
+      <button type="button" class="btn line" id="nStationGo" aria-label="探す"><i class="ti ti-search"></i></button></div>` : '';
+    const filters = `<div class="row gap8 wrap" style="margin-bottom:8px">
+        ${choiceHtml('nstatus', [['want', '行きたい'], ['went', '行った'], ['all', 'すべて']], N.status)}
+        <div class="choice honey"><button type="button" id="nOpen" class="${N.openToday ? 'on' : ''}">今日やってる</button></div></div>
+      ${N.src !== 'view' ? `<div class="row gap8 wrap" style="margin-bottom:12px">${choiceHtml('radius', [[500, '500m'], [1000, '1km'], [3000, '3km'], [10000, '10km']], N.radius)}</div>` : ''}`;
+    if (!center) {
+      $('#sheetBody').innerHTML = `${title}${srcHtml()}${stationBox}${msg ? `<p class="muted">${/…$/.test(msg) ? '<i class="ti ti-loader-2 spin"></i>' : ''}${esc(msg)}</p>` : ''}`;
+      bind(); return;
+    }
     const dow = new Date().getDay();
-    let items = visiblePlaces().filter((p) => p.status === 'want' && p.lat != null)
-      .map((p) => ({ p, d: distM(me, p) }));
+    const inView = (p) => !view || (p.lat <= view.n && p.lat >= view.s && p.lng <= view.e && p.lng >= view.w);
+    let items = visiblePlaces().filter((p) => p.lat != null && (N.status === 'all' || p.status === N.status))
+      .map((p) => ({ p, d: distM(center, p) }));
     if (N.openToday) items = items.filter(({ p }) => !(p.closed_days || []).includes(dow));
-    const all = items.length;
-    if (N.radius) items = items.filter((x) => x.d <= N.radius);
+    items = items.filter((x) => (N.src === 'view' ? inView(x.p) : x.d <= N.radius));
     items.sort((a, b) => a.d - b.d);
-    const list = items.slice(0, 40).map(({ p, d }) => {
+    const what = { want: '行きたいお店', went: '行ったお店', all: 'お店' }[N.status];
+    const list = items.slice(0, 50).map(({ p, d }) => {
       const g = gmapsLinks(p);
       const route = d < 1500 ? g.walk : g.transit;
+      const side = p.status === 'went' ? (p.score != null ? `<b class="score" style="font-size:16px">${p.score}<small>点</small></b>` : '') : hearts(p.want_level);
       return `<div class="near-item">
-        <button class="info" data-pid="${p.id}"><div class="dist">${fmtDist(d)}</div><div style="font-weight:700">${esc(p.name)}</div><div class="small muted">${esc([p.genre, p.budget ? BUDGET[p.budget] : ''].filter(Boolean).join(' · '))} ${hearts(p.want_level)}</div></button>
+        <button class="info" data-pid="${p.id}"><div class="dist">${fmtDist(d)}</div><div style="font-weight:700">${esc(p.name)}</div><div class="small muted">${esc([p.genre, p.budget ? BUDGET[p.budget] : ''].filter(Boolean).join(' · '))} ${side} ${tbBadge(p)}</div></button>
         <a class="btn line" href="${esc(route)}" target="_blank" rel="noopener" aria-label="経路"><i class="ti ${d < 1500 ? 'ti-walk' : 'ti-train'}"></i>経路</a>
       </div>`;
     }).join('');
-    if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
-    $('#sheetBody').innerHTML = `
-      <div class="sheet-title"><h2>この辺で探す</h2>${closeBtn}</div>
+    $('#sheetBody').innerHTML = `${title}${srcHtml()}${stationBox}
       <div class="minimap near-map" id="nMini"></div>
-      <div class="row gap8 wrap" style="margin-bottom:12px">
-        ${choiceHtml('radius', [[1000, '1km'], [3000, '3km'], [10000, '10km'], [0, 'すべて']], N.radius)}
-        <div class="choice honey"><button type="button" id="nOpen" class="${N.openToday ? 'on' : ''}">今日やってる</button></div>
-      </div>
-      <p class="small muted" style="margin:0 0 8px">行きたいお店 ${items.length}件（近い順）</p>
-      ${list || `<div class="empty"><i class="ti ti-map-pin-off"></i>${all ? 'この範囲には行きたいお店がありません。範囲を広げてみてください' : '場所が登録された行きたいお店がまだありません'}</div>`}
-      ${items.length ? '<button class="btn line block" id="nMap" style="margin-top:8px"><i class="ti ti-map-2"></i>地図で見る</button>' : ''}`;
-    $('[data-choice="radius"]').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; N.radius = Number(b.dataset.v); render(); };
-    $('#nOpen').onclick = () => { N.openToday = !N.openToday; render(); };
+      ${filters}
+      <p class="small muted" style="margin:0 0 8px">${esc(centerName)}から近い順 · ${what} ${items.length}件</p>
+      ${list || `<div class="empty"><i class="ti ti-map-pin-off"></i>${N.src === 'view' ? `この地図の範囲には${what}がありません` : `この範囲には${what}がありません。範囲を広げてみてください`}</div>`}
+      ${items.length ? '<button class="btn line block" id="nMap" style="margin-top:8px"><i class="ti ti-map-2"></i>大きい地図で見る</button>' : ''}`;
+    bind();
 
-    // 地図：現在地・範囲の円・行きたいお店のピン
-    const mm = MapKit.create($('#nMini'), { center: [me.lat, me.lng], zoom: 15 });
+    // 小さい地図：中心・範囲・お店のピン
+    const mm = MapKit.create($('#nMini'), { center: [center.lat, center.lng], zoom: 15 });
     S.miniMap = mm;
-    if (N.radius) mm.circle([me.lat, me.lng], N.radius);
-    mm.me(me);
-    items.slice(0, 40).forEach(({ p }) => mm.pin([p.lat, p.lng], pinHtml(p), { onClick: () => openPlace(p.id), title: p.name }));
+    if (N.src !== 'view') mm.circle([center.lat, center.lng], N.radius);
+    if (N.src === 'me') mm.me(center);
+    else if (N.src === 'station') mm.pin([center.lat, center.lng], '<div class="st-pin"><i class="ti ti-train"></i></div>', { title: centerName, z: 900 });
+    items.slice(0, 50).forEach(({ p }) => mm.pin([p.lat, p.lng], pinHtml(p), { onClick: () => openPlace(p.id), title: p.name }));
     const fit = () => {
       mm.resize();
-      if (N.radius) mm.fitCircle([me.lat, me.lng], N.radius);
-      else if (items.length) mm.fit([[me.lat, me.lng], ...items.slice(0, 40).map(({ p }) => [p.lat, p.lng])], { padding: 24, maxZoom: 16 });
+      if (N.src === 'view') mm.fit([[view.n, view.e], [view.s, view.w]], { padding: 4 });
+      else mm.fitCircle([center.lat, center.lng], N.radius);
     };
     fit(); setTimeout(fit, 300);
     $$('.near-item [data-pid]').forEach((b) => b.onclick = () => openPlace(b.dataset.pid));
     if ($('#nMap')) $('#nMap').onclick = () => {
       closeSheet();
       $$('.tab[data-view]')[0].click();
-      const pts = [[me.lat, me.lng], ...items.slice(0, 40).map(({ p }) => [p.lat, p.lng])];
+      const pts = [[center.lat, center.lng], ...items.slice(0, 50).map(({ p }) => [p.lat, p.lng])];
       setTimeout(() => S.map.fit(pts, { padding: 60, maxZoom: 16 }), 50);
     };
   };
-  render();
+
+  function bind() {
+    $('#nSrc').onclick = (e) => { const b = e.target.closest('[data-src]'); if (!b || b.dataset.src === N.src) return; N.src = b.dataset.src; locateCenter(); };
+    if ($('#nStation')) {
+      const go = () => { N.station = $('#nStation').value; locateCenter(); };
+      $('#nStationGo').onclick = go;
+      $('#nStation').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#nStation').blur(); go(); } };
+    }
+    if ($('[data-choice="radius"]')) $('[data-choice="radius"]').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; N.radius = Number(b.dataset.v); render(); };
+    if ($('[data-choice="nstatus"]')) $('[data-choice="nstatus"]').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; N.status = b.dataset.v; render(); };
+    if ($('#nOpen')) $('#nOpen').onclick = () => { N.openToday = !N.openToday; render(); };
+  }
+
+  openSheet(title, { type: 'nearby' });
+  locateCenter();
 }
 
 /* ---------- おすすめ ---------- */
