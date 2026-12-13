@@ -224,7 +224,18 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
 
 /* toast */
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabh) + var(--safe-b) + 24px);background:var(--ink);color:#fff;border-radius:999px;padding:10px 10px 10px 18px;display:flex;align-items:center;gap:10px;z-index:2000;box-shadow:var(--shadow-lg);font-size:14px;max-width:92vw}
-.toast button{color:var(--honey);font-weight:700;min-height:36px;padding:0 10px}
+.toast button{color:var(--honey);font-weight:700;min-height:36px;padding:0 10px;white-space:nowrap;flex-shrink:0}
+.toast{width:max-content;max-width:min(92vw,520px)}
+.toast span{word-break:keep-all;overflow-wrap:anywhere}
+
+/* おすすめのスワイプ（右：行きたい 左：見送る） */
+.card.rec{touch-action:pan-y;position:relative;will-change:transform}
+.card.rec.dragging{transition:none}
+.card.rec.flying{transition:transform .25s ease-out,opacity .25s ease-out}
+.card.rec.back{transition:transform .2s ease-out}
+.swipe-tag{position:absolute;top:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;z-index:3;padding:6px 14px;border-radius:999px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;box-shadow:var(--shadow-lg)}
+.swipe-tag.yes{left:14px;background:var(--honey);color:var(--ink)}
+.swipe-tag.no{right:14px;background:var(--ink);color:#fff}
 
 @media (min-width:900px){
   .sheet{left:auto;right:24px;bottom:24px;top:24px;max-height:none;border-radius:26px;width:440px}

@@ -1020,9 +1020,10 @@ async function openNearby() {
 /* ---------- おすすめ ---------- */
 function renderRecs() {
   const rs = S.recs;
-  $('#recsSub').textContent = rs.length ? `毎朝7時ごろに届きます · ${rs.length}軒` : '毎朝7時ごろに届きます';
+  $('#recsSub').innerHTML = rs.length ? `<span style="white-space:nowrap">毎朝7時ごろに届きます · ${rs.length}軒</span> <span style="white-space:nowrap">←見送る →行きたい</span>` : '毎朝7時ごろに届きます';
   $('#recsBody').innerHTML = rs.length ? rs.map((r) => `
-    <div class="card rec">
+    <div class="card rec" data-rid="${r.id}">
+      <span class="swipe-tag yes"><i class="ti ti-bookmark-plus"></i>行きたい</span><span class="swipe-tag no">見送る</span>
       ${r.photo_url ? `<div class="rec-photo"><img loading="lazy" src="${esc(r.photo_url)}" alt="" onerror="this.parentNode.remove()">${r.photo_by ? `<small>写真：${esc(r.photo_by)}（Google）</small>` : ''}</div>` : ''}
       <div class="row gap8"><h3 class="grow" style="font-size:18px">${esc(r.name)}</h3>${r.via ? `<span class="badge hall"><i class="ti ti-heart"></i>${esc(r.via)}さん</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}</div>
       <div class="small muted">${esc([r.area, r.genre, r.budget ? BUDGET[r.budget] : '', r.week_of ? r.week_of.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/') + 'に届いた' : ''].filter(Boolean).join(' · '))}</div>
@@ -1066,7 +1067,7 @@ $('#recsBody').addEventListener('click', async (e) => {
       via: r.via || null, ref_url: r.ref_url || null, photo_url: r.photo_url || null, photo_by: r.photo_by || null,
       status: 'want', want_level: 2, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
     }).select().single();
-    if (error) { add.disabled = false; toast('追加できませんでした'); return; }
+    if (error) { add.disabled = false; toast('追加できませんでした'); renderRecs(); return; }
     await sb.from('recommendations').update({ status: 'added', place_id: data.id }).eq('id', r.id);
     toast(`「${r.name}」を行きたいに追加しました`);
     await loadAll();
@@ -1079,6 +1080,40 @@ $('#recsBody').addEventListener('click', async (e) => {
     });
   }
 });
+
+// おすすめのカードを左右にスワイプ：右＝行きたいに追加 左＝見送る
+(() => {
+  let card = null, x0 = 0, y0 = 0, dx = 0, mode = '';   // mode: '' まだ / 'x' 横 / 'y' 縦（スクロール）
+  const body = $('#recsBody');
+  const tags = (c, v) => { c.querySelector('.swipe-tag.yes').style.opacity = Math.max(0, Math.min(1, v / 90)); c.querySelector('.swipe-tag.no').style.opacity = Math.max(0, Math.min(1, -v / 90)); };
+  body.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const c = e.target.closest('.card.rec'); if (!c || e.target.closest('a,button')) return;
+    card = c; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = '';
+  });
+  body.addEventListener('pointermove', (e) => {
+    if (!card) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!mode) { if (Math.abs(mx) < 10 && Math.abs(my) < 10) return; mode = Math.abs(mx) > Math.abs(my) ? 'x' : 'y'; if (mode === 'x') { card.classList.add('dragging'); card.setPointerCapture?.(e.pointerId); } }
+    if (mode !== 'x') return;
+    dx = mx; card.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`; tags(card, dx);
+  });
+  const end = () => {
+    if (!card) return;
+    const c = card; card = null; c.classList.remove('dragging');
+    if (mode !== 'x') return;
+    if (Math.abs(dx) > 90) {
+      const yes = dx > 0;
+      c.classList.add('flying'); c.style.transform = `translateX(${yes ? 120 : -120}vw) rotate(${yes ? 12 : -12}deg)`; c.style.opacity = '0';
+      setTimeout(() => c.querySelector(yes ? '[data-add]' : '[data-skip]')?.click(), 220);
+    } else {
+      c.classList.add('back'); c.style.transform = ''; tags(c, 0);
+      setTimeout(() => c.classList.remove('back'), 220);
+    }
+  };
+  body.addEventListener('pointerup', end);
+  body.addEventListener('pointercancel', end);
+})();
 
 /* ---------- 思い出 ---------- */
 function renderMemories() {
