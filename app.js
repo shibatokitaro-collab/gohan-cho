@@ -159,7 +159,7 @@ async function loadAll() {
     sb.from('places').select('*').order('created_at', { ascending: false }),
     sb.from('visits').select('*').order('visited_on', { ascending: false }),
     sb.from('photos').select('*').order('created_at', { ascending: true }),
-    sb.from('recommendations').select('*').eq('status', 'new').order('week_of', { ascending: false }),
+    sb.from('recommendations').select('*').eq('status', 'new').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
   ]);
   const err = [p, v, ph, r, pr].find((x) => x.error);
@@ -860,26 +860,45 @@ async function openNearby() {
 /* ---------- おすすめ ---------- */
 function renderRecs() {
   const rs = S.recs;
-  $('#recsSub').textContent = rs.length ? `${fmtDate(rs[0].week_of)}の週` : '';
+  $('#recsSub').textContent = rs.length ? `毎朝7時ごろに届きます · ${rs.length}軒` : '毎朝7時ごろに届きます';
   $('#recsBody').innerHTML = rs.length ? rs.map((r) => `
     <div class="card rec">
       <div class="row gap8"><h3 class="grow" style="font-size:18px">${esc(r.name)}</h3>${r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}</div>
-      <div class="small muted">${esc([r.area, r.genre, r.budget ? BUDGET[r.budget] : ''].filter(Boolean).join(' · '))}</div>
+      <div class="small muted">${esc([r.area, r.genre, r.budget ? BUDGET[r.budget] : '', r.week_of ? r.week_of.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/') + 'に届いた' : ''].filter(Boolean).join(' · '))}</div>
       ${r.reason ? `<div class="reason"><i class="ti ti-sparkles want-c"></i> ${esc(r.reason)}</div>` : ''}
-      ${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener" style="color:var(--coral)">くわしく見る</a>` : ''}
+      ${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener" style="color:var(--coral)">Googleマップで見る</a>` : ''}
       <div class="row gap8" style="margin-top:10px">
         <button class="btn honey grow" data-add="${r.id}"><i class="ti ti-bookmark-plus"></i>行きたいに追加</button>
         <button class="btn line" data-skip="${r.id}">見送る</button>
       </div>
     </div>`).join('')
-    : '<div class="empty"><i class="ti ti-sparkles"></i>まだおすすめはありません。<br>毎週金曜に5軒ほど届くようにする予定です。</div>';
+    : '<div class="empty"><i class="ti ti-sparkles"></i>いまはおすすめがありません<br>「もっと探す」を押すとその場で探します</div>';
 }
+$('#recsArea').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $$('#recsArea button').forEach((x) => x.classList.toggle('on', x === b));
+});
+$('#recsMore').addEventListener('click', async () => {
+  const btn = $('#recsMore'); if (btn.disabled) return;
+  const area = $('#recsArea button.on')?.dataset.a || '';
+  btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2 spin"></i>探しています';
+  try {
+    const { data, error } = await sb.functions.invoke('recommend', { body: { action: 'more', area } });
+    let msg = data?.error;
+    if (error) { try { msg = (await error.context.json()).error; } catch { msg = null; } msg = msg || '探せませんでした。少しあとでもう一度どうぞ'; }
+    if (msg) toast(msg);
+    else { toast(data.made ? `${data.made}軒見つかりました` : '新しいお店が見つかりませんでした。場所を変えてみてください'); await loadAll(); }
+  } finally {
+    btn.disabled = false; btn.innerHTML = '<i class="ti ti-sparkles"></i>もっと探す';
+  }
+});
 $('#recsBody').addEventListener('click', async (e) => {
   const add = e.target.closest('[data-add]'), skip = e.target.closest('[data-skip]');
   if (add) {
     const r = S.recs.find((x) => x.id === add.dataset.add); add.disabled = true;
     const { data, error } = await sb.from('places').insert({
-      name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget, url: r.url,
+      name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget,
+      ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url } : { url: r.url }),
       status: 'want', want_level: 2, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
     }).select().single();
     if (error) { add.disabled = false; toast('追加できませんでした'); return; }

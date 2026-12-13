@@ -1,4 +1,4 @@
-:root{
+﻿:root{
   --cream:#FFF8EC; --cream2:#FCEFD9; --card:#FFFFFF;
   --coral:#E8466A; --coral-soft:#FDE3E9;
   --honey:#FFB020; --honey-soft:#FFF0CC;
@@ -245,3 +245,9 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .gpin .pin{position:absolute;top:0;left:0}
 .gme{transform:translateY(50%)}
 .gclu{transform:translateY(50%);cursor:pointer}
+
+/* おすすめ：もっと探す */
+.recs-more{display:flex;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
+.recs-more .seg{flex:1 1 auto}
+.recs-more .btn{flex:1 0 auto}
+

@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-<link rel="stylesheet" href="styles.css?v=202612131042">
+<link rel="stylesheet" href="styles.css?v=202612131217">
 </head>
 <body>
 
@@ -80,7 +80,16 @@
     </section>
 
     <section class="view" id="view-recs" hidden>
-      <div class="page-head"><h2>今週のおすすめ</h2><p class="muted" id="recsSub"></p></div>
+      <div class="page-head"><h2>おすすめ</h2><p class="muted" id="recsSub"></p></div>
+      <div class="recs-more">
+        <div class="seg" id="recsArea">
+          <button class="on" data-a="">おまかせ</button>
+          <button data-a="yurakucho">有楽町</button>
+          <button data-a="ichikawa">市川</button>
+          <button data-a="omiya">大宮</button>
+        </div>
+        <button class="btn primary" id="recsMore"><i class="ti ti-sparkles"></i>もっと探す</button>
+      </div>
       <div id="recsBody" class="cards"></div>
     </section>
 
@@ -111,8 +120,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=202612131042"></script>
-<script src="map.js?v=202612131042"></script>
-<script src="app.js?v=202612131042"></script>
+<script src="config.js?v=202612131217"></script>
+<script src="map.js?v=202612131217"></script>
+<script src="app.js?v=202612131217"></script>
 </body>
 </html>

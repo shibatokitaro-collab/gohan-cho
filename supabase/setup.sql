@@ -1,4 +1,4 @@
--- ごはん帖 初期設定
+﻿-- ごはん帖 初期設定
 -- Supabase の SQL Editor にこのファイルの中身をすべて貼り付けて「Run」を押してください。
 -- 何度実行しても壊れないように書いてあります。
 
@@ -81,6 +81,10 @@ create table if not exists public.recommendations (
   created_at timestamptz not null default now()
 );
 
+-- おすすめの届き方（daily：毎朝の自動 / more：「もっと探す」）
+alter table public.recommendations add column if not exists batch text;
+create index if not exists recs_created_idx on public.recommendations(created_at);
+
 -- ひとちゃん百名店（認定した日時。null なら未認定）
 alter table public.places add column if not exists hall_at timestamptz;
 
@@ -136,3 +140,8 @@ begin
   begin alter publication supabase_realtime add table public.visits; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.recommendations; exception when duplicate_object then null; end;
 end $$;
+
+-- おすすめ係（サーバーの関数）がお店とおすすめを読み書きできるようにする
+grant usage on schema public to service_role;
+grant select on public.places to service_role;
+grant select, insert, update on public.recommendations to service_role;
