@@ -914,6 +914,33 @@ function openPlaceForm(place = null, opts = {}) {
 }
 
 /* ---------- 記録をつける ---------- */
+// 写真の撮影日（JPEG の Exif）を 'YYYY-MM-DD' で返す。読めなければ null
+async function photoDate(file) {
+  try {
+    const b = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+    if (b.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o + 4 < b.byteLength) {
+      const mk = b.getUint16(o), len = b.getUint16(o + 2);
+      if (mk === 0xFFE1 && b.getUint32(o + 4) === 0x45786966) {   // "Exif"
+        const t = o + 10, le = b.getUint16(t) === 0x4949;
+        const u16 = (x) => b.getUint16(t + x, le), u32 = (x) => b.getUint32(t + x, le);
+        const tags = (ifd) => { const n = u16(ifd), m = {}; for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; m[u16(e)] = e; } return m; };
+        const str = (e) => { const off = u32(e + 8); let s = ''; for (let i = 0; i < 19; i++) s += String.fromCharCode(b.getUint8(t + off + i)); return s; };
+        const ifd0 = tags(u32(4));
+        let s = '';
+        if (ifd0[0x8769]) { const ex = tags(u32(ifd0[0x8769] + 8)); if (ex[0x9003]) s = str(ex[0x9003]); }
+        if (!s && ifd0[0x0132]) s = str(ifd0[0x0132]);
+        const m = s.match(/^(\d{4}):(\d{2}):(\d{2})/);
+        return m && m[1] !== '0000' ? `${m[1]}-${m[2]}-${m[3]}` : null;
+      }
+      if ((mk & 0xFF00) !== 0xFF00) return null;
+      o += 2 + len;
+    }
+  } catch { /* 読めない写真 */ }
+  return null;
+}
+
 // 前の記録をなおす（点数・日付・食べたもの・ひとこと・写真の追加）
 function editVisit(rec) {
   if (!rec) return;
@@ -947,10 +974,19 @@ function openVisitForm(pid, existing = null) {
     if ($('#vScore')) $('#vScore').oninput = (e) => { v.score = Number(e.target.value); $('#vScoreVal').textContent = v.score; };
     if ($('#vKeep')) $('#vKeep').onclick = () => { keep(); saveVisit(p, v, v.score ?? null, $('#vKeep')); };
     const keep = () => { v.visited_on = $('#vDate').value || today(); v.dishes = $('#vDishes').value; v.comment = $('#vComment').value; };
-    $('#vFile').onchange = (e) => {
+    $('#vDate').onchange = () => { v.dateTouched = true; };
+    $('#vFile').onchange = async (e) => {
       keep();
-      [...e.target.files].forEach((file) => v.files.push({ file, preview: URL.createObjectURL(file) }));
+      const files = [...e.target.files];
+      files.forEach((file) => v.files.push({ file, preview: URL.createObjectURL(file) }));
+      // 新しい記録で 日付を自分で変えていなければ 写真の撮影日（いちばん古いもの）にする
+      let note = '';
+      if (!v.id && !v.dateTouched) {
+        const ds = (await Promise.all(files.map(photoDate))).filter((d) => d && d <= today()).sort();
+        if (ds[0] && ds[0] !== v.visited_on) { v.visited_on = ds[0]; note = `写真の撮影日（${fmtDate(ds[0])}）にしました`; }
+      }
       render();
+      if (note) $('#vDate').closest('.field').insertAdjacentHTML('beforeend', `<span class="hint ok"><i class="ti ti-camera"></i>${esc(note)}</span>`);
     };
     $$('[data-rm]', $('#sheetBody')).forEach((b) => b.onclick = () => { keep(); v.files.splice(Number(b.dataset.rm), 1); render(); });
     $('#vNext').onclick = () => { keep(); openCompare(p, v); };
