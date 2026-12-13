@@ -119,17 +119,58 @@ async function readPostWithAI(text: string, imageUrl: string) {
   return gemini(parts);
 }
 
-// Google にまだ無いお店（オープンしたばかり など）：読み取った住所の場所に お店を置く
+const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+
+// 食べログなどのページに入っている お店のデータ（店名・住所・緯度経度）を読む
+function shopFromHtml(html: string) {
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    let d: any; try { d = JSON.parse(m[1]); } catch { continue; }
+    const list = [d, ...(Array.isArray(d) ? d : []), ...(Array.isArray(d?.['@graph']) ? d['@graph'] : [])];
+    const x = list.find((o) => o && /Restaurant|FoodEstablishment|CafeOrCoffeeShop|BarOrPub|Bakery/.test(String(o['@type'] ?? '')) && o.name);
+    if (!x) continue;
+    const a = x.address ?? {};
+    const lat = Number(x.geo?.latitude), lng = Number(x.geo?.longitude);
+    const addr = typeof a === 'string' ? a : [a.addressRegion, a.addressLocality, a.streetAddress].filter(Boolean).join('');
+    return {
+      name: dec(String(x.name)).slice(0, 80), address: dec(addr).slice(0, 120),
+      lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
+      type: dec(String(Array.isArray(x.servesCuisine) ? x.servesCuisine[0] ?? '' : x.servesCuisine ?? '')).slice(0, 30),
+      gmaps_url: '',
+    };
+  }
+  return null;
+}
+
 const normName = (s: string) => String(s ?? '').toLowerCase().replace(/[\s　・\-()（）]/g, '');
-async function byAddress(f: any, places: any[]) {
+const sameName = (a: string, b: string) => { const x = normName(a), y = normName(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+
+// 食べログを店名で検索して 名前が合うお店のページを読む
+async function tabelogFind(name: string) {
+  const r = await fetch('https://tabelog.com/rstLst/?sw=' + encodeURIComponent(name.slice(0, 60)), { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
+  if (!r.ok) return null;
+  const html = await r.text();
+  const links = [...new Set([...html.matchAll(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//g)].map((m) => m[0]))].slice(0, 2);
+  for (const url of links) {
+    const p = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
+    if (!p.ok) continue;
+    const shop = shopFromHtml((await p.text()).slice(0, 1500000));
+    if (shop && shop.lat != null && sameName(shop.name, name)) return { ...shop, url: url.replace('//s.tabelog', '//tabelog'), from: 'tabelog' };
+  }
+  return null;
+}
+
+// Google にまだ無いお店（オープンしたばかり など）：食べログで探す → だめなら 読み取った住所の場所に置く
+async function notOnGoogle(f: any, places: any[]) {
+  const name = String(f?.name ?? '').trim();
+  if (!name || places.some((p) => sameName(p.name, name))) return null;
+  try { const t = await tabelogFind(name); if (t) return t; } catch { /* 次へ */ }
   const addr = String(f?.address ?? '').trim();
-  if (!addr || !f?.name) return null;
-  const n = normName(f.name);
-  if (places.some((p) => { const m = normName(p.name); return !!m && (m.includes(n) || n.includes(m)); })) return null;
+  if (!addr) return null;
   try {
     const spot = (await searchPlaces(addr.replace(/\s*\d+\s*(F|階)\s*$/i, '')))[0];
     if (!spot || spot.lat == null) return null;
-    return { name: String(f.name).slice(0, 80), address: addr.slice(0, 120), lat: spot.lat, lng: spot.lng, type: '', gmaps_url: '' };
+    return { name: name.slice(0, 80), address: addr.slice(0, 120), lat: spot.lat, lng: spot.lng, type: '', gmaps_url: '', from: 'address' };
   } catch { return null; }
 }
 
@@ -181,7 +222,9 @@ Deno.serve(async (req) => {
     if (b.action === 'search') {
       const q = String(b.q ?? '').trim().slice(0, 120);
       if (!q) return json({ places: [] });
-      return json({ places: await searchPlaces(q, b.lat, b.lng) });
+      const places = await searchPlaces(q, b.lat, b.lng);
+      // 店名で探して Google に無ければ 食べログでも探す（「ラーメン 新宿」のような探し方では名前が合わないので出ない）
+      return json({ places, alt: b.deep === false ? null : await notOnGoogle({ name: q }, places) });
     }
     if (b.action === 'peek') {
       // 共有されたリンクを開いて 行き先と題名だけ読む（決まったサイトだけ）
@@ -192,25 +235,7 @@ Deno.serve(async (req) => {
       const html = (await r.text()).slice(0, 1500000);
       const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)/i);
       const tt = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-      const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
-      // 食べログなどのページに入っている お店のデータ（店名・住所・緯度経度）を読む → Google にまだ無い新しい店でも入れられる
-      let place: any = null;
-      for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
-        let d: any; try { d = JSON.parse(m[1]); } catch { continue; }
-        const list = [d, ...(Array.isArray(d) ? d : []), ...(Array.isArray(d?.['@graph']) ? d['@graph'] : [])];
-        const x = list.find((o) => o && /Restaurant|FoodEstablishment|CafeOrCoffeeShop|BarOrPub|Bakery/.test(String(o['@type'] ?? '')) && o.name);
-        if (!x) continue;
-        const a = x.address ?? {};
-        const lat = Number(x.geo?.latitude), lng = Number(x.geo?.longitude);
-        const addr = typeof a === 'string' ? a : [a.addressRegion, a.addressLocality, a.streetAddress].filter(Boolean).join('');
-        place = {
-          name: dec(String(x.name)).slice(0, 80), address: dec(addr).slice(0, 120),
-          lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
-          type: dec(String(Array.isArray(x.servesCuisine) ? x.servesCuisine[0] ?? '' : x.servesCuisine ?? '')).slice(0, 30),
-          gmaps_url: '',
-        };
-        break;
-      }
+      const place = shopFromHtml(html);
       return json({ final: r.url, title: dec((og?.[1] ?? tt?.[1] ?? '').slice(0, 200)), place });
     }
     if (b.action === 'post') {
@@ -224,7 +249,7 @@ Deno.serve(async (req) => {
       if (!found.length) return json({ found: [], places: [], by: post?.by ?? '' });
       const first = found[0];
       const places = await searchPlaces(first.query || [first.name, first.area].filter(Boolean).join(' '), b.lat, b.lng);
-      return json({ found, places, alt: await byAddress(first, places) });
+      return json({ found, places, alt: await notOnGoogle(first, places) });
     }
     if (b.action === 'screenshot') {
       const image = String(b.image ?? '');
@@ -234,7 +259,7 @@ Deno.serve(async (req) => {
       const first = found[0];
       const q = first.query || [first.name, first.area].filter(Boolean).join(' ');
       const places = await searchPlaces(q, b.lat, b.lng);
-      return json({ found, places, alt: await byAddress(first, places) });
+      return json({ found, places, alt: await notOnGoogle(first, places) });
     }
     return json({ error: 'unknown action' }, 400);
   } catch (e) {

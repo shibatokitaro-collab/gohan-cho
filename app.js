@@ -617,11 +617,16 @@ function openPlaceForm(place = null, opts = {}) {
     $('#fResults').innerHTML = '<span class="hint">探しています…</span>';
     try {
       let rs = [];
-      try { rs = (await findPlace({ action: 'search', q, ...near() })).places || []; } catch (e) { if (!alt) throw e; }
+      try {
+        const d = await findPlace({ action: 'search', q, deep: !alt, ...near() });
+        rs = d.places || [];
+        if (!alt && d.alt && d.alt.lat != null) alt = d.alt;   // サーバーが食べログで見つけたお店
+      } catch (e) { if (!alt) throw e; }
       const hit = rs.length && (rs.length === 1 || sameName(rs[0].name, q));
       if (alt && !(hit && sameName(rs[0].name, alt.name))) {
         // Google にまだ無いお店（オープンしたばかり など）は 食べログのデータで入れる
         pick(alt);
+        if (alt.url && !$('#fUrl').value.trim()) $('#fUrl').value = alt.url;
         $('#fResults').insertAdjacentHTML('beforeend', ' <span class="hint">（Googleにまだ無いので 食べログの場所で入れました）</span>');
         if (rs.length) {
           $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">Googleの候補を見る</button>');
@@ -679,8 +684,11 @@ function openPlaceForm(place = null, opts = {}) {
     // Google にまだ無いお店：読み取った住所の場所で入れる
     if (d.alt && d.alt.lat != null) {
       pick(d.alt);
+      if (d.alt.url && !$('#fUrl').value.trim()) $('#fUrl').value = d.alt.url;
       $('#fResults').insertAdjacentHTML('afterbegin', lead);
-      $('#fResults').insertAdjacentHTML('beforeend', ' <span class="hint">（Googleにまだ無いので 書かれていた住所の場所で入れました）</span>');
+      $('#fResults').insertAdjacentHTML('beforeend', d.alt.from === 'tabelog'
+        ? ' <span class="hint">（Googleにまだ無いので 食べログで見つけた場所で入れました）</span>'
+        : ' <span class="hint">（Googleにまだ無いので 書かれていた住所の場所で入れました）</span>');
       if (rs.length) {
         $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">Googleの候補を見る</button>');
         $('#fOther').onclick = () => { showHits(rs, lead); bindAlt(); };
