@@ -594,13 +594,24 @@ function openPlaceForm(place = null, opts = {}) {
   };
   const near = () => (S.me ? { lat: S.me.lat, lng: S.me.lng } : (() => { const c = S.map.getCenter(); return { lat: c.lat, lng: c.lng }; })());
 
-  const doSearch = async () => {
+  // auto：共有から来たときは いちばん合う候補をそのまま入れる
+  const sameName = (a, b) => { const n = (s) => String(s).toLowerCase().replace(/[\s　・\-()（）]/g, ''); const x = n(a), y = n(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+  const doSearch = async (auto) => {
     const q = $('#fSearch').value.trim() || $('#fName').value.trim(); if (!q) return;
     $('#fSearch').blur();
     $('#fResults').innerHTML = '<span class="hint">探しています…</span>';
     try {
       const d = await findPlace({ action: 'search', q, ...near() });
-      showHits(d.places || []);
+      const rs = d.places || [];
+      if (auto === true && rs.length && (rs.length === 1 || sameName(rs[0].name, q))) {
+        pick(rs[0]);
+        if (rs.length > 1) {
+          $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">ちがうお店</button>');
+          $('#fOther').onclick = () => showHits(rs);
+        }
+        return;
+      }
+      showHits(rs);
     } catch (e) {
       console.warn('find-place', e);
       // 予備：地図データ（OSM）で探す
@@ -654,7 +665,7 @@ function openPlaceForm(place = null, opts = {}) {
     if (sh.link) $('#fUrl').value = sh.link;
     if (sh.via) $('#fVia').value = sh.via;
     const noName = () => { $('#fResults').innerHTML = '<span class="hint">リンクを受け取りました。店名を入れて探すか「スクショから探す」を使ってください</span>'; };
-    if (sh.query) { $('#fSearch').value = sh.query; doSearch(); }
+    if (sh.query) { $('#fSearch').value = sh.query; $('#fName').value = sh.query; doSearch(true); }
     else if (sh.gmaps || /tabelog|hotpepper|retty|ikyu|hitosara|gnavi/.test(sh.link)) {
       // 店名のないリンクだけ届いたときは リンク先の題名から店名を読む
       $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>リンクを読んでいます…</span>';
@@ -667,7 +678,7 @@ function openPlaceForm(place = null, opts = {}) {
         } else {
           name = (d.title || '').split(/\s*[（(]|\s+[-–|｜]\s+/)[0];
         }
-        if (name) { $('#fSearch').value = name.slice(0, 60); doSearch(); } else noName();
+        if (name) { $('#fSearch').value = name.slice(0, 60); $('#fName').value = name.slice(0, 60); doSearch(true); } else noName();
       }).catch(noName);
     } else noName();
   }
