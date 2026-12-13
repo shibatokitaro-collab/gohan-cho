@@ -455,6 +455,27 @@ async function reverseGeocode(lat, lng) {
   const r = await fetch(u); if (!r.ok) return null; return r.json();
 }
 
+async function findPlace(body) {
+  const { data, error } = await sb.functions.invoke('find-place', { body });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+function blobToBase64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = rej; r.readAsDataURL(blob);
+  });
+}
+const GENRE_HINTS = [
+  ['寿司', /寿司|すし/], ['焼肉', /焼肉|焼き肉|韓国/], ['ラーメン', /ラーメン|つけ麺/], ['中華', /中華|中国/],
+  ['イタリアン', /イタリア|ピザ|パスタ/], ['フレンチ', /フランス|フレンチ|ビストロ/], ['カレー', /カレー|インド/],
+  ['カフェ', /カフェ|喫茶|コーヒー/], ['居酒屋', /居酒屋|焼き鳥|焼鳥/], ['スイーツ', /ケーキ|菓子|デザート|ベーカリー|パン/],
+  ['バー', /バー|ワイン/], ['アジア', /タイ|ベトナム|アジア/], ['和食', /和食|日本料理|そば|うどん|天ぷら|うなぎ|とんかつ|定食/], ['洋食', /洋食|ハンバーガー|ステーキ/],
+];
+const guessGenre = (t) => (t ? (GENRE_HINTS.find(([, re]) => re.test(t)) || [])[0] || '' : '');
+
 function choiceHtml(name, items, value, cls = '') {
   return `<div class="choice ${cls}" data-choice="${name}">${items.map(([v, label]) =>
     `<button type="button" data-v="${v}" class="${(Array.isArray(value) ? value.includes(v) : value === v) ? 'on' : ''}">${label}</button>`).join('')}</div>`;
@@ -469,18 +490,21 @@ function openPlaceForm(place = null) {
   openSheet(`
     <div class="sheet-title"><h2>${editing ? 'お店を編集' : 'お店を追加'}</h2>${closeBtn}</div>
     <div class="form">
-      <label class="field"><span>Googleマップのリンク（あれば）</span>
-        <input id="fGm" type="url" inputmode="url" placeholder="共有ボタンでコピーしたリンクを貼り付け" value="${esc(f.gmaps_url)}">
-        <span class="hint" id="fGmHint">貼ると「お店のページ」がそのお店を開くようになります</span></label>
+      <div class="field"><span>お店を探す</span>
+        <div class="row gap8"><input id="fSearch" class="grow" type="search" enterkeyhint="search" placeholder="店名で探す（例：鳥貴族 有楽町）" style="min-height:46px;border-radius:12px;border:1.5px solid var(--line);padding:10px 12px;background:#fff">
+          <button type="button" class="btn line" id="fSearchBtn" aria-label="探す"><i class="ti ti-search"></i></button></div>
+        <label class="btn line block shot-btn"><i class="ti ti-photo-search"></i>スクショから探す（インスタ・Xなど）<input type="file" accept="image/*" hidden id="fShot"></label>
+        <div class="geo-results" id="fResults"></div>
+      </div>
       <label class="field"><span>店名</span><input id="fName" required value="${esc(f.name)}" placeholder="例：〇〇食堂"></label>
       <div class="field"><span>場所</span>
-        <div class="row gap8"><input id="fSearch" class="grow" placeholder="店名・住所・駅名で探す" style="min-height:46px;border-radius:12px;border:1.5px solid var(--line);padding:10px 12px;background:#fff">
-          <button type="button" class="btn line" id="fSearchBtn" aria-label="探す"><i class="ti ti-search"></i></button>
-          <button type="button" class="btn line" id="fHere" aria-label="現在地"><i class="ti ti-current-location"></i></button></div>
-        <div class="geo-results" id="fResults"></div>
         <div class="minimap" id="fMap"></div>
-        <span class="hint" id="fAddr">${f.address ? esc(f.address) : '地図をタップしても場所を決められます'}</span>
+        <div class="row gap8" style="align-items:center"><span class="hint grow" id="fAddr">${f.address ? esc(f.address) : '上で探すか、地図をタップして場所を決めます'}</span>
+          <button type="button" class="btn line" id="fHere" aria-label="現在地"><i class="ti ti-current-location"></i></button></div>
       </div>
+      <label class="field"><span>Googleマップのリンク（自動で入ります）</span>
+        <input id="fGm" type="url" inputmode="url" placeholder="共有ボタンでコピーしたリンクも貼れます" value="${esc(f.gmaps_url)}">
+        <span class="hint" id="fGmHint">「お店のページ」ボタンでこのリンクを開きます</span></label>
       <div class="field"><span>状態</span>${choiceHtml('status', [['want', '行きたい'], ['went', '行った']], f.status)}</div>
       <div class="field" id="fWantWrap" ${f.status === 'want' ? '' : 'hidden'}><span>行きたい度</span>${choiceHtml('want_level', [[1, 'いつか'], [2, '行きたい'], [3, 'ぜったい']], f.want_level, 'honey')}</div>
       <div class="field"><span>ジャンル</span><input id="fGenre" value="${esc(f.genre)}" placeholder="選ぶか入力">
@@ -540,21 +564,60 @@ function openPlaceForm(place = null) {
   setTimeout(() => S.miniMap && S.miniMap.invalidateSize(), 250);
   S.miniMap.on('click', (e) => setLoc(e.latlng.lat, e.latlng.lng));
 
+  const pick = (r) => {
+    $('#fName').value = r.name;
+    if (r.gmaps_url) { $('#fGm').value = r.gmaps_url; f.gmaps_url = r.gmaps_url; }
+    const g = guessGenre(r.type);
+    if (g && !$('#fGenre').value.trim()) {
+      $('#fGenre').value = g;
+      $$('#fGenreChips button').forEach((x) => x.classList.toggle('on', x.dataset.g === g));
+    }
+    setLoc(r.lat, r.lng, r.address, 17);
+    $('#fResults').innerHTML = `<span class="hint ok"><i class="ti ti-check"></i>「${esc(r.name)}」を入れました</span>`;
+  };
+  const showHits = (rs, lead = '') => {
+    if (!rs.length) { $('#fResults').innerHTML = lead + '<span class="hint">見つかりませんでした。別の言葉で探すか、地図をタップしてください。</span>'; return; }
+    $('#fResults').innerHTML = lead + rs.map((r, i) =>
+      `<button type="button" data-i="${i}">${esc(r.name)}${r.type ? `<em>${esc(r.type)}</em>` : ''}<small>${esc(r.address)}</small></button>`).join('');
+    $$('#fResults button').forEach((b) => b.onclick = () => pick(rs[b.dataset.i]));
+  };
+  const near = () => (S.me ? { lat: S.me.lat, lng: S.me.lng } : (() => { const c = S.map.getCenter(); return { lat: c.lat, lng: c.lng }; })());
+
   const doSearch = async () => {
     const q = $('#fSearch').value.trim() || $('#fName').value.trim(); if (!q) return;
+    $('#fSearch').blur();
     $('#fResults').innerHTML = '<span class="hint">探しています…</span>';
     try {
-      const rs = await geocode(q);
-      $('#fResults').innerHTML = rs.length
-        ? rs.map((r, i) => `<button type="button" data-i="${i}">${esc(r.name || r.display_name.split(',')[0])}<small>${esc(cleanAddr(r))}</small></button>`).join('')
-        : '<span class="hint">見つかりませんでした。住所や駅名で探すか、地図をタップしてください。</span>';
-      $$('#fResults button').forEach((b) => b.onclick = () => {
-        const r = rs[b.dataset.i];
-        if (!$('#fName').value.trim() && r.name) $('#fName').value = r.name;
-        setLoc(parseFloat(r.lat), parseFloat(r.lon), cleanAddr(r), 17);
-        $('#fResults').innerHTML = '';
-      });
-    } catch (_) { $('#fResults').innerHTML = '<span class="hint">検索できませんでした。少し待ってもう一度どうぞ。</span>'; }
+      const d = await findPlace({ action: 'search', q, ...near() });
+      showHits(d.places || []);
+    } catch (e) {
+      console.warn('find-place', e);
+      // 予備：地図データ（OSM）で探す
+      try {
+        const rs = await geocode(q);
+        showHits(rs.map((r) => ({ name: r.name || r.display_name.split(',')[0], address: cleanAddr(r), lat: parseFloat(r.lat), lng: parseFloat(r.lon), gmaps_url: '', type: '' })));
+      } catch (_) { $('#fResults').innerHTML = '<span class="hint">検索できませんでした。少し待ってもう一度どうぞ。</span>'; }
+    }
+  };
+  $('#fShot').onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>スクショを読んでいます…（10秒ほど）</span>';
+    try {
+      const { blob } = await compress(file, 1280, 0.8);
+      const image = await blobToBase64(blob);
+      const d = await findPlace({ action: 'screenshot', image, mime: 'image/jpeg', ...near() });
+      const found = d.found || [];
+      if (!found.length) { $('#fResults').innerHTML = '<span class="hint">お店が見つかりませんでした。店名がはっきり写ったスクショでどうぞ。</span>'; return; }
+      $('#fSearch').value = found[0].query || found[0].name;
+      const others = found.slice(1).map((x) => `<button type="button" class="chip-like" data-q="${esc(x.query || x.name)}">${esc(x.name || x.query)}</button>`).join('');
+      const lead = `<span class="hint">読み取り：<b>${esc(found[0].name || found[0].query)}</b>${found[0].area ? `（${esc(found[0].area)}）` : ''}</span>`
+        + (others ? `<div class="alt-found"><span class="hint">ほかに写っていたお店：</span>${others}</div>` : '');
+      showHits(d.places || [], lead);
+      $$('#fResults .chip-like').forEach((b) => b.onclick = () => { $('#fSearch').value = b.dataset.q; doSearch(); });
+    } catch (err) {
+      console.warn('screenshot', err);
+      $('#fResults').innerHTML = '<span class="hint">読み取れませんでした。少し待ってもう一度、または店名で探してください。</span>';
+    }
   };
   $('#fSearchBtn').onclick = doSearch;
   $('#fSearch').addEventListener('keydown', (e) => { if (isEnter(e)) { e.preventDefault(); doSearch(); } });
