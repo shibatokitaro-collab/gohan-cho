@@ -1,4 +1,4 @@
-// おみせ帖：お店さがし（店名検索・スクショ読み取り）
+// おみせ帖：お店さがし（店名検索・スクショ読み取り・SNS の投稿リンク読み取り）
 // 鍵は Supabase の Secrets に保管：GOOGLE_PLACES_KEY / GEMINI_API_KEY
 // ログイン中のふたりだけが使える（関数の中でログインを確認する）
 
@@ -53,10 +53,74 @@ const PROMPT = [
   '画像にない情報を推測で作らないこと。',
 ].join('\n');
 
-async function readScreenshot(image: string, mime: string) {
+// 投稿者はお店の公式とは限らない（食べ歩きの人・友だち・インフルエンサーなど）
+const HINTS = [
+  '投稿したのはお店の公式アカウントとは限りません。食べ歩きをしている個人の投稿のことが多いです。',
+  'お店の手がかりは次のようなところにあります：本文の店名、「📍」「場所：」「店舗：」のあとの文字、位置情報タグ、',
+  'お店のアカウントへのメンション（@〜）、ハッシュタグ（#店名 #駅名グルメ など）、写真に写った看板・メニュー・お箸袋・レシート。',
+  '投稿者の名前（by）とお店の名前（name）を取り違えないこと。投稿者がお店でないなら、by は投稿者、name はお店。',
+].join('\n');
+
+const POST_PROMPT = [
+  'これはSNS（X・TikTok など）の投稿の本文です（写真が付いていることもあります）。',
+  '紹介されている飲食店を見つけて、Googleマップで検索するための情報をJSONで返してください。',
+  HINTS,
+  '- name: 店名（支店名があれば含める。わからなければ空文字）',
+  '- area: 地名・駅名・住所など場所の手がかり（なければ空文字）',
+  '- query: Googleマップでそのお店を探すための検索語（例：「店名 支店名 駅名」）',
+  '- by: 投稿した人の名前（わからなければ空文字）',
+  '複数のお店があれば、目立つ順に最大3件。飲食店が見当たらなければ空の配列。',
+  '投稿にない情報を推測で作らないこと。',
+].join('\n');
+
+function readScreenshot(image: string, mime: string) {
+  return gemini([{ inline_data: { mime_type: mime, data: image } }, { text: PROMPT + '\n' + HINTS }]);
+}
+
+// 投稿のリンクから本文・投稿者・写真を読む（公式の埋め込み用の窓口だけを使う）
+async function readPost(url: string) {
+  const u = new URL(url);
+  const h = u.hostname.replace(/^(www|mobile|m|vm|vt)\./, '');
+  if (/^(x|twitter)\.com$/.test(h)) {
+    const r = await fetch('https://publish.twitter.com/oembed?omit_script=1&lang=ja&url=' + encodeURIComponent(u.toString()));
+    if (!r.ok) return null;
+    const d = await r.json();
+    const text = String(d.html ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')
+      .replace(/&mdash;/g, '—').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    return { text: text.trim(), by: String(d.author_name ?? ''), image: '' };
+  }
+  if (h === 'tiktok.com') {
+    const r = await fetch('https://www.tiktok.com/oembed?url=' + encodeURIComponent(u.toString()));
+    if (!r.ok) return null;
+    const d = await r.json();
+    return { text: String(d.title ?? ''), by: String(d.author_name ?? ''), image: String(d.thumbnail_url ?? '') };
+  }
+  return null; // インスタなどは中身を読めない（スクショで読む）
+}
+
+async function readPostWithAI(text: string, imageUrl: string) {
+  const parts: unknown[] = [];
+  if (imageUrl) {
+    try {
+      const r = await fetch(imageUrl);
+      const type = r.headers.get('content-type') ?? '';
+      if (r.ok && type.startsWith('image/')) {
+        const buf = new Uint8Array(await r.arrayBuffer());
+        if (buf.length < 4000000) {
+          let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+          parts.push({ inline_data: { mime_type: type.split(';')[0], data: btoa(s) } });
+        }
+      }
+    } catch { /* 写真なしで読む */ }
+  }
+  parts.push({ text: POST_PROMPT + '\n\n--- 投稿 ---\n' + text.slice(0, 4000) });
+  return gemini(parts);
+}
+
+async function gemini(parts: unknown[]) {
   if (!GEMINI_KEY) throw new Error('GEMINI_API_KEY が未設定です');
   const payload = {
-    contents: [{ parts: [{ inline_data: { mime_type: mime, data: image } }, { text: PROMPT }] }],
+    contents: [{ parts }],
     generationConfig: {
       temperature: 0,
       responseMimeType: 'application/json',
@@ -114,6 +178,19 @@ Deno.serve(async (req) => {
       const tt = html.match(/<title[^>]*>([^<]+)<\/title>/i);
       const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
       return json({ final: r.url, title: dec((og?.[1] ?? tt?.[1] ?? '').slice(0, 200)) });
+    }
+    if (b.action === 'post') {
+      // SNS の投稿リンク（＋共有のときに一緒に来た文字）から お店を探す
+      let post: { text: string; by: string; image: string } | null = null;
+      try { post = b.url ? await readPost(String(b.url)) : null; } catch { post = null; }
+      const text = [String(b.text ?? '').slice(0, 2000), post?.text ?? ''].filter(Boolean).join('\n');
+      if (!text.trim()) return json({ unreadable: true, found: [], places: [] });
+      const found = await readPostWithAI(text, post?.image ?? '');
+      if (post?.by) found.forEach((x: any) => { if (!x.by) x.by = post!.by; });
+      if (!found.length) return json({ found: [], places: [], by: post?.by ?? '' });
+      const first = found[0];
+      const places = await searchPlaces(first.query || [first.name, first.area].filter(Boolean).join(' '), b.lat, b.lng);
+      return json({ found, places });
     }
     if (b.action === 'screenshot') {
       const image = String(b.image ?? '');

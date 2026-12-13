@@ -628,21 +628,37 @@ function openPlaceForm(place = null, opts = {}) {
       const { blob } = await compress(file, 1280, 0.8);
       const image = await blobToBase64(blob);
       const d = await findPlace({ action: 'screenshot', image, mime: 'image/jpeg', ...near() });
-      const found = d.found || [];
-      if (!found.length) { $('#fResults').innerHTML = '<span class="hint">お店が見つかりませんでした。店名がはっきり写ったスクショでどうぞ。</span>'; return; }
-      $('#fSearch').value = found[0].query || found[0].name;
-      const by = found.map((x) => x.by).find(Boolean);
-      if (by && !$('#fVia').value.trim()) $('#fVia').value = by;
-      const others = found.slice(1).map((x) => `<button type="button" class="chip-like" data-q="${esc(x.query || x.name)}">${esc(x.name || x.query)}</button>`).join('');
-      const lead = `<span class="hint">読み取り：<b>${esc(found[0].name || found[0].query)}</b>${found[0].area ? `（${esc(found[0].area)}）` : ''}</span>`
-        + (others ? `<div class="alt-found"><span class="hint">ほかに写っていたお店：</span>${others}</div>` : '');
-      showHits(d.places || [], lead);
-      $$('#fResults .chip-like').forEach((b) => b.onclick = () => { $('#fSearch').value = b.dataset.q; doSearch(); });
+      showFound(d, 'お店が見つかりませんでした。店名がはっきり写ったスクショでどうぞ。');
     } catch (err) {
       console.warn('screenshot', err);
       $('#fResults').innerHTML = '<span class="hint">読み取れませんでした。店名で探してみてください</span>';
     }
   };
+  // AI が読み取ったお店を出す（スクショ・SNS の投稿リンク 共通）
+  function showFound(d, emptyMsg) {
+    const found = d.found || [];
+    const by = found.map((x) => x.by).find(Boolean) || d.by;
+    if (by && !$('#fVia').value.trim()) $('#fVia').value = by;
+    if (!found.length) { $('#fResults').innerHTML = `<span class="hint">${emptyMsg}</span>`; return; }
+    const top = found[0];
+    $('#fSearch').value = top.query || top.name;
+    const rs = d.places || [];
+    const others = found.slice(1).map((x) => `<button type="button" class="chip-like" data-q="${esc(x.query || x.name)}">${esc(x.name || x.query)}</button>`).join('');
+    const lead = `<span class="hint">読み取り：<b>${esc(top.name || top.query)}</b>${top.area ? `（${esc(top.area)}）` : ''}</span>`
+      + (others ? `<div class="alt-found"><span class="hint">ほかに出てきたお店：</span>${others}</div>` : '');
+    // 1件だけか 名前がそのまま一致したら そのお店に決める
+    if (rs.length && top.name && (rs.length === 1 || sameName(rs[0].name, top.name))) {
+      pick(rs[0]);
+      $('#fResults').insertAdjacentHTML('afterbegin', lead);
+      if (rs.length > 1) {
+        $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">ちがうお店</button>');
+        $('#fOther').onclick = () => { showHits(rs, lead); bindAlt(); };
+      }
+    } else showHits(rs, lead);
+    bindAlt();
+  }
+  function bindAlt() { $$('#fResults .chip-like[data-q]').forEach((b) => b.onclick = () => { $('#fSearch').value = b.dataset.q; doSearch(); }); }
+
   $('#fSearchBtn').onclick = doSearch;
   $('#fSearch').addEventListener('keydown', (e) => { if (isEnter(e)) { e.preventDefault(); doSearch(); } });
   $('#fHere').onclick = async () => { const me = await locate(); if (me) setLoc(me.lat, me.lng, null, 17); };
@@ -665,7 +681,24 @@ function openPlaceForm(place = null, opts = {}) {
     if (sh.link) $('#fUrl').value = sh.link;
     if (sh.via) $('#fVia').value = sh.via;
     const noName = () => { $('#fResults').innerHTML = '<span class="hint">リンクを受け取りました。店名を入れて探すか「スクショから探す」を使ってください</span>'; };
-    if (sh.query) { $('#fSearch').value = sh.query; $('#fName').value = sh.query; doSearch(true); }
+    let host = ''; try { host = sh.link ? new URL(sh.link).hostname : ''; } catch (_) { host = ''; }
+    const sns = /(^|\.)(x|twitter|tiktok|instagram|threads)\.(com|net)$/.test(host);
+    const isIg = /(^|\.)(instagram|threads)\.(com|net)$/.test(host);
+    const extra = opts.share.replace(/https?:\/\/[^\s]+/g, ' ').trim();
+    if (sns && isIg && !extra) {
+      // インスタは投稿の中身をサーバーから読めない
+      $('#fResults').innerHTML = '<span class="hint">インスタの投稿は中身を読めませんでした。投稿のスクショを撮って「スクショから探す」を押してください</span>';
+    } else if (sns) {
+      // X・TikTok の投稿：本文と写真を AI が読んで お店を探す（お店の公式でない投稿でも）
+      $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>投稿を読んでいます…（10秒ほど）</span>';
+      findPlace({ action: 'post', url: isIg ? '' : sh.link, text: extra, ...near() })
+        .then((d) => {
+          if (d.unreadable) { $('#fResults').innerHTML = '<span class="hint">投稿を読めませんでした。スクショを撮って「スクショから探す」を押してください</span>'; return; }
+          showFound(d, 'お店が見つかりませんでした。店名で探すか 写真のスクショで「スクショから探す」を使ってください');
+          if (!$('#fName').value.trim() && d.found?.[0]?.name) $('#fName').value = d.found[0].name;
+        })
+        .catch(() => { $('#fResults').innerHTML = '<span class="hint">投稿を読めませんでした。スクショを撮って「スクショから探す」を押してください</span>'; });
+    } else if (sh.query) { $('#fSearch').value = sh.query; $('#fName').value = sh.query; doSearch(true); }
     else if (sh.gmaps || /tabelog|hotpepper|retty|ikyu|hitosara|gnavi/.test(sh.link)) {
       // 店名のないリンクだけ届いたときは リンク先の題名から店名を読む
       $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>リンクを読んでいます…</span>';
