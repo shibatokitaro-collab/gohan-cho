@@ -605,6 +605,17 @@ function openPlaceForm(place = null, opts = {}) {
       <label class="field"><span>紹介してくれた人</span><input id="fVia" value="${esc(f.via || '')}" placeholder="例：伊原葵"></label>
       <label class="field"><span>参考リンク（食べログ・Instagramなど）</span><input id="fUrl" type="url" inputmode="url" value="${esc(f.url)}"></label>
       <label class="field"><span>メモ</span><textarea id="fMemo">${esc(f.memo)}</textarea></label>
+      <div class="f-visit" id="fVisit" hidden>
+        <div class="section-h"><i class="ti ti-notebook"></i>記録と点数</div>
+        <label class="field"><span>行った日</span><input type="date" id="fvDate" value="${today()}" max="${today()}"></label>
+        <div class="field"><span>写真</span><div class="pick-grid" id="fvPhotos"></div></div>
+        <label class="field"><span>食べたもの</span><input id="fvDishes" placeholder="例：つくね 親子丼"></label>
+        <label class="field"><span>ひとこと</span><textarea id="fvComment" placeholder="どうだった？"></textarea></label>
+        <div class="field"><span>どうだった？</span>
+          <div class="bucket" id="fvBucket">${Object.entries(BUCKETS).map(([k, b]) => `
+            <button type="button" data-b="${k}"><i class="ti ${b.icon}" style="color:${b.color}"></i><span><b>${b.label}</b><span class="small muted">${b.min}〜${b.max}点のあたり</span></span></button>`).join('')}</div>
+          <span class="hint">選んで保存すると ほかのお店とくらべて点数を決めます</span></div>
+      </div>
       <p class="err" id="fErr" hidden></p>
       <button class="btn primary block" id="fSave"><i class="ti ti-check"></i>${editing ? '保存する' : '追加する'}</button>
     </div>`, { type: 'form' });
@@ -628,8 +639,37 @@ function openPlaceForm(place = null, opts = {}) {
   });
   // 「行った」で まだ点数がなければ 保存のあと そのまま点数へ
   const needScore = () => f.status === 'went' && (!editing || (place.score == null && !placeVisits(place.id).some((x) => x.score != null)));
-  function saveLabel() { $('#fSave').innerHTML = needScore() ? '<i class="ti ti-arrow-right"></i>保存して点数をつける' : `<i class="ti ti-check"></i>${editing ? '保存する' : '追加する'}`; }
+  function saveLabel() {
+    $('#fSave').innerHTML = needScore() ? '<i class="ti ti-arrow-right"></i>保存して点数をつける' : `<i class="ti ti-check"></i>${editing ? '保存する' : '追加する'}`;
+    $('#fVisit').hidden = !needScore();
+  }
   saveLabel();
+
+  // 「行った」のときの記録（同じ画面で 写真・食べたもの・点数まで）
+  const fv = { files: [], bucket: null, dateTouched: false };
+  const drawPhotos = () => {
+    $('#fvPhotos').innerHTML = fv.files.map((x, i) => `<div class="ph" style="background-image:url('${x.preview}')"><button type="button" data-rm="${i}" aria-label="写真を外す"><i class="ti ti-x"></i></button></div>`).join('')
+      + '<label class="pick-add"><i class="ti ti-camera-plus"></i><input type="file" accept="image/*" multiple hidden id="fvFile"></label>';
+    $$('#fvPhotos [data-rm]').forEach((b) => b.onclick = () => { fv.files.splice(Number(b.dataset.rm), 1); drawPhotos(); });
+    $('#fvFile').onchange = (e) => { addVisitPhotos([...e.target.files]); };
+  };
+  // 写真を足す。日付を自分で変えていなければ 撮影日（いちばん古い）にする
+  const addVisitPhotos = async (files, exifs = null) => {
+    files.forEach((file) => fv.files.push({ file, preview: URL.createObjectURL(file) }));
+    drawPhotos();
+    if (fv.dateTouched) return;
+    const ds = (exifs || await Promise.all(files.map(photoExif))).map((x) => x.date).filter((d) => d && d <= today());
+    const cur = $('#fvDate').value;
+    const best = [...ds, ...(cur !== today() ? [cur] : [])].sort()[0];
+    if (best) $('#fvDate').value = best;
+  };
+  drawPhotos();
+  $('#fvDate').onchange = () => { fv.dateTouched = true; };
+  $('#fvBucket').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    fv.bucket = fv.bucket === b.dataset.b ? null : b.dataset.b;
+    $$('#fvBucket button').forEach((x) => x.classList.toggle('on', x.dataset.b === fv.bucket));
+  });
   $('#fGenreChips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     $('#fGenre').value = $('#fGenre').value === b.dataset.g ? '' : b.dataset.g;
@@ -796,6 +836,8 @@ function openPlaceForm(place = null, opts = {}) {
     $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>撮影場所のまわりのお店を探しています…</span>';
     try {
       const d = await findPlace({ action: 'nearby', lat: x.lat, lng: x.lng });
+      // この写真は「行った」の記録にも使う
+      if (!fv.files.some((y) => y.file === file)) addVisitPhotos([file], [x]);
       const when = x.date ? `${fmtDate(x.date)}に` : '';
       if (!d.places?.length) { $('#fResults').innerHTML = `<span class="hint">撮影場所（${when}撮影）の近くにお店が見つかりませんでした。地図をタップするか店名で探してください</span>`; setLoc(x.lat, x.lng, null, 18); return; }
       showHits(d.places, `<span class="hint ok"><i class="ti ti-map-pin"></i>${when}撮った場所に近い順です</span>`);
@@ -931,7 +973,12 @@ function openPlaceForm(place = null, opts = {}) {
     $('#fSave').disabled = false;
     if (res.error) { console.error(res.error); $('#fErr').textContent = '保存できませんでした：' + res.error.message; $('#fErr').hidden = false; return; }
     await loadAll();
-    if (needScore()) { scoreNow(res.data.id); toast(editing ? '保存しました。点数をつけましょう' : '追加しました。点数をつけましょう'); }
+    if (needScore()) {
+      const p2 = placeById(res.data.id) || res.data;
+      if (editing && placeVisits(p2.id).some((x) => x.score == null) && !fv.files.length) scoreNow(p2.id);
+      else openCompare(p2, { visited_on: $('#fvDate').value || today(), dishes: $('#fvDishes').value, comment: $('#fvComment').value, files: fv.files }, fv.bucket);
+      toast(editing ? '保存しました。点数をつけましょう' : '追加しました。点数をつけましょう');
+    }
     else { openPlace(res.data.id); toast(editing ? '保存しました' : '追加しました'); }
     if (res.data.lat != null && !editing) S.map.setView([res.data.lat, res.data.lng], Math.max(S.map.getZoom(), 15));
   };
@@ -1045,8 +1092,16 @@ function openVisitForm(pid, existing = null) {
 }
 
 /* ---------- くらべて点数 ---------- */
-function openCompare(p, v) {
+function openCompare(p, v, startBucket = null) {
   const C = { bucket: null, list: [], lo: 0, hi: 0, steps: 0, total: 0, score: null, tie: null };
+  const useBucket = (k) => {
+    C.bucket = BUCKETS[k];
+    C.list = visiblePlaces().filter((x) => x.id !== p.id && x.score != null && x.score >= C.bucket.min && x.score <= C.bucket.max)
+      .sort((a, c) => c.score - a.score);
+    C.lo = 0; C.hi = C.list.length; C.steps = 0;
+    C.total = Math.max(1, Math.ceil(Math.log2(C.list.length + 1)));
+    next();
+  };
 
   const stepBucket = () => {
     openSheet(`
@@ -1056,14 +1111,7 @@ function openCompare(p, v) {
         <button data-b="${k}"><i class="ti ${b.icon}" style="color:${b.color}"></i><span><b>${b.label}</b><span class="small muted">${b.min}〜${b.max}点のあたり</span></span></button>`).join('')}
       </div>`, { type: 'compare' });
     $('#cBack').onclick = () => openVisitForm(p.id, v);
-    $$('[data-b]', $('#sheetBody')).forEach((b) => b.onclick = () => {
-      C.bucket = BUCKETS[b.dataset.b];
-      C.list = visiblePlaces().filter((x) => x.id !== p.id && x.score != null && x.score >= C.bucket.min && x.score <= C.bucket.max)
-        .sort((a, c) => c.score - a.score);
-      C.lo = 0; C.hi = C.list.length; C.steps = 0;
-      C.total = Math.max(1, Math.ceil(Math.log2(C.list.length + 1)));
-      next();
-    });
+    $$('[data-b]', $('#sheetBody')).forEach((b) => b.onclick = () => useBucket(b.dataset.b));
   };
 
   const next = () => {
@@ -1118,7 +1166,7 @@ function openCompare(p, v) {
     $('#cSave').onclick = () => saveVisit(p, v, C.score, $('#cSave'));
   };
 
-  stepBucket();
+  if (startBucket && BUCKETS[startBucket]) useBucket(startBucket); else stepBucket();
 }
 
 
