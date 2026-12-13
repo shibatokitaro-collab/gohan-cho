@@ -151,18 +151,20 @@ async function start(user) {
   await sb.from('profiles').upsert({ id: user.id }, { onConflict: 'id', ignoreDuplicates: true });
   await loadAll();
   subscribe();
-  const share = sessionStorage.getItem('gohan-share');
-  if (share) { sessionStorage.removeItem('gohan-share'); openPlaceForm(null, { share }); }
+  const share = sessionStorage.getItem('gohan-share'), shot = sessionStorage.getItem('gohan-shot');
+  sessionStorage.removeItem('gohan-share'); sessionStorage.removeItem('gohan-shot');
+  if (shot) openPlaceForm(null, { shot });
+  else if (share) openPlaceForm(null, { share });
 }
 
 // 共有ボタンから ?share=… で開かれたら 中身をとっておいて アドレスはきれいにする
 (() => {
   const q = new URLSearchParams(location.search);
   const share = [q.get('share'), q.get('text'), q.get('url')].filter(Boolean).join('\n').trim();
-  if (share) {
-    sessionStorage.setItem('gohan-share', share.slice(0, 2000));
-    history.replaceState(null, '', location.pathname);
-  }
+  const shot = (q.get('shot') || '').trim();   // スクショから iPhone が読み取った文字（ショートカット「おみせ帖（スクショ）」）
+  if (share) sessionStorage.setItem('gohan-share', share.slice(0, 2000));
+  if (shot) sessionStorage.setItem('gohan-shot', shot.slice(0, 4000));
+  if (share || shot) history.replaceState(null, '', location.pathname);
 })();
 
 /* ---------- データ ---------- */
@@ -674,6 +676,17 @@ function openPlaceForm(place = null, opts = {}) {
   $('#fGm').addEventListener('change', onGm);
   $('#fGm').addEventListener('paste', () => setTimeout(onGm, 0));
 
+  // スクショの文字（iPhone が画像から読み取ったもの）が届いたら AI に店を探してもらう
+  if (opts.shot) {
+    $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>スクショの文字を読んでいます…（10秒ほど）</span>';
+    findPlace({ action: 'post', url: '', text: opts.shot, ...near() })
+      .then((d) => {
+        showFound(d, 'お店が見つかりませんでした。店名で探すか「スクショから探す」で画像のまま読んでみてください');
+        if (!$('#fName').value.trim() && d.found?.[0]?.name) $('#fName').value = d.found[0].name;
+      })
+      .catch(() => { $('#fResults').innerHTML = '<span class="hint">読み取れませんでした。店名で探すか「スクショから探す」を使ってください</span>'; });
+  }
+
   // 共有ボタン（iPhoneのショートカット）から届いた文字やリンク
   if (opts.share) {
     const sh = parseShare(opts.share);
@@ -687,7 +700,7 @@ function openPlaceForm(place = null, opts = {}) {
     const extra = opts.share.replace(/https?:\/\/[^\s]+/g, ' ').trim();
     if (sns && isIg && !extra) {
       // インスタは投稿の中身をサーバーから読めない
-      $('#fResults').innerHTML = '<span class="hint">インスタの投稿は中身を読めませんでした。投稿のスクショを撮って「スクショから探す」を押してください</span>';
+      $('#fResults').innerHTML = '<span class="hint">インスタの投稿は中身を読めませんでした。投稿のスクショを撮って 共有から「おみせ帖（スクショ）」を選ぶか「スクショから探す」を押してください</span>';
     } else if (sns) {
       // X・TikTok の投稿：本文と写真を AI が読んで お店を探す（お店の公式でない投稿でも）
       $('#fResults').innerHTML = '<span class="hint"><i class="ti ti-loader-2 spin"></i>投稿を読んでいます…（10秒ほど）</span>';
