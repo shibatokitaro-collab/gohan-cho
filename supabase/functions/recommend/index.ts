@@ -247,6 +247,170 @@ async function makeRecs(batch: string, areaKey?: string) {
   return insert.length ? await db('recommendations', { method: 'POST', body: JSON.stringify(insert) }) : [];
 }
 
+// ---------- 好きな人が行ったお店（YouTube） ----------
+// 新しい動画を RSS で見つけて Gemini に動画を見てもらい 店名を拾う
+const CREATORS = [
+  { name: '伊原葵', channel: 'UCkmQx9zSwidPupChljGjwGA' },
+  { name: '小澤美里', channel: 'UCv_S1DUUhXkszqvoGBmNLjg' },
+];
+const FOODISH = /vlog|グルメ|ランチ|ディナー|カフェ|ごはん|ご飯|飯|食べ|ラーメン|寿司|鮨|焼肉|焼き鳥|居酒屋|お店|レストラン|爆食|モッパン|mukbang|スイーツ|パン|デート|日常|休日|旅/i;
+const VIDEOS_PER_RUN = 1;
+const VIDEO_MAX_DAYS = 90;
+
+async function feed(channel: string) {
+  const r = await fetch('https://www.youtube.com/feeds/videos.xml?channel_id=' + channel);
+  if (!r.ok) throw new Error('feed ' + r.status);
+  const x = await r.text();
+  return x.split('<entry>').slice(1).map((e) => {
+    const get = (re: RegExp) => (e.match(re) ?? [])[1] ?? '';
+    const unesc = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    return {
+      id: get(/<yt:videoId>([^<]+)</), title: unesc(get(/<title>([^<]*)</)),
+      published: get(/<published>([^<]+)</), desc: unesc(get(/<media:description>([\s\S]*?)<\/media:description>/)),
+    };
+  });
+}
+
+const VIDEO_PROMPT = [
+  'この動画に出てくる「日本国内の」飲食店（レストラン・カフェ・バー・パン屋など）をすべて挙げてください。',
+  '店名がわかるもの（画面の文字・看板・話している内容・説明文）だけ。店名がわからないお店や海外のお店は入れない。',
+  'イベント会場やホテルの宴会場など 一般の人が予約して行けない場所は入れない。',
+  'JSONの配列で返す：',
+  '- name: 店名（支店名がわかれば含める）',
+  '- area: 地名や駅名（わからなければ空文字）',
+  '- query: Googleマップで探すための検索語（例：「店名 支店名 駅名」）',
+  '- note: 動画の中でどう紹介されていたか（30字以内 例：「ディナーで訪問 お肉を絶賛」）',
+  '- t: そのお店が出てくる時間（秒）',
+  '見つからなければ空の配列。推測で作らないこと。',
+].join('\n');
+
+async function watchVideo(id: string, desc: string) {
+  const payload = {
+    contents: [{ parts: [
+      { file_data: { file_uri: 'https://www.youtube.com/watch?v=' + id } },
+      { text: VIDEO_PROMPT + '\n\n【動画の説明文】\n' + desc.slice(0, 3000) },
+    ] }],
+    generationConfig: {
+      temperature: 0,
+      mediaResolution: 'MEDIA_RESOLUTION_LOW',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { name: { type: 'STRING' }, area: { type: 'STRING' }, query: { type: 'STRING' }, note: { type: 'STRING' }, t: { type: 'INTEGER' } },
+          required: ['name', 'area', 'query', 'note', 't'],
+        },
+      },
+    },
+  };
+  let last = '';
+  for (const model of GEMINI_MODELS) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) { last = model + ' ' + r.status + ': ' + (await r.text()).slice(0, 200); continue; }
+    const d = await r.json();
+    const text = d.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('') ?? '[]';
+    try { const arr = JSON.parse(text); return Array.isArray(arr) ? arr.slice(0, 12) : []; } catch { return []; }
+  }
+  throw new Error('gemini ' + last);
+}
+
+async function findOne(q: string) {
+  const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.priceLevel,places.priceRange',
+    },
+    body: JSON.stringify({ textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 1, locationBias: { circle: { center: { latitude: 35.68, longitude: 139.77 }, radius: 50000 } } }),
+  });
+  if (!r.ok) throw new Error('places ' + r.status + ' ' + (await r.text()).slice(0, 100));
+  const p = ((await r.json()).places ?? [])[0];
+  const la = p?.location?.latitude, ln = p?.location?.longitude;
+  if (!p || !(la > 24 && la < 46 && ln > 122 && ln < 154)) return null;   // 日本の中だけ
+  if (p.businessStatus && p.businessStatus !== 'OPERATIONAL') return null;
+  return p;
+}
+
+function areaLabel(lat: number, lng: number, addr: string) {
+  let best = '', d = Infinity;
+  for (const k of Object.keys(AREAS)) { const A = AREAS[k]; const x = distM(A.lat, A.lng, lat, lng); if (x < A.r * 1.6 && x < d) { d = x; best = A.label; } }
+  if (best) return best;
+  const m = addr.match(/(東京都|大阪府|京都府|北海道|.{2,3}県)(.{1,4}?[市区町村])/);
+  return m ? (m[1] === '東京都' ? m[2] : m[1].replace(/[都府県]$/, '') + ' ' + m[2]) : '';
+}
+
+async function creators(pickId = '') {
+  // まだ見ていない動画を集める（古すぎる動画と食べ物と関係なさそうな動画は見ずに印だけつける）
+  const seenRows = await db('creator_videos?select=video_id');
+  const seen = new Set(seenRows.map((x: any) => x.video_id));
+  const todo: any[] = [];
+  const mark: any[] = [];
+  const cutoff = Date.now() - VIDEO_MAX_DAYS * 86400000;
+  for (const c of CREATORS) {
+    let items: any[] = [];
+    try { items = await feed(c.channel); } catch (e) { console.error(e); continue; }
+    for (const v of items) {
+      if (!v.id || seen.has(v.id)) continue;
+      const ok = Date.parse(v.published) > cutoff && FOODISH.test(v.title + ' ' + v.desc.slice(0, 500));
+      if (ok) todo.push({ ...v, creator: c.name });
+      else mark.push({ video_id: v.id, creator: c.name, title: v.title, status: 'skip' });
+    }
+  }
+  if (mark.length) await db('creator_videos', { method: 'POST', body: JSON.stringify(mark) });
+  todo.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
+
+  // 今日すでに見た本数を確認（無料枠を使いすぎない）
+  const since = new Date(jstToday() + 'T00:00:00+09:00').toISOString();
+  const watched = await db('creator_videos?select=video_id&status=neq.skip&created_at=gte.' + encodeURIComponent(since));
+  if (watched.length >= 10) return { watched: 0, waiting: todo.length, made: 0 };
+
+  const [places, past] = await Promise.all([db('places?select=name'), db('recommendations?select=name')]);
+  const known = new Set([...places, ...past].map((x: any) => norm(x.name)));
+  let made = 0, done = 0;
+  const seenLog: any[] = [];
+  const only = todo.filter((v) => !pickId || v.id === pickId);
+  for (const v of only.slice(0, VIDEOS_PER_RUN)) {
+    let shops: any[] = [];
+    try { shops = await watchVideo(v.id, v.desc); }
+    catch (e) {
+      console.error(e);
+      await db('creator_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title, status: 'error' }]) });
+      continue;
+    }
+    const rows: any[] = [];
+    const drop: string[] = [];
+    for (const s of shops) {
+      const q = s.query || [s.name, s.area].filter(Boolean).join(' ');
+      if (!q) continue;
+      let p: any = null;
+      try { p = await findOne(q); } catch (e) { console.error(e); drop.push(q + '：' + String((e as Error).message ?? e).slice(0, 120)); }
+      if (!p) { drop.push(q + '：見つからない'); continue; }
+      const name = p.displayName?.text ?? s.name;
+      if (known.has(norm(name))) { drop.push(name + '：登録ずみ'); continue; }
+      known.add(norm(name));
+      const lat = p.location?.latitude, lng = p.location?.longitude;
+      const address = (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, '');
+      rows.push({
+        week_of: jstToday(), name, address, lat, lng, area: areaLabel(lat, lng, address),
+        genre: null, budget: budgetOf(p), url: p.googleMapsUri ?? '', batch: 'creator',
+        via: v.creator, ref_url: 'https://youtu.be/' + v.id + (s.t ? '?t=' + s.t : ''),
+        reason: (s.note ? String(s.note).slice(0, 60) : '動画で紹介') + '（' + v.title.replace(/[【】]/g, ' ').trim().slice(0, 24) + '…）',
+        source: v.creator + 'さん',
+      });
+    }
+    seenLog.push({ video: v.title.slice(0, 30), read: shops.map((s: any) => s.name), kept: rows.map((r) => r.name), drop });
+    if (rows.length) { await db('recommendations', { method: 'POST', body: JSON.stringify(rows) }); made += rows.length; }
+    await db('creator_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title, status: 'done', found: rows.length }]) });
+    done++;
+  }
+  return { watched: done, waiting: Math.max(0, todo.length - done), made, log: seenLog, todo: todo.map((v) => v.id + ' ' + v.title.slice(0, 30)) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -259,9 +423,13 @@ Deno.serve(async (req) => {
       const done = await db('recommendations?select=id&batch=eq.daily&created_at=gte.' + encodeURIComponent(sinceToday) + '&limit=1');
       if (done.length) return json({ skipped: true });
       const old = new Date(Date.now() - KEEP_DAYS * 86400000).toISOString();
-      await db('recommendations?status=eq.new&created_at=lt.' + encodeURIComponent(old), { method: 'PATCH', body: JSON.stringify({ status: 'skipped' }) });
+      await db('recommendations?status=eq.new&batch=neq.creator&created_at=lt.' + encodeURIComponent(old), { method: 'PATCH', body: JSON.stringify({ status: 'skipped' }) });
       const made = await makeRecs('daily');
       return json({ made: made.length });
+    }
+
+    if (b.action === 'creators') {
+      return json(await creators(String(b.video ?? '')));
     }
 
     if (b.action === 'more') {

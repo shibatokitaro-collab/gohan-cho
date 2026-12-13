@@ -48,6 +48,7 @@ const PROMPT = [
   '- name: 店名（支店名があれば含める。わからなければ空文字）',
   '- area: 地名・駅名・住所など場所の手がかり（なければ空文字）',
   '- query: Googleマップでそのお店を探すための検索語（例：「店名 支店名 駅名」）',
+  '- by: 投稿した人の名前（アカウント名やチャンネル名。本名やよく知られた名前がわかればそちら。わからなければ空文字）',
   '複数のお店があれば、目立つ順に最大3件。飲食店が見当たらなければ空の配列。',
   '画像にない情報を推測で作らないこと。',
 ].join('\n');
@@ -63,8 +64,8 @@ async function readScreenshot(image: string, mime: string) {
         type: 'ARRAY',
         items: {
           type: 'OBJECT',
-          properties: { name: { type: 'STRING' }, area: { type: 'STRING' }, query: { type: 'STRING' } },
-          required: ['name', 'area', 'query'],
+          properties: { name: { type: 'STRING' }, area: { type: 'STRING' }, query: { type: 'STRING' }, by: { type: 'STRING' } },
+          required: ['name', 'area', 'query', 'by'],
         },
       },
     },

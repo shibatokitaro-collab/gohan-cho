@@ -317,6 +317,7 @@ function openPlace(id) {
     p.closed_days?.length && ['定休日', p.closed_days.map((d) => DAYS[d]).join('・')],
     p.reservation && ['予約', RES[p.reservation]],
     p.tags?.length && ['タグ', p.tags.map(esc).join('、')],
+    p.via && ['紹介', `${esc(p.via)}さん${p.ref_url && p.ref_url !== p.url ? ` <a href="${esc(p.ref_url)}" target="_blank" rel="noopener">紹介を見る</a>` : ''}`],
     p.url && ['リンク', `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>`],
     p.memo && ['メモ', esc(p.memo).replace(/\n/g, '<br>')],
     p.created_by && ['追加した人', esc(personName(p.created_by))],
@@ -500,6 +501,7 @@ function openPlaceForm(place = null) {
       <div class="field"><span>予約</span>${choiceHtml('reservation', Object.entries(RES), f.reservation)}</div>
       <label class="field"><span>営業時間メモ</span><input id="fHours" value="${esc(f.hours)}" placeholder="例：11:30–14:00 / 17:30–22:00"></label>
       <label class="field"><span>タグ</span><input id="fTags" value="${esc((f.tags || []).join(' '))}" placeholder="例：記念日 テラス"></label>
+      <label class="field"><span>紹介してくれた人</span><input id="fVia" value="${esc(f.via || '')}" placeholder="例：伊原葵"></label>
       <label class="field"><span>参考リンク（食べログ・Instagramなど）</span><input id="fUrl" type="url" inputmode="url" value="${esc(f.url)}"></label>
       <label class="field"><span>メモ</span><textarea id="fMemo">${esc(f.memo)}</textarea></label>
       <p class="err" id="fErr" hidden></p>
@@ -592,6 +594,8 @@ function openPlaceForm(place = null) {
       const found = d.found || [];
       if (!found.length) { $('#fResults').innerHTML = '<span class="hint">お店が見つかりませんでした。店名がはっきり写ったスクショでどうぞ。</span>'; return; }
       $('#fSearch').value = found[0].query || found[0].name;
+      const by = found.map((x) => x.by).find(Boolean);
+      if (by && !$('#fVia').value.trim()) $('#fVia').value = by;
       const others = found.slice(1).map((x) => `<button type="button" class="chip-like" data-q="${esc(x.query || x.name)}">${esc(x.name || x.query)}</button>`).join('');
       const lead = `<span class="hint">読み取り：<b>${esc(found[0].name || found[0].query)}</b>${found[0].area ? `（${esc(found[0].area)}）` : ''}</span>`
         + (others ? `<div class="alt-found"><span class="hint">ほかに写っていたお店：</span>${others}</div>` : '');
@@ -627,6 +631,7 @@ function openPlaceForm(place = null) {
       tags: $('#fTags').value.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean),
       url: $('#fUrl').value.trim() || null, gmaps_url: $('#fGm').value.trim() || null,
       memo: $('#fMemo').value.trim() || null, address: f.address || null, lat: f.lat, lng: f.lng,
+      via: $('#fVia').value.trim().replace(/さん$/, '') || null,
     };
     $('#fSave').disabled = true;
     let res;
@@ -863,10 +868,13 @@ function renderRecs() {
   $('#recsSub').textContent = rs.length ? `毎朝7時ごろに届きます · ${rs.length}軒` : '毎朝7時ごろに届きます';
   $('#recsBody').innerHTML = rs.length ? rs.map((r) => `
     <div class="card rec">
-      <div class="row gap8"><h3 class="grow" style="font-size:18px">${esc(r.name)}</h3>${r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}</div>
+      <div class="row gap8"><h3 class="grow" style="font-size:18px">${esc(r.name)}</h3>${r.via ? `<span class="badge hall"><i class="ti ti-heart"></i>${esc(r.via)}さん</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}</div>
       <div class="small muted">${esc([r.area, r.genre, r.budget ? BUDGET[r.budget] : '', r.week_of ? r.week_of.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/') + 'に届いた' : ''].filter(Boolean).join(' · '))}</div>
       ${r.reason ? `<div class="reason"><i class="ti ti-sparkles want-c"></i> ${esc(r.reason)}</div>` : ''}
-      ${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener" style="color:var(--coral)">Googleマップで見る</a>` : ''}
+      <div class="row gap8 rec-links">
+        ${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>Googleマップ</a>` : ''}
+        ${r.ref_url ? `<a class="small" href="${esc(r.ref_url)}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i>動画を見る</a>` : ''}
+      </div>
       <div class="row gap8" style="margin-top:10px">
         <button class="btn honey grow" data-add="${r.id}"><i class="ti ti-bookmark-plus"></i>行きたいに追加</button>
         <button class="btn line" data-skip="${r.id}">見送る</button>
@@ -898,7 +906,8 @@ $('#recsBody').addEventListener('click', async (e) => {
     const r = S.recs.find((x) => x.id === add.dataset.add); add.disabled = true;
     const { data, error } = await sb.from('places').insert({
       name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget,
-      ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url } : { url: r.url }),
+      ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url, url: r.ref_url || null } : { url: r.url }),
+      via: r.via || null, ref_url: r.ref_url || null,
       status: 'want', want_level: 2, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
     }).select().single();
     if (error) { add.disabled = false; toast('追加できませんでした'); return; }

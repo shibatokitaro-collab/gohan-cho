@@ -251,3 +251,6 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .recs-more .seg{flex:1 1 auto}
 .recs-more .btn{flex:1 0 auto}
 
+.rec-links{margin-top:6px;gap:14px}
+.rec-links a{color:var(--coral);display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+
