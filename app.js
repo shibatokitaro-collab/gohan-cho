@@ -676,6 +676,16 @@ function openPlaceForm(place = null, opts = {}) {
     const others = found.slice(1).map((x) => `<button type="button" class="chip-like" data-q="${esc(x.query || x.name)}">${esc(x.name || x.query)}</button>`).join('');
     const lead = `<span class="hint">読み取り：<b>${esc(top.name || top.query)}</b>${top.area ? `（${esc(top.area)}）` : ''}</span>`
       + (others ? `<div class="alt-found"><span class="hint">ほかに出てきたお店：</span>${others}</div>` : '');
+    // Google にまだ無いお店：読み取った住所の場所で入れる
+    if (d.alt && d.alt.lat != null) {
+      pick(d.alt);
+      $('#fResults').insertAdjacentHTML('afterbegin', lead);
+      $('#fResults').insertAdjacentHTML('beforeend', ' <span class="hint">（Googleにまだ無いので 書かれていた住所の場所で入れました）</span>');
+      if (rs.length) {
+        $('#fResults').insertAdjacentHTML('beforeend', ' <button type="button" class="chip-like" id="fOther">Googleの候補を見る</button>');
+        $('#fOther').onclick = () => { showHits(rs, lead); bindAlt(); };
+      }
+    } else
     // 1件だけか 名前がそのまま一致したら そのお店に決める
     if (rs.length && top.name && (rs.length === 1 || sameName(rs[0].name, top.name))) {
       pick(rs[0]);

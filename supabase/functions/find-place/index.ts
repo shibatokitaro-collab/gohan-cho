@@ -47,6 +47,7 @@ const PROMPT = [
   '紹介されている飲食店を見つけて、Googleマップで検索するための情報をJSONで返してください。',
   '- name: 店名（支店名があれば含める。わからなければ空文字）',
   '- area: 地名・駅名・住所など場所の手がかり（なければ空文字）',
+  '- address: 書かれている住所そのもの（番地やビル名・階まで。書かれていなければ空文字。推測しない）',
   '- query: Googleマップでそのお店を探すための検索語（例：「店名 支店名 駅名」）',
   '- by: 投稿した人の名前（アカウント名やチャンネル名。本名やよく知られた名前がわかればそちら。わからなければ空文字）',
   '複数のお店があれば、目立つ順に最大3件。飲食店が見当たらなければ空の配列。',
@@ -67,6 +68,7 @@ const POST_PROMPT = [
   HINTS,
   '- name: 店名（支店名があれば含める。わからなければ空文字）',
   '- area: 地名・駅名・住所など場所の手がかり（なければ空文字）',
+  '- address: 書かれている住所そのもの（番地やビル名・階まで。書かれていなければ空文字。推測しない）',
   '- query: Googleマップでそのお店を探すための検索語（例：「店名 支店名 駅名」）',
   '- by: 投稿した人の名前（わからなければ空文字）',
   '複数のお店があれば、目立つ順に最大3件。飲食店が見当たらなければ空の配列。',
@@ -117,6 +119,20 @@ async function readPostWithAI(text: string, imageUrl: string) {
   return gemini(parts);
 }
 
+// Google にまだ無いお店（オープンしたばかり など）：読み取った住所の場所に お店を置く
+const normName = (s: string) => String(s ?? '').toLowerCase().replace(/[\s　・\-()（）]/g, '');
+async function byAddress(f: any, places: any[]) {
+  const addr = String(f?.address ?? '').trim();
+  if (!addr || !f?.name) return null;
+  const n = normName(f.name);
+  if (places.some((p) => { const m = normName(p.name); return !!m && (m.includes(n) || n.includes(m)); })) return null;
+  try {
+    const spot = (await searchPlaces(addr.replace(/\s*\d+\s*(F|階)\s*$/i, '')))[0];
+    if (!spot || spot.lat == null) return null;
+    return { name: String(f.name).slice(0, 80), address: addr.slice(0, 120), lat: spot.lat, lng: spot.lng, type: '', gmaps_url: '' };
+  } catch { return null; }
+}
+
 async function gemini(parts: unknown[]) {
   if (!GEMINI_KEY) throw new Error('GEMINI_API_KEY が未設定です');
   const payload = {
@@ -128,7 +144,7 @@ async function gemini(parts: unknown[]) {
         type: 'ARRAY',
         items: {
           type: 'OBJECT',
-          properties: { name: { type: 'STRING' }, area: { type: 'STRING' }, query: { type: 'STRING' }, by: { type: 'STRING' } },
+          properties: { name: { type: 'STRING' }, area: { type: 'STRING' }, address: { type: 'STRING' }, query: { type: 'STRING' }, by: { type: 'STRING' } },
           required: ['name', 'area', 'query', 'by'],
         },
       },
@@ -208,7 +224,7 @@ Deno.serve(async (req) => {
       if (!found.length) return json({ found: [], places: [], by: post?.by ?? '' });
       const first = found[0];
       const places = await searchPlaces(first.query || [first.name, first.area].filter(Boolean).join(' '), b.lat, b.lng);
-      return json({ found, places });
+      return json({ found, places, alt: await byAddress(first, places) });
     }
     if (b.action === 'screenshot') {
       const image = String(b.image ?? '');
@@ -218,7 +234,7 @@ Deno.serve(async (req) => {
       const first = found[0];
       const q = first.query || [first.name, first.area].filter(Boolean).join(' ');
       const places = await searchPlaces(q, b.lat, b.lng);
-      return json({ found, places });
+      return json({ found, places, alt: await byAddress(first, places) });
     }
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
