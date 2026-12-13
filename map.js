@@ -47,7 +47,7 @@ const MapKit = (() => {
 
     const marker = (pos, content, opt = {}) => {
       const m = new g.marker.AdvancedMarkerElement({ map, position: ll(pos), content, zIndex: opt.z ?? null, title: opt.title || '', gmpClickable: !!opt.onClick });
-      if (opt.onClick) m.addListener('click', opt.onClick);
+      if (opt.onClick) m.addEventListener('gmp-click', opt.onClick);
       return m;
     };
     const api = {
@@ -81,13 +81,18 @@ const MapKit = (() => {
         const ms = list.map((x) => {
           const m = new g.marker.AdvancedMarkerElement({ position: ll(x), content: htmlEl(x.html, 'gpin'), title: x.title || '', gmpClickable: true });
           m.status = x.status;
-          m.addListener('click', x.onClick);
+          m.addEventListener('gmp-click', x.onClick);
           return m;
         });
         if (!cluster) {
           cluster = new markerClusterer.MarkerClusterer({
             map,
             algorithmOptions: { radius: 60, maxZoom: 16 },
+            // まとまりを押したら その範囲へ寄る（寄りすぎない）
+            onClusterClick: (_e, c) => {
+              map.fitBounds(c.bounds, 60);
+              g.event.addListenerOnce(map, 'idle', () => { if (map.getZoom() > 18) map.setZoom(18); });
+            },
             renderer: { render: ({ count, position, markers }) => new g.marker.AdvancedMarkerElement({ position, content: htmlEl(clusterHtml(markers.filter((m) => m.status === 'went').length, count), 'gclu'), zIndex: 1000 + count }) },
           });
         }
