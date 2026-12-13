@@ -242,6 +242,10 @@ input[type=range]{width:100%;accent-color:var(--coral);height:32px}
 @keyframes popfade{from{opacity:0}}
 @keyframes popin{from{transform:scale(.85);opacity:0}}
 
+/* 食べログのスコア */
+.badge.tb{background:#FFF1D6;color:#9A5B00;white-space:nowrap;text-decoration:none;gap:4px}
+.badge.tb b{font-weight:600;font-size:.85em;opacity:.8}
+
 /* おすすめの詳細 */
 .card.rec{cursor:pointer}
 .card.rec .btn{padding-left:12px;padding-right:12px;white-space:nowrap}

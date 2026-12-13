@@ -195,6 +195,51 @@ async function loadAll() {
   S.places = p.data; S.visits = v.data; S.photos = ph.data; S.recs = r.data; S.profiles = pr.data;
   await signPhotos();
   renderAll();
+  tbFill();
+}
+
+/* ---------- 食べログ（スコア・予約可否・営業時間） ---------- */
+const tbCache = {}, tbTried = new Set();
+const isTb = (u) => /^https:\/\/(s\.)?tabelog\.com\//.test(u || '');
+const tbScore = (o) => (o?.tabelog_score != null ? Number(o.tabelog_score).toFixed(2) : '');
+// リストの中（ボタンの中）用は span、詳細ではリンク
+const tbBadge = (o, link = false) => {
+  const s = tbScore(o); if (!s) return '';
+  const inner = `<b>食べログ</b>${s}`;
+  return link && o.tabelog_url ? `<a class="badge tb" href="${esc(o.tabelog_url)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="badge tb">${inner}</span>`;
+};
+async function tbGet(o) {
+  const url = isTb(o.tabelog_url) ? o.tabelog_url : isTb(o.url) ? o.url : '';
+  return findPlace({ action: 'tabelog', name: o.name, lat: o.lat, lng: o.lng, url });
+}
+// 1軒ぶん取ってきて保存（場所が空いている項目だけ埋める。自分で入れたものは変えない）
+async function tbOne(table, o) {
+  if (tbTried.has(o.id)) return false;
+  tbTried.add(o.id);
+  let d; try { d = await tbGet(o); } catch { return false; }
+  if (!d) return false;
+  tbCache[o.id] = d;
+  const patch = { tabelog_url: d.url || '', tabelog_score: d.score ?? null };
+  if (table === 'places') {
+    if (o.reservation == null && d.reservation) patch.reservation = d.reservation;
+    if (!o.hours && !(o.closed_days || []).length && d.hours) { patch.hours = d.hours; patch.closed_days = d.closed_days || []; }
+  }
+  const { error } = await sb.from(table).update(patch).eq('id', o.id);
+  if (error) return false;
+  Object.assign(o, patch);
+  return true;
+}
+// まだ食べログを見ていないお店を 少しずつ調べる（ひらくたびに12軒まで）
+let tbRunning = false;
+async function tbFill() {
+  if (tbRunning || !S.user) return;
+  tbRunning = true; let changed = false;
+  try {
+    const todo = [...S.recs.map((r) => ['recommendations', r]), ...S.places.map((p) => ['places', p])]
+      .filter(([, o]) => o.tabelog_url == null && !tbTried.has(o.id)).slice(0, 12);
+    for (const [table, o] of todo) if (await tbOne(table, o)) changed = true;
+  } finally { tbRunning = false; }
+  if (changed) renderAll();
 }
 
 async function signPhotos() {
@@ -308,7 +353,7 @@ function placeCard(p, right = '') {
     : hearts(p.want_level));
   return `<button class="card pcard" data-pid="${p.id}">${thumb(p)}
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc(meta) || '&nbsp;'}</div>
-    <div class="row gap8">${p.status === 'went' ? '<span class="badge went"><i class="ti ti-circle-check-filled"></i>行った</span>' : '<span class="badge want"><i class="ti ti-bookmark-filled"></i>行きたい</span>'}${p.hall_at ? hallBadge : ''}${p.again ? '<span class="badge plain">また行きたい</span>' : ''}</div></div>
+    <div class="row gap8">${p.status === 'went' ? '<span class="badge went"><i class="ti ti-circle-check-filled"></i>行った</span>' : '<span class="badge want"><i class="ti ti-bookmark-filled"></i>行きたい</span>'}${p.hall_at ? hallBadge : ''}${tbBadge(p)}${p.again ? '<span class="badge plain">また行きたい</span>' : ''}</div></div>
     <div>${side}</div></button>`;
 }
 
@@ -371,6 +416,7 @@ function openPlace(id) {
         <div class="d-meta">
           ${p.status === 'went' ? '<span class="badge went"><i class="ti ti-circle-check-filled"></i>行った</span>' : '<span class="badge want"><i class="ti ti-bookmark-filled"></i>行きたい</span>'}
           ${p.hall_at ? `<span class="badge hall"><i class="ti ti-crown"></i>${HALL_NAME}</span>` : ''}
+          ${tbBadge(p, true)}
           ${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}
           ${p.budget ? `<span class="badge plain">${BUDGET[p.budget]}</span>` : ''}
           ${p.status === 'want' && p.want_level ? hearts(p.want_level) : ''}
@@ -595,10 +641,15 @@ function openPlaceForm(place = null, opts = {}) {
   S.miniMap.onClick((lat, lng) => setLoc(lat, lng));
 
   // 定休日と営業時間を入れる（自分で選んだあとは上書きしない）
-  let daysTouched = f.closed_days.length > 0, autoHours = '';
+  let daysTouched = f.closed_days.length > 0, autoHours = '', hoursFrom = '';
+  let resTouched = f.reservation != null, pickNo = 0;
   $('[data-choice="closed_days"]', $('#sheetBody'))?.addEventListener('click', () => { daysTouched = true; });
-  const setHours = (h) => {
+  $('[data-choice="reservation"]', $('#sheetBody'))?.addEventListener('click', () => { resTouched = true; });
+  // Google の営業時間を優先。食べログは Google に無いときだけ使う
+  const setHours = (h, from = 'google') => {
     if (!h) return;
+    if (from === 'tabelog' && hoursFrom === 'google') return;
+    if (h.hours || h.closed_days?.length) hoursFrom = from;
     if (Array.isArray(h.closed_days) && !daysTouched) {
       f.closed_days = h.closed_days.map(Number).sort();
       $$('[data-choice="closed_days"] button', $('#sheetBody')).forEach((b) => b.classList.toggle('on', f.closed_days.includes(Number(b.dataset.v))));
@@ -606,9 +657,29 @@ function openPlaceForm(place = null, opts = {}) {
     const cur = $('#fHours').value.trim();
     if (h.hours && (!cur || cur === autoHours)) { $('#fHours').value = h.hours; autoHours = h.hours; }
   };
+  // 食べログのスコア・予約可否（時間がかかるので あとから入れる）
+  const tbPreset = (r) => {
+    const no = ++pickNo;
+    const fu = $('#fUrl').value.trim();
+    tbGet({ name: r.name, lat: r.lat, lng: r.lng, url: isTb(r.url) ? r.url : isTb(fu) ? fu : '' }).then((d) => {
+      if (no !== pickNo || !d || !$('#fName')) return;
+      f.tabelog_url = d.url || ''; f.tabelog_score = d.score ?? null;
+      if (d.reservation && !resTouched) {
+        f.reservation = d.reservation;
+        $$('[data-choice="reservation"] button', $('#sheetBody')).forEach((b) => b.classList.toggle('on', b.dataset.v === d.reservation));
+      }
+      setHours(d, 'tabelog');
+      if (d.url) {
+        const tip = [tbScore(f) && `食べログ ${tbScore(f)}`, d.reserve].filter(Boolean).join(' · ');
+        if (tip) $('#fResults').insertAdjacentHTML('beforeend', ` <span class="hint ok nw"><i class="ti ti-check"></i>${esc(tip)}</span>`);
+        if (!$('#fUrl').value.trim()) $('#fUrl').value = d.url;
+      }
+    }).catch(() => {});
+  };
   const pick = (r) => {
-    setHours(r.closed_days ? r : null);
-    if (!r.closed_days && r.id) findPlace({ action: 'hours', id: r.id }).then(setHours).catch(() => {});
+    setHours(r.closed_days ? r : null, r.from === 'tabelog' ? 'tabelog' : 'google');
+    if (!r.closed_days && r.id) findPlace({ action: 'hours', id: r.id }).then((h) => setHours(h)).catch(() => {});
+    tbPreset(r);
     $('#fName').value = r.name;
     if (r.gmaps_url) { $('#fGm').value = r.gmaps_url; f.gmaps_url = r.gmaps_url; }
     const g = guessGenre(r.type);
@@ -818,6 +889,7 @@ function openPlaceForm(place = null, opts = {}) {
       url: $('#fUrl').value.trim() || null, gmaps_url: $('#fGm').value.trim() || null,
       memo: $('#fMemo').value.trim() || null, address: f.address || null, lat: f.lat, lng: f.lng,
       via: $('#fVia').value.trim().replace(/さん$/, '') || null,
+      ...(f.tabelog_url != null && f.tabelog_url !== place?.tabelog_url ? { tabelog_url: f.tabelog_url, tabelog_score: f.tabelog_score ?? null } : {}),
     };
     $('#fSave').disabled = true;
     let res;
@@ -1058,6 +1130,7 @@ function renderRecs() {
       ${r.photo_url ? `<div class="rec-photo"><img loading="lazy" src="${esc(r.photo_url)}" alt="" onerror="this.parentNode.remove()">${r.photo_by ? `<small>写真：${esc(r.photo_by)}（Google）</small>` : ''}</div>` : ''}
       <div class="row gap8"><h3 class="grow" style="font-size:18px">${esc(r.name)}</h3>${r.via ? `<span class="badge hall"><i class="ti ti-heart"></i>${esc(r.via)}さん</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}</div>
       <div class="small muted">${esc([r.area, r.genre, r.budget ? BUDGET[r.budget] : '', r.week_of ? r.week_of.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/') + 'に届いた' : ''].filter(Boolean).join(' · '))}</div>
+      ${tbScore(r) ? `<div class="row gap8" style="margin-top:6px">${tbBadge(r, true)}</div>` : ''}
       ${r.reason ? `<div class="reason"><i class="ti ti-sparkles want-c"></i> ${esc(r.reason)}</div>` : ''}
       <div class="row gap8 rec-links">
         ${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>Googleマップ</a>` : ''}
@@ -1096,12 +1169,14 @@ function recButtons(id) {
 }
 const recAbout = {};   // 詳細で取ってきた情報（営業時間など）を 追加のときにも使う
 async function recAdd(r, status) {
-  const ab = recAbout[r.id] || {};
+  const ab = recAbout[r.id] || {}, tb = tbCache[r.id] || {};
+  const hrs = ab.hours || ab.closed_days?.length ? ab : tb;
   const { data, error } = await sb.from('places').insert({
     name: r.name, address: r.address, lat: r.lat, lng: r.lng, genre: r.genre, budget: r.budget,
     ...(/google\.|goo\.gl/.test(r.url || '') ? { gmaps_url: r.url, url: r.ref_url || null } : { url: r.url }),
     via: r.via || null, ref_url: r.ref_url || null, photo_url: r.photo_url || null, photo_by: r.photo_by || null,
-    closed_days: ab.closed_days || [], hours: ab.hours || null,
+    closed_days: hrs.closed_days || [], hours: hrs.hours || null, reservation: tb.reservation || null,
+    tabelog_url: r.tabelog_url ?? null, tabelog_score: r.tabelog_score ?? null,
     status, want_level: status === 'want' ? 2 : null, memo: r.reason ? `おすすめより：${r.reason}` : null, found_by: S.user.id,
   }).select().single();
   if (error) { toast('追加できませんでした'); renderRecs(); return; }
@@ -1137,11 +1212,14 @@ function openRec(id) {
   const r = S.recs.find((x) => x.id === id); if (!r) return;
   const g = gmapsLinks({ name: r.name, address: r.address, lat: r.lat, lng: r.lng, gmaps_url: /google\.|goo\.gl/.test(r.url || '') ? r.url : '' });
   const draw = (ab) => {
+    const tb = tbCache[id] || {};
+    const hrs = ab?.hours || ab?.closed_days?.length ? ab : tb;
     const photos = [...(r.photo_url ? [{ url: r.photo_url, by: r.photo_by }] : []), ...((ab?.photos) || [])].filter((p, i, a) => a.findIndex((x) => x.url === p.url) === i);
     const rows = [
       r.address && ['住所', esc(r.address)],
-      ab?.hours && ['営業時間', esc(ab.hours)],
-      ab?.closed_days?.length ? ['定休日', ab.closed_days.map((d) => DAYS[d]).join('・')] : null,
+      hrs?.hours && ['営業時間', esc(hrs.hours)],
+      hrs?.closed_days?.length ? ['定休日', hrs.closed_days.map((d) => DAYS[d]).join('・')] : null,
+      tb.reserve && ['予約', esc(tb.reserve) + '（食べログ）'],
       r.via && ['紹介', `${esc(r.via)}さん${r.ref_url ? ` <a href="${esc(r.ref_url)}" target="_blank" rel="noopener">動画を見る</a>` : ''}`],
     ].filter(Boolean);
     openSheet(`
@@ -1149,7 +1227,8 @@ function openRec(id) {
       ${photos.length ? `<div class="rec-gallery">${photos.map((p) => `<div class="rec-photo"><img src="${esc(p.url)}" alt="" onerror="this.parentNode.remove()">${p.by ? `<small>写真：${esc(p.by)}（Google）</small>` : ''}</div>`).join('')}</div>` : ''}
       <h2 class="rec-name" style="margin:10px 0 6px">${esc(r.name)}</h2>
       <div class="d-meta">
-        ${ab?.rating ? `<span class="badge want"><i class="ti ti-star-filled"></i>${ab.rating.toFixed(1)}${ab.count ? `（${ab.count}件）` : ''}</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}
+        ${ab?.rating ? `<span class="badge want"><i class="ti ti-star-filled"></i>Google ${ab.rating.toFixed(1)}${ab.count ? `（${ab.count}件）` : ''}</span>` : r.source ? `<span class="badge want">${esc(r.source)}</span>` : ''}
+        ${tbBadge(r, true)}
         ${r.genre ? `<span class="badge plain">${esc(r.genre)}</span>` : ''}
         ${r.budget ? `<span class="badge plain">${BUDGET[r.budget]}</span>` : ''}
         ${r.area ? `<span class="badge plain">${esc(r.area)}</span>` : ''}
@@ -1168,6 +1247,12 @@ function openRec(id) {
     `, 'rec');
   };
   draw(recAbout[id]);
+  const redraw = () => { if (S.sheetCtx === 'rec' && $('#sheetBody .rec-name')?.textContent === r.name) { const st = $('#sheetBody').scrollTop; draw(recAbout[id]); $('#sheetBody').scrollTop = st; } };
+  // 食べログ：まだなら取る。保存済みでも予約可否は手元に無いので もう一度読む
+  if (!tbCache[id]) {
+    const job = r.tabelog_url == null ? tbOne('recommendations', r) : (r.tabelog_url ? tbGet(r).then((d) => { tbCache[id] = d || {}; }) : null);
+    job?.then(() => { redraw(); renderRecs(); }).catch(() => {});
+  }
   if (recAbout[id] === undefined) {
     findPlace({ action: 'about', name: r.name, lat: r.lat, lng: r.lng })
       .then((ab) => { recAbout[id] = ab || {}; })

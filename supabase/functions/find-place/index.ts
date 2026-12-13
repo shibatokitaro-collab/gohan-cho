@@ -175,11 +175,30 @@ function shopFromHtml(html: string) {
       lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
       type: dec(String(Array.isArray(x.servesCuisine) ? x.servesCuisine[0] ?? '' : x.servesCuisine ?? '')).slice(0, 30),
       gmaps_url: '',
+      score: Number(x.aggregateRating?.ratingValue) || null,
     };
   }
   if (shop && faq) { const oh = tabelogHours(faq); if (oh) Object.assign(shop, oh); }
+  if (shop) {
+    // 予約可否：「予約可」「予約不可」「完全予約制」
+    const i = html.indexOf('予約可否');
+    const t = i < 0 ? '' : html.slice(i + 4, i + 600).replace(/<[^>]+>/g, ' ');
+    const m = t.match(/完全予約制|予約不可|予約可/);
+    if (m) { shop.reserve = m[0]; shop.reservation = m[0] === '完全予約制' ? 'required' : m[0] === '予約不可' ? 'none' : 'recommended'; }
+  }
   return shop;
 }
+
+// 2点のあいだ（メートル）
+const dist = (a: number, b: number, c: number, d: number) => {
+  const R = 6371000, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
+  const h = Math.sin(x / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+const tabelogPage = async (url: string) => {
+  const p = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
+  return p.ok ? shopFromHtml((await p.text()).slice(0, 1500000)) : null;
+};
 
 // Google のお店1軒の 定休日と営業時間（選んだお店だけ取る：検索のたびには取らない）
 async function googleHours(id: string) {
@@ -205,7 +224,8 @@ const normName = (s: string) => String(s ?? '').toLowerCase().replace(/[\s　・
 const sameName = (a: string, b: string) => { const x = normName(a), y = normName(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
 
 // 食べログを店名で検索して 名前が合うお店のページを読む
-async function tabelogFind(name: string) {
+async function tabelogFind(name: string, lat?: number, lng?: number) {
+  const near = typeof lat === 'number' && typeof lng === 'number';
   // 全角スペースだと食べログが「見つからない」を返すので半角にそろえる。だめなら空白なしでもう一度
   const clean = name.replace(/[\s　]+/g, ' ').trim().slice(0, 60);
   let links: string[] = [];
@@ -213,14 +233,15 @@ async function tabelogFind(name: string) {
     const r = await fetch('https://tabelog.com/rstLst/?sw=' + encodeURIComponent(q), { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
     if (!r.ok) continue;
     const html = await r.text();
-    links = [...new Set([...html.matchAll(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//g)].map((m) => m[0]))].slice(0, 2);
+    // 場所が分かっているときは チェーン店の別の店舗をよけるため 少し多めに見る
+    links = [...new Set([...html.matchAll(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//g)].map((m) => m[0]))].slice(0, near ? 4 : 2);
     if (links.length) break;
   }
   for (const url of links) {
-    const p = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
-    if (!p.ok) continue;
-    const shop = shopFromHtml((await p.text()).slice(0, 1500000));
-    if (shop && shop.lat != null && sameName(shop.name, name)) return { ...shop, url: url.replace('//s.tabelog', '//tabelog'), from: 'tabelog' };
+    const shop = await tabelogPage(url);
+    if (!shop || shop.lat == null || !sameName(shop.name, name)) continue;
+    if (near && dist(lat!, lng!, shop.lat, shop.lng) > 600) continue;
+    return { ...shop, url: url.replace('//s.tabelog', '//tabelog'), from: 'tabelog' };
   }
   return null;
 }
@@ -290,6 +311,21 @@ Deno.serve(async (req) => {
       const places = await searchPlaces(q, b.lat, b.lng);
       // 店名で探して Google に無ければ 食べログでも探す（「ラーメン 新宿」のような探し方では名前が合わないので出ない）
       return json({ places, alt: b.deep === false ? null : await notOnGoogle({ name: q }, places) });
+    }
+    if (b.action === 'tabelog') {
+      // 食べログのスコア・予約可否・営業時間（リンクが分かっていれば そのページ。なければ店名と場所で探す）
+      const url = String(b.url ?? '');
+      const lat = typeof b.lat === 'number' ? b.lat : undefined, lng = typeof b.lng === 'number' ? b.lng : undefined;
+      let s: any = null;
+      if (/^https:\/\/(s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\/?/.test(url)) {
+        const shop = await tabelogPage(url.match(/^https:\/\/(s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//)?.[0] ?? url);
+        if (shop) s = { ...shop, url: url.replace('//s.tabelog', '//tabelog') };
+      } else {
+        const name = String(b.name ?? '').trim().slice(0, 80);
+        if (name) { try { s = await tabelogFind(name, lat, lng); } catch { s = null; } }
+      }
+      if (!s) return json({ url: '' });
+      return json({ url: s.url, score: s.score ?? null, reserve: s.reserve ?? '', reservation: s.reservation ?? null, closed_days: s.closed_days, hours: s.hours });
     }
     if (b.action === 'about') {
       // おすすめのカードを開いたときだけ：評価・営業時間・紹介文・口コミ・写真を数枚
