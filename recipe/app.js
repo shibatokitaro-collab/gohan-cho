@@ -506,13 +506,7 @@ function openRecipe(id) {
         <div class="muted small">${esc([r.creator && `${r.creator}${r.source === 'youtube' ? '（YouTube）' : r.source === 'instagram' ? '（インスタ）' : ''}`, r.minutes && `${r.minutes}分`, r.servings].filter(Boolean).join(' · '))}</div></div>
       ${r.status !== 'inbox' ? `<button class="d-score" id="dScore">${r.score != null ? `<div class="score">${r.score}</div><div class="lbl">ふたりの点数</div>` : `<div class="score" style="font-size:22px;color:var(--muted)">－</div><div class="lbl">まだ点数なし</div>`}</button>` : ''}
     </div>
-    <div class="d-meta">
-      ${cooks.length ? `<span class="badge ok">作った ${cooks.length}回</span>` : ''}
-      ${r.again ? '<span class="badge plain"><i class="ti ti-repeat"></i>また作りたい</span>' : ''}
-      ${r.hall_at ? `<span class="badge hall"><i class="ti ti-crown"></i>${HALL_NAME}</span>` : ''}
-      ${r.found_by ? `<span class="badge plain">${esc(personName(r.found_by))}が見つけた</span>` : ''}
-      ${(r.tags || []).map((t) => `<span class="badge plain">${esc(t)}</span>`).join('')}
-    </div>
+    <div class="d-meta d-badges">${badgesHtml(r)}</div>
     ${r.why && r.status === 'inbox' ? `<div class="why-box"><i class="ti ti-sparkles"></i> ${esc(r.why)}</div>` : ''}
     ${r.source_url ? `<a class="btn line sm" href="${esc(r.source_url)}" target="_blank" rel="noopener"><i class="ti ti-${srcIcon}"></i>元の${r.source === 'youtube' ? '動画' : '投稿'}を見る</a>` : ''}
     <div class="section-h row between"><span>材料 <span class="muted small">${esc(r.servings || '')}</span></span>${main.length ? `<span class="small" style="color:var(--green-ink);font-weight:700">家にある ${main.length - missing.length} / ${main.length}</span>` : ''}</div>
@@ -533,8 +527,8 @@ function openRecipe(id) {
       </div>`).join('') || '<p class="muted small">まだありません。作ったら「作った！」から写真と感想を残してください。</p>'}`}
     <div class="more-row">
       <button class="btn line sm" id="dEdit"><i class="ti ti-edit"></i>なおす</button>
-      ${r.status !== 'inbox' ? `<button class="btn line sm" id="dAgain"><i class="ti ti-repeat"></i>${r.again ? 'また作りたいを外す' : 'また作りたい'}</button>
-      <button class="btn line sm" id="dHall"><i class="ti ti-crown"></i>${r.hall_at ? '殿堂から外す' : '殿堂入り'}</button>` : ''}
+      ${r.status !== 'inbox' ? `<button class="btn line sm tog again${r.again ? ' on' : ''}" id="dAgain" aria-pressed="${!!r.again}"><i class="ti ti-repeat"></i><span>${r.again ? 'また作りたい！' : 'また作りたい'}</span></button>
+      <button class="btn line sm tog hall${r.hall_at ? ' on' : ''}" id="dHall" aria-pressed="${!!r.hall_at}"><i class="ti ti-crown"></i><span>${r.hall_at ? '殿堂入り中' : '殿堂入りにする'}</span></button>` : ''}
       <button class="btn ghost sm" id="dDel"><i class="ti ti-trash"></i>消す</button>
     </div>
     <div class="d-actions">
@@ -555,9 +549,22 @@ function openRecipe(id) {
   };
   if ($('#dWant')) $('#dWant').onclick = () => setRecipe(id, { status: 'want', found_by: S.user.id }, '作りたいに入れました');
   if ($('#dSkip')) $('#dSkip').onclick = async () => { await setRecipe(id, { status: 'skipped' }, '見送りました'); closeSheet(); };
-  if ($('#dAgain')) $('#dAgain').onclick = () => setRecipe(id, { again: !r.again });
-  if ($('#dHall')) $('#dHall').onclick = () => setRecipe(id, { hall_at: r.hall_at ? null : new Date().toISOString() }, r.hall_at ? '殿堂から外しました' : `${HALL_NAME}に入りました`);
+  // 押したらその場でボタンの色と文字を変える（あとから保存）
+  const flip = (btn, on, onText, offText) => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on); btn.querySelector('span').textContent = on ? onText : offText; btn.classList.remove('pop'); void btn.offsetWidth; if (on) btn.classList.add('pop'); };
+  const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
+  if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
+  if ($('#dHall')) $('#dHall').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).hall_at; flip(b, on, '殿堂入り中', '殿堂入りにする'); await setRecipe(id, { hall_at: on ? new Date().toISOString() : null }, on ? `${HALL_NAME}に入りました` : '殿堂から外しました'); refreshBadge(); };
   $$('[data-editcook]').forEach((b) => b.onclick = () => editCook(S.cooks.find((c) => c.id === b.dataset.editcook)));
+}
+function badgesHtml(r) {
+  const n = S.cooks.filter((c) => c.recipe_id === r.id && !S.hidden.has(c.id)).length;
+  return [
+    n ? `<span class="badge ok">作った ${n}回</span>` : '',
+    r.hall_at ? `<span class="badge hall"><i class="ti ti-crown"></i>${HALL_NAME}</span>` : '',
+    r.again ? '<span class="badge plain"><i class="ti ti-repeat"></i>また作りたい</span>' : '',
+    r.found_by ? `<span class="badge plain">${esc(personName(r.found_by))}が見つけた</span>` : '',
+    ...(r.tags || []).map((t) => `<span class="badge plain">${esc(t)}</span>`),
+  ].join('');
 }
 async function setRecipe(id, patch, msg) {
   const { error } = await sb.from('recipes').update(patch).eq('id', id);

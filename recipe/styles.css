@@ -318,3 +318,12 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .chip.pick.more{color:var(--muted);font-weight:500}
 .idea-plan{display:flex;gap:6px;align-items:flex-start;background:var(--green-soft);color:var(--ink);border-radius:12px;padding:10px 12px;margin:14px 0 0;font-size:14px}
 .idea-plan i{color:var(--green);font-size:18px}
+
+/* 押したら色が変わるボタン（殿堂入り・また作りたい） */
+.btn.tog{transition:background .2s,color .2s,border-color .2s}
+.btn.tog.hall.on{background:var(--honey);border-color:var(--honey);color:#3A2600}
+.btn.tog.hall.on i{color:#3A2600}
+.btn.tog.again.on{background:var(--green);border-color:var(--green);color:#fff}
+.btn.tog.pop{animation:tog-pop .35s ease}
+@keyframes tog-pop{0%{transform:scale(1)}40%{transform:scale(1.12)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.btn.tog.pop{animation:none}}
