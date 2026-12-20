@@ -512,7 +512,7 @@ function openRecipe(id) {
     <div class="section-h row between"><span>材料 <span class="muted small">${esc(r.servings || '')}</span></span>${main.length ? `<span class="small" style="color:var(--green-ink);font-weight:700">家にある ${main.length - missing.length} / ${main.length}</span>` : ''}</div>
     <div class="ing">${ingHtml(r, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn ghost sm" id="dCopyBuy" style="margin-top:6px"><i class="ti ti-shopping-cart"></i>買うものをコピー</button>` : ''}
-    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length ? `<button class="btn ghost sm" id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を描き直す' : '手順の絵を描いてもらう'}</button>` : ''}</div>
+    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length ? `<button class="btn ghost sm" id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を作り直す' : 'ChatGPTで手順の絵'}</button>` : ''}</div>
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
@@ -553,7 +553,7 @@ function openRecipe(id) {
   const flip = (btn, on, onText, offText) => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on); btn.querySelector('span').textContent = on ? onText : offText; btn.classList.remove('pop'); void btn.offsetWidth; if (on) btn.classList.add('pop'); };
   const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
   if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
-  if ($('#dDraw')) $('#dDraw').onclick = () => drawSteps(r);
+  if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
   S.openId = id;
   $$('[data-vt]', $('#sheetBody')).forEach((b) => b.onclick = () => playVideo(r.video_id, Number(b.dataset.vt)));
   if ($('#dHall')) $('#dHall').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).hall_at; flip(b, on, '殿堂入り中', '殿堂入りにする'); await setRecipe(id, { hall_at: on ? new Date().toISOString() : null }, on ? `${HALL_NAME}に入りました` : '殿堂から外しました'); refreshBadge(); };
@@ -650,6 +650,93 @@ function chooseArt(r) {
     });
   });
 }
+/* ---------- ChatGPT で手順の絵を作る ----------
+   1) 手順を「コマ割りの1枚絵」にしてもらうプロンプトを作る → コピーして ChatGPT を開く
+   2) できた絵をアプリに入れる → コマに切り分けて、手順ごとに保存する */
+function gptGrid(n) { return n <= 4 ? { c: 2, r: 2, size: '正方形' } : n <= 6 ? { c: 2, r: 3, size: '縦長（2:3）' } : n <= 9 ? { c: 3, r: 3, size: '正方形' } : { c: 3, r: 4, size: '縦長（2:3）' }; }
+function gptPrompt(r) {
+  const steps = (r.steps || []).slice(0, 12), g = gptGrid(steps.length);
+  return [
+    `家庭料理「${r.title}」の作り方を、1枚の画像にコマ割りで描いてください。`,
+    `・横${g.c}列 × 縦${g.r}段の、同じ大きさのコマに分ける（全部で${g.c * g.r}コマ）。画像は${g.size}。`,
+    '・左上から右へ、段が終わったら次の段へ、の順で 手順1、手順2… を1コマずつ描く。余ったコマは完成した料理の絵にする。',
+    '・コマの間は細い白い余白で区切る。枠線や文字・数字・吹き出しは入れない。',
+    '・絵柄：やわらかい手描き風のイラスト。クリーム色の背景に、緑とはちみつ色をアクセントに。全部のコマで同じ絵柄・同じ台所・同じ道具。',
+    '・手元をななめ上から見た構図で、人の顔は描かない（手だけ）。食材や道具と、いまやっている動作がひと目でわかるように。',
+    '',
+    `材料：${(r.ingredients || []).map((i) => i.name).join('、')}`,
+    ...steps.map((s, i) => `手順${i + 1}：${s}`),
+  ].join('\n');
+}
+function gptArt(r) {
+  const p = gptPrompt(r), g = gptGrid(Math.min(12, (r.steps || []).length));
+  openSheet(`<div class="sheet-title"><h2>ChatGPTで手順の絵</h2>${closeBtn}</div>
+    <ol class="small" style="margin:0 0 12px;padding-left:1.3em;line-height:1.9">
+      <li>「コピーしてChatGPTを開く」を押す</li>
+      <li>ChatGPT に貼り付けて送る（${g.c}列×${g.r}段のコマ割りの絵が1枚できます）</li>
+      <li>できた絵を長押しして「写真に保存」</li>
+      <li>ここに戻って「できた絵を入れる」で、その絵を選ぶ</li>
+    </ol>
+    <div class="btn-pair"><button class="btn primary" id="gCopy"><i class="ti ti-copy"></i>コピーしてChatGPTを開く</button>
+      <label class="btn soft"><i class="ti ti-photo-plus"></i>できた絵を入れる<input type="file" accept="image/*" id="gFile" hidden></label></div>
+    <details style="margin-top:12px"><summary class="small muted">プロンプトを見る</summary><pre class="gpt-prompt">${esc(p)}</pre></details>
+    <div id="gOut"></div>`, { type: 'gpt' });
+  $('#gCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(p); toast('コピーしました。ChatGPT に貼り付けてください'); } catch { toast('コピーできませんでした。下の「プロンプトを見る」から長押しでコピーしてください'); }
+    window.open('https://chatgpt.com/', '_blank');
+  };
+  $('#gFile').onchange = (e) => { const file = e.target.files[0]; if (file) cutPanels(r, file, g); };
+}
+// コマ割りの絵を切り分けて、手順に当てる（列・段がずれていたら選び直せる）
+async function cutPanels(r, file, g0) {
+  const url = URL.createObjectURL(file);
+  const img = new Image(); img.src = url; await img.decode();
+  const n = Math.min(12, (r.steps || []).length);
+  let g = { c: g0.c, r: g0.r };
+  const crop = () => {
+    const W = img.naturalWidth, H = img.naturalHeight, cw = W / g.c, ch = H / g.r, pad = 0.035;
+    const out = [];
+    for (let k = 0; k < n && k < g.c * g.r; k++) {
+      const x = (k % g.c) * cw, y = Math.floor(k / g.c) * ch;
+      const cv = document.createElement('canvas'), side = 720;
+      const sw = cw * (1 - pad * 2), sh = ch * (1 - pad * 2);
+      cv.width = side; cv.height = Math.round(side * sh / sw);
+      cv.getContext('2d').drawImage(img, x + cw * pad, y + ch * pad, sw, sh, 0, 0, cv.width, cv.height);
+      out.push(cv);
+    }
+    return out;
+  };
+  const show = () => {
+    const cvs = crop();
+    $('#gOut').innerHTML = `<div class="section-h">手順に当てはめるとこうなります</div>
+      <div class="row gap8 wrap small" style="margin-bottom:8px">列 <select id="gC">${[1, 2, 3, 4].map((v) => `<option${v === g.c ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        段 <select id="gR">${[1, 2, 3, 4, 5].map((v) => `<option${v === g.r ? ' selected' : ''}>${v}</option>`).join('')}</select><span class="muted">ずれていたら直してください</span></div>
+      <div class="gpt-panels">${cvs.map((c, i) => `<figure><img src="${c.toDataURL('image/jpeg', 0.7)}" alt=""><figcaption>手順${i + 1}</figcaption></figure>`).join('')}</div>
+      <button class="btn primary block" id="gSave" style="margin-top:12px"><i class="ti ti-check"></i>この絵を手順に入れる</button>`;
+    $('#gC').onchange = (e) => { g.c = Number(e.target.value); show(); };
+    $('#gR').onchange = (e) => { g.r = Number(e.target.value); show(); };
+    $('#gSave').onclick = async () => {
+      const btn = $('#gSave'); btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2 spin"></i>保存しています';
+      try {
+        const paths = [], stamp = Date.now();
+        for (let i = 0; i < cvs.length; i++) {
+          const blob = await new Promise((res) => cvs[i].toBlob(res, 'image/jpeg', 0.85));
+          const path = `recipes/${r.id}/steps/${stamp}-${i}-gpt.jpg`;
+          const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+          if (up.error) throw up.error;
+          paths.push(path);
+        }
+        r.step_images = { h: stepsKey(r), p: paths, style: 'chatgpt' };
+        const { error } = await sb.from('recipes').update({ step_images: r.step_images }).eq('id', r.id);
+        if (error) throw error;
+        await signPhotos(); URL.revokeObjectURL(url);
+        openRecipe(r.id); toast('手順に絵を入れました');
+      } catch (e) { btn.disabled = false; btn.textContent = 'この絵を手順に入れる'; toast('保存できませんでした：' + e.message, null, null, 5000); }
+    };
+  };
+  show();
+}
+
 function badgesHtml(r) {
   const n = S.cooks.filter((c) => c.recipe_id === r.id && !S.hidden.has(c.id)).length;
   return [
@@ -1342,9 +1429,6 @@ function openSettings() {
       <label class="field"><span>話す速さ</span><select id="sRate"><option value="0.95">ゆっくり</option><option value="1.05">ふつう</option><option value="1.15">はやめ</option></select></label>
       <button class="btn line block" id="sVoiceTest" type="button"><i class="ti ti-volume"></i>試しに聞く</button>
       <p class="hint">iPhone・iPad は「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で、「Kyoko（拡張）」や「O-ren（拡張）」などをダウンロードすると、ぐっと自然な声になります。ダウンロードしたら、ここで選んでください。</p>
-      <div class="section-h">手順の絵</div>
-      <p class="hint" style="margin-top:0">いまのトーン：${esc(ART[localStorage.getItem('recipe-art') || 'soft'])}</p>
-      <button class="btn line block" id="sArt" type="button"><i class="ti ti-palette"></i>トーンを見比べて選び直す</button>
       <div class="section-h">共有ボタンから入れる（iPhone のショートカット）</div>
       <ol class="small" style="margin:0;padding-left:1.3em;line-height:1.8">
         <li>ショートカット アプリで「＋」→ 名前を「レシピ帖に追加」にする</li>
@@ -1371,7 +1455,6 @@ function openSettings() {
   $('#sVoice').onchange = () => localStorage.setItem('recipe-voice', $('#sVoice').value);
   $('#sRate').onchange = () => localStorage.setItem('recipe-voice-rate', $('#sRate').value);
   $('#sVoiceTest').onclick = () => speak('手順2。フライパンにごま油を熱して、豚バラを中火で3分焼きます。焼き色がついたら、長ネギを加えてください。');
-  $('#sArt').onclick = () => { localStorage.removeItem('recipe-art'); localStorage.setItem('recipe-art-pick', '1'); toast('次に「手順の絵を描いてもらう」を押したとき、4つのトーンを見比べて選べます'); };
   $('#sOut').onclick = () => sb.auth.signOut();
 }
 
