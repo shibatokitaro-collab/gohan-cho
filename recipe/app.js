@@ -235,6 +235,7 @@ $('#homeSearch').addEventListener('click', () => { showView('list'); setTimeout(
 /* ---------- ホーム ---------- */
 function renderHome() {
   const d = new Date(); const h = d.getHours();
+  renderDecide();
   $('#homeDate').textContent = `${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）・${h < 10 ? '朝ごはん' : h < 15 ? 'お昼ごはん' : '夜ごはん'}`;
   $('#pantryChips').innerHTML = S.pantry.length
     ? S.pantry.map((p) => `<span class="pchip">${esc(p.name)}<button data-rmp="${p.id}" aria-label="${esc(p.name)}を外す"><i class="ti ti-x"></i></button></span>`).join('')
@@ -302,15 +303,57 @@ $('#fridgeFile').addEventListener('change', async (e) => {
   } catch (err) { closeSheet(); toast('読み取れませんでした：' + err.message, null, null, 5000); }
 });
 
-// AI にほかの案も聞く
+// 献立を決める：ヘルシー／ガッツリなどの方向と、昼に食べたもの・夜の予定から AI に考えてもらう
+const FEELS = ['ヘルシー', 'ガッツリ', 'さっぱり', 'こってり', '野菜多め', '軽め', 'お酒に合う', '時短'];
+const PLANS = ['外食', '飲み会', '家で軽く', '家でしっかり', 'まだ決めてない'];
+function mealNow() { const h = new Date().getHours(); return h < 10 ? '朝' : h < 15 ? '昼' : '夜'; }
+// きょうの記録（家で作った・おみせ帖の外食）
+function todayMeals() {
+  const t = today(), out = [];
+  for (const c of S.cooks) if (c.cooked_on === t && !S.hidden.has(c.id)) { const r = recipeById(c.recipe_id); if (r) out.push(r.title); }
+  const pById = Object.fromEntries(S.places.map((p) => [p.id, p]));
+  for (const v of S.visits) if (v.visited_on === t && pById[v.place_id]) { const p = pById[v.place_id]; out.push(p.name + ((v.dishes || []).length ? '（' + v.dishes.join('・') + '）' : p.genre ? '（' + p.genre + '）' : '')); }
+  return out;
+}
+function renderDecide() {
+  const m = mealNow(), ate = todayMeals();
+  $('#decideHint').textContent = ate.length ? 'きょう：' + ate.join('、').slice(0, 24) : (m === '夜' ? '今夜のごはん' : m === '昼' ? 'お昼と夜' : 'きょうのごはん');
+  $('#decideChips').innerHTML = FEELS.map((f) => `<button class="chip pick" data-feel="${f}">${f}</button>`).join('')
+    + '<button class="chip pick more" data-feel=""><i class="ti ti-adjustments-horizontal"></i>ほかの条件で</button>';
+  $$('[data-feel]', $('#decideChips')).forEach((b) => b.onclick = () => askIdeas({ feels: b.dataset.feel ? [b.dataset.feel] : [] }));
+}
+
 $('#askIdeas').addEventListener('click', () => askIdeas());
-async function askIdeas(mood = '') {
-  openSheet(`<div class="sheet-title"><h2>きょうの案</h2>${closeBtn}</div>
-    <label class="field"><span>気分（なくても大丈夫）</span><input id="ideaMood" value="${esc(mood)}" placeholder="例：さっぱり 15分で 野菜多め" enterkeyhint="search"></label>
+async function askIdeas(opt = {}) {
+  if (typeof opt === 'string') opt = { note: opt };
+  const st = { meal: mealNow() === '昼' ? '昼' : '夜', feels: new Set(opt.feels || []), plan: '' };
+  const ate = todayMeals();
+  const chip = (attr, v, on) => `<button class="chip pick${on ? ' on' : ''}" ${attr}="${esc(v)}">${esc(v)}</button>`;
+  openSheet(`<div class="sheet-title"><h2>献立を決める</h2>${closeBtn}</div>
+    <div class="seg" id="ideaMeal" style="margin-bottom:12px"><button data-v="昼">お昼ごはん</button><button data-v="夜">夜ごはん</button></div>
+    <div class="field"><span>どんな感じ？（いくつでも）</span><div class="chips" id="ideaFeels">${FEELS.map((f) => chip('data-f', f, st.feels.has(f))).join('')}</div></div>
+    <label class="field" id="ideaLunchF"><span>お昼に食べたもの</span><input id="ideaLunch" value="${esc(ate.join('、'))}" placeholder="例：ラーメン、コンビニのおにぎり"></label>
+    <div class="field" id="ideaPlanF"><span>夜の予定</span><div class="chips" id="ideaPlans">${PLANS.map((p) => chip('data-p', p, false)).join('')}</div>
+      <input id="ideaPlanText" placeholder="例：焼肉に行く、19時から飲み会" style="margin-top:8px"></div>
+    <label class="field"><span>ほかに（なくても大丈夫）</span><input id="ideaMood" value="${esc(opt.note || '')}" placeholder="例：15分で、ひとちゃんは遅く帰る、昨日カレーだった" enterkeyhint="search"></label>
     <button class="btn primary block" id="ideaGo" style="margin-top:10px"><i class="ti ti-sparkles"></i>考えてもらう</button>
     <div id="ideaOut"></div>`, { type: 'ideas' });
+  const sync = () => {
+    $$('#ideaMeal button').forEach((x) => x.classList.toggle('on', x.dataset.v === st.meal));
+    $('#ideaLunchF').hidden = st.meal !== '夜'; $('#ideaPlanF').hidden = st.meal !== '昼';
+  };
+  $$('#ideaMeal button').forEach((b) => b.onclick = () => { st.meal = b.dataset.v; sync(); });
+  $$('#ideaFeels [data-f]').forEach((b) => b.onclick = () => { const f = b.dataset.f; st.feels.has(f) ? st.feels.delete(f) : st.feels.add(f); b.classList.toggle('on'); });
+  $$('#ideaPlans [data-p]').forEach((b) => b.onclick = () => { st.plan = st.plan === b.dataset.p ? '' : b.dataset.p; $$('#ideaPlans [data-p]').forEach((x) => x.classList.toggle('on', x.dataset.p === st.plan)); });
+  sync();
   const go = async () => {
-    const m = $('#ideaMood').value.trim();
+    const parts = [st.meal + 'ごはんを決めたい'];
+    if (st.feels.size) parts.push('方向：' + [...st.feels].join('・'));
+    if (st.meal === '夜' && $('#ideaLunch').value.trim()) parts.push('お昼に食べたもの：' + $('#ideaLunch').value.trim() + '（夜はそれとかぶらず、バランスがとれるものに）');
+    if (st.meal === '昼' && (st.plan || $('#ideaPlanText').value.trim())) parts.push('夜の予定：' + [st.plan, $('#ideaPlanText').value.trim()].filter(Boolean).join(' ') + '（お昼はそれをふまえて。夜が重いなら昼は軽め、夜が外食ならかぶらないジャンルに）');
+    if (st.meal === '昼') parts.push('お昼なので手早く作れるもの、ひと皿で済むものを優先');
+    if ($('#ideaMood').value.trim()) parts.push($('#ideaMood').value.trim());
+    const m = parts.join('。');
     $('#ideaOut').innerHTML = '<div class="loading"><i class="ti ti-loader-2 spin"></i>保存したレシピと家にあるものから考えています</div>';
     try {
       const recipes = visibleRecipes().filter((r) => r.status !== 'inbox').slice(0, 120)
@@ -318,6 +361,7 @@ async function askIdeas(mood = '') {
       const res = await ai({ action: 'suggest', have: S.pantry.map((p) => p.name), recipes, mood: m });
       S.ideas = res.ideas;
       $('#ideaOut').innerHTML = `
+        ${res.plan ? `<p class="idea-plan"><i class="ti ti-bulb"></i>${esc(res.plan)}</p>` : ''}
         ${res.picks.length ? `<div class="section-h">保存したレシピから</div><div class="stack">${res.picks.map((p) => { const r = recipeById(p.id); return r ? rcard(r, '') + `<p class="small muted" style="margin:-4px 6px 4px">${esc(p.why)}</p>` : ''; }).join('')}</div>` : ''}
         <div class="section-h">新しい案</div>
         <div class="stack">${res.ideas.map((x, i) => `<div class="card" style="padding:12px 14px">
@@ -333,6 +377,7 @@ async function askIdeas(mood = '') {
   };
   $('#ideaGo').onclick = go;
   $('#ideaMood').onkeydown = (e) => { if (isEnter(e)) { e.preventDefault(); go(); } };
+  if (opt.feels?.length) go();
 }
 
 /* ---------- レシピ一覧 ---------- */

@@ -239,23 +239,26 @@ async function fridge(b: any) {
 async function suggest(b: any) {
   const have = (Array.isArray(b.have) ? b.have : []).map(String).slice(0, 60);
   const saved = (Array.isArray(b.recipes) ? b.recipes : []).slice(0, 120).map((r: any) => ({ id: String(r.id), t: String(r.title).slice(0, 40), i: (r.ing ?? []).slice(0, 15), s: r.score ?? null }));
-  const mood = String(b.mood ?? '').slice(0, 200);
+  const mood = String(b.mood ?? '').slice(0, 600);
   const recent = await recentMeals();
   const res = await gemini([{ text: [
-    'ふたり暮らしの夜ごはんの相談です。家にある食材をなるべく使い、買い足しが少ないものを選んでください。',
+    'ふたり暮らしのごはんの相談です。家にある食材をなるべく使い、買い足しが少ないものを選んでください。',
+    '【きょうの条件】に書かれた方向（ヘルシー・ガッツリなど）や、お昼に食べたもの・夜の予定は いちばん大事にする。',
     '最近食べたものと同じような料理が続かないように。外食で重いものを食べた翌日は軽め、野菜が少なければ野菜多め、のようにバランスも考える。',
     '【家にあるもの】' + (have.join('、') || '（未入力）'),
     '【最近1週間に食べたもの】' + (recent.join(' / ') || '記録なし'),
-    mood ? '【きょうの気分】' + mood : '',
+    mood ? '【きょうの条件】' + mood : '',
     '【保存してあるレシピ】（id, 料理名, 材料, 点数）',
     JSON.stringify(saved),
     '',
+    'plan：どう考えたかを ひとこと（30字以内。例「お昼がラーメンだったので夜は野菜と魚であっさり」）。',
     'picks：保存してあるレシピから合うものを最大3つ。id と、選んだ理由（20字以内、足りない材料があれば「〇〇を買えば」）。',
     'ideas：保存していない新しい料理の案を2つ。家にあるものでほぼ作れるもの。' + RECIPE_RULES + '\nwhy は「家の〇〇と△△で」のように20字以内。',
   ].join('\n') }], {
     schema: {
       type: 'OBJECT',
       properties: {
+        plan: { type: 'STRING' },
         picks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, why: { type: 'STRING' } }, required: ['id', 'why'] } },
         ideas: { type: 'ARRAY', items: RECIPE },
       },
@@ -265,6 +268,7 @@ async function suggest(b: any) {
   });
   const ids = new Set(saved.map((r: any) => r.id));
   return {
+    plan: String(res.plan ?? '').slice(0, 60),
     picks: (res.picks ?? []).filter((p: any) => ids.has(String(p.id))).slice(0, 3).map((p: any) => ({ id: String(p.id), why: String(p.why ?? '').slice(0, 40) })),
     ideas: (res.ideas ?? []).map(cleanRecipe).slice(0, 3),
   };

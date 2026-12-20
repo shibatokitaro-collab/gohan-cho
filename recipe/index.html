@@ -10,13 +10,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="レシピ帖">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612200925">
-<link rel="icon" href="icons/icon-192.png?v=202612200925">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612200927">
+<link rel="icon" href="icons/icon-192.png?v=202612200927">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="styles.css?v=202612200925">
+<link rel="stylesheet" href="styles.css?v=202612200927">
 </head>
 <body>
 
@@ -50,6 +50,10 @@
         <p class="muted small" id="homeDate"></p>
         <h2 class="hello">きょう何つくる？</h2>
         <button class="search-btn" id="homeSearch"><i class="ti ti-search"></i>レシピ・材料・料理人で探す</button>
+        <div class="decide card">
+          <div class="row between"><h3>献立を決める</h3><span class="muted small" id="decideHint"></span></div>
+          <div class="chips" id="decideChips"></div>
+        </div>
 
         <div class="home-grid">
           <div>
@@ -140,7 +144,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../config.js?v=202612200925"></script>
-<script src="app.js?v=202612200925"></script>
+<script src="../config.js?v=202612200927"></script>
+<script src="app.js?v=202612200927"></script>
 </body>
 </html>
