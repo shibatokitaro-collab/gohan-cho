@@ -376,3 +376,13 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .btn-pair .btn{padding-left:10px;padding-right:10px}
 /* 狭い画面では、はみ出さずに2行に折り返す */
 .btn-pair .btn,.d-actions .btn{white-space:normal;line-height:1.25;text-align:center;font-size:clamp(13px,3.9vw,15px)}
+
+/* サムネを選ぶ */
+.hero{position:relative}
+.hero-pick{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:4px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.92);color:var(--ink);font-size:13px;font-weight:700;box-shadow:var(--shadow)}
+.hero-pick i{flex:none}
+.cover-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cover-opt{position:relative;padding:0;border-radius:14px;overflow:hidden;border:3px solid transparent;background:var(--card)}
+.cover-opt.on{border-color:var(--green)}
+.cover-opt img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.cover-opt span{position:absolute;left:6px;bottom:6px;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.9)}

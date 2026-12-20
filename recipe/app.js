@@ -33,7 +33,12 @@ const recipeCooks = (rid) => S.cooks.filter((c) => c.recipe_id === rid && !S.hid
   .sort((a, b) => (b.cooked_on || '').localeCompare(a.cooked_on || '') || b.created_at.localeCompare(a.created_at));
 const cookPhotos = (cid) => S.photos.filter((p) => p.cook_id === cid);
 const recipePhotos = (rid) => S.photos.filter((p) => p.recipe_id === rid && !S.hidden.has(p.cook_id));
-const coverUrl = (r) => { const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || r.thumb_url || ''; };
+// サムネ：選んだもの（r.cover = 'video' か 写真の path）→ なければ いちばん新しい完成写真 → 動画のサムネ
+const coverUrl = (r) => {
+  if (r.cover === 'video' && r.thumb_url) return r.thumb_url;
+  if (r.cover && r.cover !== 'video' && S.photoUrls[r.cover] && recipePhotos(r.id).some((p) => p.path === r.cover)) return S.photoUrls[r.cover];
+  const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || r.thumb_url || '';
+};
 const lastCooked = (rid) => recipeCooks(rid)[0]?.cooked_on || '';
 function personName(uid) {
   if (!uid) return '';
@@ -500,7 +505,7 @@ function openRecipe(id) {
   const srcIcon = r.source === 'youtube' ? 'brand-youtube' : r.source === 'instagram' ? 'brand-instagram' : 'link';
   openSheet(`
     <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? 'おすすめ' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span>${closeBtn}</div>
-    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}</div>
+    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span><button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button>` : ''}</div>
     <div class="d-head">
       <div class="grow"><h2>${esc(r.title)}</h2>
         <div class="muted small">${esc([r.creator && `${r.creator}${r.source === 'youtube' ? '（YouTube）' : r.source === 'instagram' ? '（インスタ）' : ''}`, r.minutes && `${r.minutes}分`, r.servings].filter(Boolean).join(' · '))}</div></div>
@@ -554,6 +559,7 @@ function openRecipe(id) {
   const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
   if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
+  if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
   S.openId = id;
   $$('[data-vt]', $('#sheetBody')).forEach((b) => b.onclick = () => playVideo(r.video_id, Number(b.dataset.vt)));
   if ($('#dHall')) $('#dHall').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).hall_at; flip(b, on, '殿堂入り中', '殿堂入りにする'); await setRecipe(id, { hall_at: on ? new Date().toISOString() : null }, on ? `${HALL_NAME}に入りました` : '殿堂から外しました'); refreshBadge(); };
@@ -738,6 +744,23 @@ async function cutPanels(r, file, g0) {
     };
   };
   show();
+}
+
+// サムネを選ぶ：完成写真のどれか、または元の動画のサムネ
+function pickCover(r) {
+  const photos = recipePhotos(r.id).slice().reverse();
+  const cur = r.cover || (photos[0] ? photos[0].path : 'video');
+  const opt = (key, url, label) => `<button class="cover-opt${key === cur ? ' on' : ''}" data-cover="${esc(key)}"><img src="${esc(url)}" alt="">${label ? `<span>${esc(label)}</span>` : ''}</button>`;
+  openSheet(`<div class="sheet-title"><h2>サムネを選ぶ</h2>${closeBtn}</div>
+    <p class="hint" style="margin-top:0">一覧やカレンダーに出る写真です。選ばなければ、いちばん新しい完成写真になります。</p>
+    <div class="cover-grid">${photos.map((p) => opt(p.path, S.photoUrls[p.path] || '', fmtDate(S.cooks.find((c) => c.id === p.cook_id)?.cooked_on || p.created_at?.slice(0, 10)))).join('')}
+      ${r.thumb_url ? opt('video', r.thumb_url, '元の動画') : ''}</div>`, { type: 'cover' });
+  $$('[data-cover]').forEach((b) => b.onclick = async () => {
+    const key = b.dataset.cover;
+    const { error } = await sb.from('recipes').update({ cover: key }).eq('id', r.id);
+    if (error) { toast('保存できませんでした：' + error.message); return; }
+    r.cover = key; renderAll(); openRecipe(r.id); toast('サムネを変えました');
+  });
 }
 
 function badgesHtml(r) {

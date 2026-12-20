@@ -141,3 +141,6 @@ select cron.schedule(
        timeout_milliseconds := 150000
      ) $$
 );
+
+-- サムネに使うもの（'video' か 完成写真の path。空なら いちばん新しい完成写真）
+alter table public.recipes add column if not exists cover text;
