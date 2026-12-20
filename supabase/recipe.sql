@@ -95,6 +95,9 @@ drop trigger if exists cooks_touch on public.cooks;
 create trigger cooks_touch before update on public.cooks
   for each row execute function public.touch_updated_at();
 
+-- 読み上げ用の読みがな（料理モードで AI に作ってもらったものを保存）
+alter table public.recipes add column if not exists yomi jsonb;
+
 -- アクセス権（ログインした2人だけ）
 do $$
 declare t text;

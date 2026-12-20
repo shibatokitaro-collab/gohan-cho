@@ -955,10 +955,41 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && K.
 function openCook(rid) {
   const r = recipeById(rid); if (!r || !(r.steps || []).length) { toast('手順が入っていません'); return; }
   closeSheet();
-  Object.assign(K, { r, i: 0, done: new Set(), fold: true, talk: [] });
+  Object.assign(K, { r, i: 0, done: new Set(), fold: true, talk: [], yomi: new Map() });
   $('#cook').hidden = false;
   keepAwake();
   renderCook();
+  loadYomi(r);
+}
+// 読み上げ用の読みがな。レシピごとに AI に1回だけ作ってもらい、recipes.yomi に保存して ふたりで使い回す
+function yomiSource(r) { return [...(r.steps || []), ...(r.ingredients || []).map((i) => i.name)].map(String); }
+function yomiHash(list) { let h = 0; for (const c of list.join('\n')) h = (h * 31 + c.codePointAt(0)) | 0; return String(h); }
+async function loadYomi(r) {
+  const src = yomiSource(r), h = yomiHash(src);
+  const use = (texts) => { K.yomi = new Map(); src.forEach((t, i) => { if (texts[i] && texts[i] !== t) K.yomi.set(t, texts[i]); }); };
+  if (r.yomi && r.yomi.h === h) { use(r.yomi.texts || []); return; }
+  try {
+    const res = await ai({ action: 'yomi', texts: src });
+    if (K.r !== r) return;
+    use(res.texts || []);
+    r.yomi = { h, texts: res.texts || [] };
+    await sb.from('recipes').update({ yomi: r.yomi }).eq('id', r.id);
+  } catch (e) { console.warn('yomi', e); }
+}
+// AI がまだ答えていないときや AI の答えにも効く、よくある料理のことばの読み
+const YOMI_DICT = [['長ネギ', 'ながねぎ'], ['長ねぎ', 'ながねぎ'], ['長葱', 'ながねぎ'], ['青ネギ', 'あおねぎ'], ['小ネギ', 'こねぎ'], ['白ネギ', 'しろねぎ'], ['玉ねぎ', 'たまねぎ'],
+  ['生姜', 'しょうが'], ['大葉', 'おおば'], ['一味', 'いちみ'], ['七味', 'しちみ'], ['白だし', 'しろだし'], ['白ごま', 'しろごま'], ['黒ごま', 'くろごま'],
+  ['中火', 'ちゅうび'], ['強火', 'つよび'], ['弱火', 'よわび'], ['弱めの中火', 'よわめのちゅうび'], ['大さじ', 'おおさじ'], ['小さじ', 'こさじ'],
+  ['1片', 'ひとかけ'], ['一片', 'ひとかけ'], ['適量', 'てきりょう'], ['少々', 'しょうしょう'], ['油揚げ', 'あぶらあげ'], ['生クリーム', 'なまくりーむ'],
+  ['薄力粉', 'はくりきこ'], ['強力粉', 'きょうりきこ'], ['片栗粉', 'かたくりこ'], ['粗挽き', 'あらびき'], ['水溶き', 'みずどき'], ['溶き卵', 'ときたまご'],
+  ['小口切り', 'こぐちぎり'], ['乱切り', 'らんぎり'], ['細切り', 'ほそぎり'], ['角切り', 'かくぎり'], ['斜め切り', 'ななめぎり'], ['豚バラ', 'ぶたばら'],
+  ['鶏もも', 'とりもも'], ['鶏むね', 'とりむね'], ['鶏ガラ', 'とりがら'], ['鶏がら', 'とりがら'], ['合い挽き', 'あいびき'], ['塩昆布', 'しおこんぶ'], ['柚子胡椒', 'ゆずこしょう'],
+  ['味醂', 'みりん'], ['煮立', 'にた'], ['粗熱', 'あらねつ'], ['一煮立ち', 'ひとにたち'], ['ひと煮立ち', 'ひとにたち'], ['下茹で', 'したゆで'], ['茹で', 'ゆで']];
+function applyYomi(t) {
+  let out = String(t);
+  if (K.yomi && K.yomi.size) for (const [a, b] of [...K.yomi].sort((x, y) => y[0].length - x[0].length)) out = out.split(a).join(b);
+  for (const [a, b] of YOMI_DICT.slice().sort((x, y) => y[0].length - x[0].length)) out = out.split(a).join(b);
+  return out;
 }
 function renderCook() {
   const r = K.r, steps = r.steps || [], s = steps[K.i] || '';
@@ -1030,7 +1061,7 @@ function pickVoice() {
 if ('speechSynthesis' in window) speechSynthesis.getVoices();
 // 読み上げ用に 記号や「大さじ1/2」をしゃべりやすく
 function speakable(t) {
-  return String(t).replace(/(\d+)\/(\d+)/g, '$2分の$1').replace(/[（(]([^）)]*)[）)]/g, '、$1、').replace(/[・／/]/g, '、')
+  return applyYomi(t).replace(/(\d+)\/(\d+)/g, '$2分の$1').replace(/[（(]([^）)]*)[）)]/g, '、$1、').replace(/[・／/]/g, '、')
     .replace(/〜|～/g, 'から').replace(/(\d)\s*g\b/g, '$1グラム').replace(/(\d)\s*ml\b/gi, '$1ミリリットル').replace(/[★☆※#*＊]/g, '').replace(/、+/g, '、');
 }
 function speak(text) {

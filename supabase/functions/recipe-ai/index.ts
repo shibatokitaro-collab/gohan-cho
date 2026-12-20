@@ -292,6 +292,7 @@ async function chat(b: any) {
     recent.length ? '【最近1週間に食べたもの】' + recent.join(' / ') + '（献立の相談では、同じものが続かないように）' : '',
     b.voice ? [
       '【いまは料理中で、答えは声で読み上げます】手がふさがっているので、2〜3文の話し言葉で短く答える。記号・箇条書き・かっこは使わない。分量は「大さじ1」のように読みやすく。',
+      '読み上げソフトが読み間違えやすい漢字の言葉（長ネギ、生姜、一味、白だし、中火 など）は ひらがなで書く（ながねぎ、しょうが、いちみ、しろだし、ちゅうび）。',
       '相手は台所にいる仲間のつもりで、やさしく、でも要点から。危ないこと（火・油・生焼け）には一言そえる。',
       typeof b.step === 'number' && r ? '【いま作っているところ】手順' + (b.step + 1) + '：' + (r.steps[b.step] ?? '') : '',
     ].join('\n') : '',
@@ -476,6 +477,21 @@ async function creators(pickId = '') {
   return { watched: 1, made: rows.length, video: v.title.slice(0, 50), by: creator, kind: res.kind, words, recipes: rows.map((r: any) => r.title), waitingMust: Math.max(0, must.length - 1) };
 }
 
+// 読み上げ用の読みがな：読み間違えやすい漢字の言葉だけ ひらがなにした文を返す（料理モードで使う）
+async function yomi(b: any) {
+  const texts = (Array.isArray(b.texts) ? b.texts : []).map((x: any) => String(x ?? '').slice(0, 400)).slice(0, 80);
+  if (!texts.length) return { texts: [] };
+  const res = await gemini([{ text: [
+    'これは料理のレシピの文です。音声読み上げソフト（iPhone）で読ませると、漢字の読みを間違えることがあります（例：長ネギ→ちょうねぎ）。',
+    '読み間違えそうな漢字の言葉だけを ひらがなに直して、それ以外は一字も変えずに返してください。',
+    '例：長ネギ→ながねぎ、生姜→しょうが、一味→いちみ、白だし→しろだし、中火→ちゅうび、強火→つよび、弱火→よわび、大さじ→おおさじ、小さじ→こさじ、1片→ひとかけ、適量→てきりょう、少々→しょうしょう、油揚げ→あぶらあげ、生クリーム→なまくりーむ、薄力粉→はくりきこ、片栗粉→かたくりこ、合わせ調味料→あわせちょうみりょう、上新粉→じょうしんこ、粗挽き→あらびき、水溶き→みずどき、溶き卵→ときたまご、細切り→ほそぎり、乱切り→らんぎり、小口切り→こぐちぎり。',
+    '数字と単位（g、ml、分）はそのまま。入力と同じ数・同じ順番の配列で返す。',
+    JSON.stringify(texts),
+  ].join('\n') }], { schema: { type: 'ARRAY', items: { type: 'STRING' } }, temp: 0 });
+  const out = Array.isArray(res) ? res.map(String) : [];
+  return { texts: texts.map((t: string, i: number) => out[i] && out[i].length < t.length * 3 + 20 ? out[i] : t) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -492,6 +508,7 @@ Deno.serve(async (req) => {
     if (b.action === 'fridge') return json(await fridge(b));
     if (b.action === 'suggest') return json(await suggest(b));
     if (b.action === 'chat') return json(await chat(b));
+    if (b.action === 'yomi') return json(await yomi(b));
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
     console.error(e);
