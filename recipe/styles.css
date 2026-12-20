@@ -177,7 +177,8 @@ main{flex:1;position:relative;overflow:hidden}
 .photos{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:8px}
 .photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--cream2);display:block}
 .d-actions{position:sticky;bottom:calc(-24px - var(--safe-b));margin:16px -18px calc(-24px - var(--safe-b));padding:12px 18px calc(14px + var(--safe-b));background:var(--cream);border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;z-index:2}
-.d-actions .btn{padding-left:8px;padding-right:8px}
+.d-actions .btn{padding-left:8px;padding-right:8px;min-width:0;white-space:nowrap;gap:6px}
+.d-actions .btn i{flex:none}
 .more-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 
 /* photo picker */

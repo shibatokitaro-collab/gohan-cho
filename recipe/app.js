@@ -533,7 +533,7 @@ function openRecipe(id) {
     </div>
     <div class="d-actions">
       <button class="btn line" id="dChat"><i class="ti ti-message-chatbot"></i>相談</button>
-      <button class="btn soft" id="dCook"><i class="ti ti-chef-hat"></i>料理モード</button>
+      <button class="btn soft" id="dCook"><i class="ti ti-chef-hat"></i>作る</button>
       <button class="btn primary" id="dMade"><i class="ti ti-check"></i>作った！</button>
     </div>`, { type: 'recipe', id });
 
