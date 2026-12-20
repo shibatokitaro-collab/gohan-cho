@@ -674,19 +674,17 @@ function gptArt(r) {
   const p = gptPrompt(r), g = gptGrid(Math.min(12, (r.steps || []).length));
   openSheet(`<div class="sheet-title"><h2>ChatGPTで手順の絵</h2>${closeBtn}</div>
     <ol class="small" style="margin:0 0 12px;padding-left:1.3em;line-height:1.9">
-      <li>「コピーしてChatGPTを開く」を押す</li>
-      <li>ChatGPT に貼り付けて送る（${g.c}列×${g.r}段のコマ割りの絵が1枚できます）</li>
+      <li>「ChatGPTを開く」を押す（頼む文は入力済み。入っていなければ貼り付け）</li>
+      <li>そのまま送る（${g.c}列×${g.r}段のコマ割りの絵が1枚できます）</li>
       <li>できた絵を長押しして「写真に保存」</li>
       <li>ここに戻って「できた絵を入れる」で、その絵を選ぶ</li>
     </ol>
-    <div class="btn-pair"><button class="btn primary" id="gCopy"><i class="ti ti-copy"></i>コピーしてChatGPTを開く</button>
+    <div class="btn-pair"><a class="btn primary" id="gCopy" href="https://chatgpt.com/?q=${encodeURIComponent(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-openai"></i>ChatGPTを開く</a>
       <label class="btn soft"><i class="ti ti-photo-plus"></i>できた絵を入れる<input type="file" accept="image/*" id="gFile" hidden></label></div>
     <details style="margin-top:12px"><summary class="small muted">プロンプトを見る</summary><pre class="gpt-prompt">${esc(p)}</pre></details>
     <div id="gOut"></div>`, { type: 'gpt' });
-  $('#gCopy').onclick = async () => {
-    try { await navigator.clipboard.writeText(p); toast('コピーしました。ChatGPT に貼り付けてください'); } catch { toast('コピーできませんでした。下の「プロンプトを見る」から長押しでコピーしてください'); }
-    window.open('https://chatgpt.com/', '_blank');
-  };
+  // ふつうのリンクとして開く（iPhone は ChatGPT アプリが入っていれば アプリで開く）。念のため頼む文もコピーしておく
+  $('#gCopy').onclick = () => { navigator.clipboard?.writeText(p).catch(() => {}); };
   $('#gFile').onchange = (e) => { const file = e.target.files[0]; if (file) cutPanels(r, file, g); };
 }
 // コマ割りの絵を切り分けて、手順に当てる（列・段がずれていたら選び直せる）
