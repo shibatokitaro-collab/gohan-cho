@@ -328,3 +328,8 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .btn.tog.pop{animation:tog-pop .35s ease}
 @keyframes tog-pop{0%{transform:scale(1)}40%{transform:scale(1.12)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.btn.tog.pop{animation:none}}
+
+/* 読み上げ中：止めて話す */
+.cook-hush{position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top, 0px));z-index:60;display:flex;align-items:center;gap:8px;padding:14px 22px;border-radius:999px;background:var(--ink);color:#fff;font-size:17px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.25);min-height:52px}
+.cook-hush i{font-size:22px}
+.cook-hush[hidden]{display:none}

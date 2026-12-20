@@ -983,7 +983,7 @@ function renderCook() {
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
         <div class="txt" aria-live="polite">${esc(s)}</div>
-        <div class="cook-talk" id="kTalk" hidden></div>
+        <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
         ${mins ? `<button class="btn soft" id="kSetTimer" style="margin-bottom:10px"><i class="ti ti-alarm"></i>タイマー ${mins}分</button>` : ''}
         <div class="cook-nav">
           <button class="btn line" id="kPrev" ${K.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
@@ -997,6 +997,8 @@ function renderCook() {
   if ($('#kDone')) $('#kDone').onclick = () => { const id = K.r.id; closeCook(); openCookForm(id); };
   $('#kSpeak').onclick = () => speak(s);
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
+  $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
+  renderTalkState();
   if ($('#kSetTimer')) $('#kSetTimer').onclick = () => startTimer(mins);
   $('#kIngT').onclick = () => { K.fold = !K.fold; renderCook(); };
   $$('[data-ck]', $('#cook')).forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); K.done.has(k) ? K.done.delete(k) : K.done.add(k); renderCook(); });
@@ -1038,10 +1040,11 @@ function speak(text) {
   u.lang = 'ja-JP';
   const v = pickVoice(); if (v) u.voice = v;
   u.rate = Number(localStorage.getItem('recipe-voice-rate') || 1.05); u.pitch = 1.05;
-  K.speaking = true;
-  try { K.rec && K.rec.abort(); } catch { /* 止まっている */ }
-  u.onend = u.onerror = () => { K.speaking = false; if (K.voice) setTimeout(listen, 250); };
+  // 話している間も聞き取りは止めない（割り込めるように）。自分の声を拾ったものは echo() で捨てる
+  K.speaking = true; K.said = u.text; renderTalkState();
+  u.onend = u.onerror = () => { if (K.said !== u.text) return; K.speaking = false; renderTalkState(); if (K.voice && !K.rec) setTimeout(listen, 200); };
   window.speechSynthesis.speak(u);
+  if (K.voice && !K.rec) listen();
 }
 function voiceOn() {
   if (!SR) { toast('この端末では音声操作が使えません'); return; }
@@ -1049,29 +1052,54 @@ function voiceOn() {
   speak(`音声操作をはじめます。手順${K.i + 1}。${K.r.steps[K.i]}`);
 }
 function voiceOff() {
-  K.voice = false;
+  K.voice = false; hush();
   try { K.rec && K.rec.abort(); } catch { /* 止まっている */ }
   K.rec = null;
   if (K.r) renderCook();
 }
 function listen() {
-  if (!K.voice || K.speaking || !K.r) return;
+  if (!K.voice || !K.r) return;
   try { K.rec && K.rec.abort(); } catch { /* 止まっている */ }
   const rec = new SR();
-  rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = false; rec.maxAlternatives = 3;
+  rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
   rec.onresult = (e) => {
     const res = e.results[e.results.length - 1];
-    const alts = [...res].map((a) => a.transcript.trim());
+    const alts = [...res].map((a) => a.transcript.trim()).filter(Boolean);
+    if (!alts.length) return;
+    if (K.speaking) {
+      if (echo(alts[0], K.said)) return;                       // 自分の読み上げを拾っただけ
+      if (STOP_WORDS.test(alts[0])) { hush(); return; }        // 「ストップ」「待って」はすぐ止める
+      if (!res.isFinal) return;
+      hush();                                                  // ほかの言葉は 言い終わってから割り込む
+    } else if (!res.isFinal) return;
     command(alts);
   };
   rec.onerror = (e) => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { K.voice = false; renderCook(); toast('マイクが使えません。設定でマイクを許可してください', null, null, 5000); }
   };
-  rec.onend = () => { if (K.rec === rec && K.voice && !K.speaking) setTimeout(listen, 300); };
+  rec.onend = () => { if (K.rec === rec) { K.rec = null; if (K.voice) setTimeout(listen, 300); } };
   K.rec = rec;
   try { rec.start(); } catch { /* すでに聞き取り中 */ }
 }
+// 読み上げ中の割り込み
+const STOP_WORDS = /^(ストップ|すとっぷ|止まって|とまって|止めて|とめて|待って|まって|ちょっと待って|静かに|しずかに|もういい|大丈夫)/;
+function hush() { K.said = ''; K.speaking = false; try { speechSynthesis.cancel(); } catch { /* なし */ } renderTalkState(); }
+function echo(heard, said) {
+  const n = (x) => String(x || '').replace(/[\s、。，．,.！？!?「」（）()・]/g, '');
+  const h = n(heard), sd = n(said);
+  if (!h || !sd) return false;
+  if (sd.includes(h)) return true;
+  let hit = 0, all = 0;
+  for (let i = 0; i < h.length - 1; i++) { all++; if (sd.includes(h.slice(i, i + 2))) hit++; }
+  return all > 0 && hit / all >= 0.6;
+}
+// 読み上げ中は「タップで止めて話す」ボタンを出す（聞き取りが止まる端末でも割り込めるように）
+function renderTalkState() {
+  const b = $('#kHush'); if (!b) return;
+  b.hidden = !K.speaking;
+}
 function command(alts) {
+  if (STOP_WORDS.test(alts[0] || '') && !/タイマー/.test(alts[0])) { hush(); return; }
   const t = alts.join(' ');
   const steps = K.r.steps || [];
   let m;
