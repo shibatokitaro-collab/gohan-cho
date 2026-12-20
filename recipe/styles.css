@@ -374,3 +374,5 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .btn{min-width:0}
 .btn > i{flex:none}
 .btn-pair .btn{padding-left:10px;padding-right:10px}
+/* 狭い画面では、はみ出さずに2行に折り返す */
+.btn-pair .btn,.d-actions .btn{white-space:normal;line-height:1.25;text-align:center;font-size:clamp(13px,3.9vw,15px)}
