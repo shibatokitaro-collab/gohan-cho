@@ -554,11 +554,23 @@ function openRecipe(id) {
   const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
   if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
   if ($('#dDraw')) $('#dDraw').onclick = () => drawSteps(r);
-  S.openId = id; loadTimes(r);
+  S.openId = id;
+  $$('[data-vt]', $('#sheetBody')).forEach((b) => b.onclick = () => playVideo(r.video_id, Number(b.dataset.vt)));
   if ($('#dHall')) $('#dHall').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).hall_at; flip(b, on, '殿堂入り中', '殿堂入りにする'); await setRecipe(id, { hall_at: on ? new Date().toISOString() : null }, on ? `${HALL_NAME}に入りました` : '殿堂から外しました'); refreshBadge(); };
   $$('[data-editcook]').forEach((b) => b.onclick = () => editCook(S.cooks.find((c) => c.id === b.dataset.editcook)));
 }
 /* ---------- 手順の絵と動画の場面 ---------- */
+// YouTube アプリに移らず、アプリの中の小窓で その場面から再生する
+function playVideo(id, t) {
+  closeVideo();
+  const d = document.createElement('div');
+  d.id = 'vidPop'; d.className = 'vid-pop';
+  d.innerHTML = `<div class="vid-box"><button class="icon-btn vid-x" aria-label="動画を閉じる"><i class="ti ti-x"></i></button>
+    <div class="cook-video" style="max-height:none;margin:0"><iframe src="https://www.youtube-nocookie.com/embed/${esc(id)}?start=${t | 0}&autoplay=1&playsinline=1&rel=0" title="動画" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div></div>`;
+  d.onclick = (e) => { if (e.target === d || e.target.closest('.vid-x')) closeVideo(); };
+  document.body.appendChild(d);
+}
+function closeVideo() { const d = $('#vidPop'); if (d) d.remove(); }
 // どちらも 手順の中身のハッシュ h と一緒に保存し、手順を書き換えたら使わない
 function stepsKey(r) { return yomiHash((r.steps || []).map(String)); }
 function stepImgs(r) { const x = r.step_images; return x && x.h === stepsKey(r) ? x.p || [] : []; }
@@ -567,13 +579,12 @@ function stepTime(r, i) { const x = r.step_times; if (!r.video_id || !x || x.h !
 function stepsHtml(r) {
   return (r.steps || []).map((s, i) => {
     const img = stepImgUrl(r, i), t = stepTime(r, i);
-    return `<li>${img ? `<img class="step-img" src="${esc(img)}" alt="" loading="lazy">` : ''}<div>${esc(s)}${t != null ? ` <a class="step-vid" href="https://youtu.be/${esc(r.video_id)}?t=${t}" target="_blank" rel="noopener"><i class="ti ti-brand-youtube"></i>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</a>` : ''}</div></li>`;
+    return `<li>${img ? `<img class="step-img" src="${esc(img)}" alt="" loading="lazy">` : ''}<div>${esc(s)}${t != null ? ` <button class="step-vid" data-vt="${t}"><i class="ti ti-player-play"></i>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</button>` : ''}</div></li>`;
   }).join('') || '<p class="muted small">手順が入っていません</p>';
 }
 // YouTube のレシピで 動画の場面がまだなければ AI に探してもらう（1レシピ1回）
 async function loadTimes(r) {
-  if (!r.video_id || r.source !== 'youtube' || stepTime(r, 0) != null || r._timesTried) return;
-  r._timesTried = true;
+  if (!r.video_id || r.source !== 'youtube' || stepTime(r, 0) != null) return;
   try {
     const res = await ai({ action: 'times', video_id: r.video_id, steps: r.steps });
     if (!res.h || res.h !== stepsKey(r)) return;
@@ -591,12 +602,12 @@ async function drawSteps(r) {
   const steps = r.steps || [], h = stepsKey(r);
   const redo = stepImgs(r).some(Boolean);
   if (redo && !confirm('いまの絵を描き直しますか？')) return;
-  let style = localStorage.getItem('recipe-art');
+  let style = localStorage.getItem('recipe-art') || (localStorage.getItem('recipe-art-pick') ? '' : 'soft');
   const paths = redo ? [] : [...stepImgs(r)];
   if (!style) {                       // はじめてのときは 絵のトーンを見比べて選ぶ
     const pick = await chooseArt(r);
     if (!pick) return;
-    style = pick.style; paths[0] = pick.path;
+    style = pick.style; paths[0] = pick.path; localStorage.removeItem('recipe-art-pick');
     r.step_images = { h, p: paths, style };
     await sb.from('recipes').update({ step_images: r.step_images }).eq('id', r.id);
     openRecipe(r.id);
@@ -1043,7 +1054,6 @@ function openCook(rid) {
   keepAwake();
   renderCook();
   loadYomi(r);
-  loadTimes(r);
 }
 // 読み上げ用の読みがな。レシピごとに AI に1回だけ作ってもらい、recipes.yomi に保存して ふたりで使い回す
 function yomiSource(r) { return [...(r.steps || []), ...(r.ingredients || []).map((i) => i.name)].map(String); }
@@ -1099,7 +1109,7 @@ function renderCook() {
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
         ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(r.video_id)}?start=${stepTime(r, K.i)}&autoplay=1&playsinline=1&rel=0" title="この手順の動画" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
         <div class="txt" aria-live="polite">${esc(s)}</div>
-        ${stepTime(r, K.i) != null ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
+        ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
         ${mins ? `<button class="btn soft" id="kSetTimer" style="margin-bottom:10px"><i class="ti ti-alarm"></i>タイマー ${mins}分</button>` : ''}
         <div class="cook-nav">
@@ -1113,7 +1123,10 @@ function renderCook() {
   if ($('#kNext')) $('#kNext').onclick = () => go(1);
   if ($('#kDone')) $('#kDone').onclick = () => { const id = K.r.id; closeCook(); openCookForm(id); };
   $('#kSpeak').onclick = () => speak(s);
-  if ($('#kVideo')) $('#kVideo').onclick = () => { K.video = !K.video; renderCook(); };
+  if ($('#kVideo')) $('#kVideo').onclick = async (e) => {
+    if (!K.video && stepTime(K.r, K.i) == null) { e.currentTarget.disabled = true; e.currentTarget.innerHTML = '<i class="ti ti-loader-2 spin"></i>動画の場面を探しています'; await loadTimes(K.r); if (stepTime(K.r, K.i) == null) { renderCook(); toast('動画の場面を見つけられませんでした'); return; } }
+    K.video = !K.video; renderCook();
+  };
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
   $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
   renderTalkState();
@@ -1289,8 +1302,8 @@ function openSettings() {
       <button class="btn line block" id="sVoiceTest" type="button"><i class="ti ti-volume"></i>試しに聞く</button>
       <p class="hint">iPhone・iPad は「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で、「Kyoko（拡張）」や「O-ren（拡張）」などをダウンロードすると、ぐっと自然な声になります。ダウンロードしたら、ここで選んでください。</p>
       <div class="section-h">手順の絵</div>
-      <p class="hint" style="margin-top:0">いまのトーン：${esc(ART[localStorage.getItem('recipe-art')] || 'まだ選んでいません')}</p>
-      <button class="btn line block" id="sArt" type="button"><i class="ti ti-palette"></i>次に描くときにトーンを選び直す</button>
+      <p class="hint" style="margin-top:0">いまのトーン：${esc(ART[localStorage.getItem('recipe-art') || 'soft'])}</p>
+      <button class="btn line block" id="sArt" type="button"><i class="ti ti-palette"></i>トーンを見比べて選び直す</button>
       <div class="section-h">共有ボタンから入れる（iPhone のショートカット）</div>
       <ol class="small" style="margin:0;padding-left:1.3em;line-height:1.8">
         <li>ショートカット アプリで「＋」→ 名前を「レシピ帖に追加」にする</li>
@@ -1317,7 +1330,7 @@ function openSettings() {
   $('#sVoice').onchange = () => localStorage.setItem('recipe-voice', $('#sVoice').value);
   $('#sRate').onchange = () => localStorage.setItem('recipe-voice-rate', $('#sRate').value);
   $('#sVoiceTest').onclick = () => speak('手順2。フライパンにごま油を熱して、豚バラを中火で3分焼きます。焼き色がついたら、長ネギを加えてください。');
-  $('#sArt').onclick = () => { localStorage.removeItem('recipe-art'); toast('次に「手順の絵を描いてもらう」を押したとき、トーンを見比べて選べます'); };
+  $('#sArt').onclick = () => { localStorage.removeItem('recipe-art'); localStorage.setItem('recipe-art-pick', '1'); toast('次に「手順の絵を描いてもらう」を押したとき、4つのトーンを見比べて選べます'); };
   $('#sOut').onclick = () => sb.auth.signOut();
 }
 

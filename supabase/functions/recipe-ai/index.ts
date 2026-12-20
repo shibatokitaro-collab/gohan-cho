@@ -218,13 +218,13 @@ async function stepImage(b: any) {
     '文字・数字・ロゴ・吹き出しは入れない。食材や道具の形と、いまやっている動作（切る・炒める・混ぜる・煮るなど）がひと目でわかるように。正方形。',
     '【料理】' + title, '【材料】' + ing, '【この工程】' + step,
   ].join('\n');
-  let last = '';
+  let last = '', quota = false;
   for (const model of IMAGE_MODELS) {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE', 'TEXT'] } }),
     });
-    if (!r.ok) { last = model + ' ' + r.status + ': ' + (await r.text()).slice(0, 200); console.error(last); continue; }
+    if (!r.ok) { last = model + ' ' + r.status + ': ' + (await r.text()).slice(0, 200); if (r.status === 429 || r.status === 403) quota = true; console.error(last); continue; }
     const d = await r.json();
     const img = (d.candidates?.[0]?.content?.parts ?? []).find((p: any) => p.inlineData?.data || p.inline_data?.data);
     const data = img?.inlineData?.data ?? img?.inline_data?.data;
@@ -238,8 +238,7 @@ async function stepImage(b: any) {
     if (!up.ok) throw new Error('絵を保存できませんでした（' + up.status + '）');
     return { path };
   }
-  const quota = /429|RESOURCE_EXHAUSTED|quota|billing|403|PERMISSION/i.test(last);
-  return { error: quota ? 'Google の画像AIの無料枠では描けませんでした（有料設定が必要かもしれません）' : '絵を描けませんでした', detail: last.slice(0, 200) };
+  return { error: quota ? 'Google の画像AIは無料では使えませんでした（支払いの設定が必要です）' : '絵を描けませんでした', detail: last.slice(0, 200) };
 }
 function cleanRecipe(x: any) {
   const ing = (Array.isArray(x?.ingredients) ? x.ingredients : []).map((i: any) => ({
