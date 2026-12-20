@@ -369,3 +369,8 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 @media (orientation:landscape){.cook-img,.cook-video{width:min(100%, calc(46vh * 16 / 9))}}
 .gpt-panels{grid-template-columns:repeat(2,minmax(0,1fr))}
 .gpt-panels img{aspect-ratio:16/9}
+
+/* ボタンの文字がアイコンに重ならないように（幅が足りないときは少し詰める） */
+.btn{min-width:0}
+.btn > i{flex:none}
+.btn-pair .btn{padding-left:10px;padding-right:10px}

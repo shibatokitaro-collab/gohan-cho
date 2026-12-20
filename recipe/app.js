@@ -679,10 +679,10 @@ function gptArt(r) {
       <li>「ChatGPTを開く」を押す（頼む文は入力済み。入っていなければ貼り付け）</li>
       <li>そのまま送る（${g.c}列×${g.r}段のコマ割りの絵が1枚できます）</li>
       <li>できた絵を長押しして「写真に保存」</li>
-      <li>ここに戻って「できた絵を入れる」で、その絵を選ぶ</li>
+      <li>ここに戻って「絵を入れる」で、その絵を選ぶ</li>
     </ol>
     <div class="btn-pair"><a class="btn primary" id="gCopy" href="https://chatgpt.com/?q=${encodeURIComponent(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-openai"></i>ChatGPTを開く</a>
-      <label class="btn soft"><i class="ti ti-photo-plus"></i>できた絵を入れる<input type="file" accept="image/*" id="gFile" hidden></label></div>
+      <label class="btn soft"><i class="ti ti-photo-plus"></i>絵を入れる<input type="file" accept="image/*" id="gFile" hidden></label></div>
     <details style="margin-top:12px"><summary class="small muted">プロンプトを見る</summary><pre class="gpt-prompt">${esc(p)}</pre></details>
     <div id="gOut"></div>`, { type: 'gpt' });
   // ふつうのリンクとして開く（iPhone は ChatGPT アプリが入っていれば アプリで開く）。念のため頼む文もコピーしておく
