@@ -1018,12 +1018,26 @@ function closeCook() {
 }
 
 // 読み上げ（自分の声を聞き取らないよう、話している間は聞き取りを止める）
+// 読み上げの声：設定で選んだ声 → 「拡張」「プレミアム」などの きれいな声 → ふつうの日本語の声
+function jaVoices() { return ('speechSynthesis' in window ? speechSynthesis.getVoices() : []).filter((x) => /^ja[-_]/i.test(x.lang)); }
+function voiceRank(x) { return (/premium|プレミアム/i.test(x.name) ? 3 : /enhanced|拡張|natural|neural|online/i.test(x.name) ? 2 : 0) + (/kyoko|o-?ren|nanami|google/i.test(x.name) ? 0.5 : 0); }
+function pickVoice() {
+  const vs = jaVoices(), saved = localStorage.getItem('recipe-voice');
+  return vs.find((x) => x.voiceURI === saved) || vs.slice().sort((a, b) => voiceRank(b) - voiceRank(a))[0] || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+// 読み上げ用に 記号や「大さじ1/2」をしゃべりやすく
+function speakable(t) {
+  return String(t).replace(/(\d+)\/(\d+)/g, '$2分の$1').replace(/[（(]([^）)]*)[）)]/g, '、$1、').replace(/[・／/]/g, '、')
+    .replace(/〜|～/g, 'から').replace(/(\d)\s*g\b/g, '$1グラム').replace(/(\d)\s*ml\b/gi, '$1ミリリットル').replace(/[★☆※#*＊]/g, '').replace(/、+/g, '、');
+}
 function speak(text) {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(String(text));
-  u.lang = 'ja-JP'; u.rate = 1.0;
-  const v = window.speechSynthesis.getVoices().find((x) => x.lang === 'ja-JP' || x.lang === 'ja_JP'); if (v) u.voice = v;
+  const u = new SpeechSynthesisUtterance(speakable(text));
+  u.lang = 'ja-JP';
+  const v = pickVoice(); if (v) u.voice = v;
+  u.rate = Number(localStorage.getItem('recipe-voice-rate') || 1.05); u.pitch = 1.05;
   K.speaking = true;
   try { K.rec && K.rec.abort(); } catch { /* 止まっている */ }
   u.onend = u.onerror = () => { K.speaking = false; if (K.voice) setTimeout(listen, 250); };
@@ -1123,6 +1137,11 @@ function openSettings() {
     <div class="form">
       <label class="field"><span>表示名（おみせ帖と共通）</span><input id="sName" value="${esc(me.display_name || '')}" placeholder="例：ひとちゃん"></label>
       <button class="btn primary block" id="sSave">保存</button>
+      <div class="section-h">読み上げの声（料理モード）</div>
+      <label class="field"><span>声</span><select id="sVoice"></select></label>
+      <label class="field"><span>話す速さ</span><select id="sRate"><option value="0.95">ゆっくり</option><option value="1.05">ふつう</option><option value="1.15">はやめ</option></select></label>
+      <button class="btn line block" id="sVoiceTest" type="button"><i class="ti ti-volume"></i>試しに聞く</button>
+      <p class="hint">iPhone・iPad は「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で、「Kyoko（拡張）」や「O-ren（拡張）」などをダウンロードすると、ぐっと自然な声になります。ダウンロードしたら、ここで選んでください。</p>
       <div class="section-h">共有ボタンから入れる（iPhone のショートカット）</div>
       <ol class="small" style="margin:0;padding-left:1.3em;line-height:1.8">
         <li>ショートカット アプリで「＋」→ 名前を「レシピ帖に追加」にする</li>
@@ -1140,6 +1159,15 @@ function openSettings() {
     if (error) { toast('保存できませんでした'); return; }
     await loadAll(); closeSheet(); toast('保存しました');
   };
+  const fillVoices = () => {
+    const vs = jaVoices(), cur = pickVoice();
+    $('#sVoice').innerHTML = vs.length ? vs.sort((a, b) => voiceRank(b) - voiceRank(a)).map((v) => `<option value="${esc(v.voiceURI)}"${cur && v.voiceURI === cur.voiceURI ? ' selected' : ''}>${esc(v.name)}${voiceRank(v) >= 2 ? '（きれい）' : ''}</option>`).join('') : '<option>この端末には日本語の声がありません</option>';
+  };
+  fillVoices(); if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = fillVoices;
+  $('#sRate').value = localStorage.getItem('recipe-voice-rate') || '1.05';
+  $('#sVoice').onchange = () => localStorage.setItem('recipe-voice', $('#sVoice').value);
+  $('#sRate').onchange = () => localStorage.setItem('recipe-voice-rate', $('#sRate').value);
+  $('#sVoiceTest').onclick = () => speak('手順2。フライパンにごま油を熱して、豚バラを中火で3分焼きます。焼き色がついたら、長ネギを加えてください。');
   $('#sOut').onclick = () => sb.auth.signOut();
 }
 
