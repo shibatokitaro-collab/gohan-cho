@@ -1210,7 +1210,7 @@ function renderCook() {
     <div class="cook-top">
       <button class="icon-btn" id="kClose" aria-label="料理モードを終わる"><i class="ti ti-x"></i></button>
       <h2>${esc(r.title)}</h2>
-      <span id="kTimer" class="badge need" ${K.timer ? '' : 'hidden'} style="font-size:16px;padding:6px 12px"></span>
+      <button id="kTimer" class="cook-timer" ${K.timer ? '' : 'hidden'} aria-label="タイマーを止める"></button>
       ${SR ? `<button class="btn ${K.voice ? 'primary' : 'line'} sm" id="kVoice" aria-pressed="${K.voice}"><i class="ti ti-microphone${K.voice ? '' : '-off'}"></i>${K.voice ? '音声オン' : '音声で操作'}</button>` : ''}
       <button class="btn line sm" id="kSpeak" aria-label="読み上げる"><i class="ti ti-volume"></i></button>
     </div>
@@ -1224,7 +1224,7 @@ function renderCook() {
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
-        ${mins ? `<button class="btn soft" id="kSetTimer" style="margin-bottom:10px"><i class="ti ti-alarm"></i>タイマー ${mins}分</button>` : ''}
+        ${mins || K.timer ? `<button class="btn ${K.timer ? 'line' : 'soft'}" id="kSetTimer" style="margin-bottom:10px">${K.timer ? '<i class="ti ti-alarm-off"></i>タイマーを止める' : `<i class="ti ti-alarm"></i>タイマー ${mins}分`}</button>` : ''}
         <div class="cook-nav">
           <button class="btn line" id="kPrev" ${K.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
           ${K.i < steps.length - 1 ? '<button class="btn primary" id="kNext">次へ<i class="ti ti-chevron-right"></i></button>' : '<button class="btn honey" id="kDone"><i class="ti ti-check"></i>できた！記録する</button>'}
@@ -1243,7 +1243,8 @@ function renderCook() {
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
   $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
   renderTalkState();
-  if ($('#kSetTimer')) $('#kSetTimer').onclick = () => startTimer(mins);
+  if ($('#kSetTimer')) $('#kSetTimer').onclick = () => { if (K.timer) { stopTimer(); toast('タイマーを止めました'); } else startTimer(mins); renderCook(); };
+  $('#kTimer').onclick = () => { stopTimer(); toast('タイマーを止めました'); renderCook(); };
   $('#kIngT').onclick = () => { K.fold = !K.fold; renderCook(); };
   $$('[data-ck]', $('#cook')).forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); K.done.has(k) ? K.done.delete(k) : K.done.add(k); renderCook(); });
   if ($('#kUnmute')) $('#kUnmute').onclick = () => { try { K.yt?.unMute(); K.yt?.playVideo(); } catch { /* まだ準備中 */ } K.muted = false; renderCook(); };
@@ -1429,16 +1430,16 @@ function startTimer(min) {
   K.timer = { end: Date.now() + min * 60000, min };
   clearInterval(timerTick); timerTick = setInterval(tickTimer, 1000); tickTimer();
 }
-function stopTimer() { K.timer = null; clearInterval(timerTick); const el = $('#kTimer'); if (el) el.hidden = true; }
+function stopTimer() { K.timer = null; clearInterval(timerTick); const el = $('#kTimer'); if (el) el.hidden = true; const b = $('#kSetTimer'); if (b && b.textContent.includes('止める')) renderCook(); }
 function tickTimer() {
   const el = $('#kTimer'); if (!el || !K.timer) return;
   const left = Math.max(0, Math.round((K.timer.end - Date.now()) / 1000));
   el.hidden = false;
-  el.innerHTML = `<i class="ti ti-alarm"></i>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  el.innerHTML = `<i class="ti ti-alarm"></i><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b><span class="x"><i class="ti ti-x"></i>止める</span>`;
   if (left <= 0) {
-    stopTimer();
+    const min = K.timer.min; stopTimer();
     navigator.vibrate?.([300, 150, 300]);
-    speak(`${K.timer?.min || ''}タイマーが終わりました`.replace(/^undefined/, ''));
+    speak(`${min}分のタイマーが終わりました`);
     toast('タイマーが終わりました', null, null, 6000);
   }
 }
