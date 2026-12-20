@@ -1107,7 +1107,7 @@ function renderCook() {
       <div class="cook-step">
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
-        ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(r.video_id)}?start=${stepTime(r, K.i)}&autoplay=1&playsinline=1&rel=0" title="この手順の動画" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
+        ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute" style="margin:-4px 0 10px"><i class="ti ti-volume"></i>動画の音を出す</button>' : ''}` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
@@ -1125,7 +1125,7 @@ function renderCook() {
   $('#kSpeak').onclick = () => speak(s);
   if ($('#kVideo')) $('#kVideo').onclick = async (e) => {
     if (!K.video && stepTime(K.r, K.i) == null) { e.currentTarget.disabled = true; e.currentTarget.innerHTML = '<i class="ti ti-loader-2 spin"></i>動画の場面を探しています'; await loadTimes(K.r); if (stepTime(K.r, K.i) == null) { renderCook(); toast('動画の場面を見つけられませんでした'); return; } }
-    K.video = !K.video; renderCook();
+    K.video = !K.video; if (!K.video) dropVideo(); renderCook();
   };
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
   $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
@@ -1133,7 +1133,8 @@ function renderCook() {
   if ($('#kSetTimer')) $('#kSetTimer').onclick = () => startTimer(mins);
   $('#kIngT').onclick = () => { K.fold = !K.fold; renderCook(); };
   $$('[data-ck]', $('#cook')).forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); K.done.has(k) ? K.done.delete(k) : K.done.add(k); renderCook(); });
-  tickTimer(); renderTalk();
+  if ($('#kUnmute')) $('#kUnmute').onclick = () => { try { K.yt?.unMute(); K.yt?.playVideo(); } catch { /* まだ準備中 */ } K.muted = false; renderCook(); };
+  tickTimer(); renderTalk(); placeVideo();
 }
 function go(d) {
   const n = (K.r.steps || []).length;
@@ -1142,8 +1143,48 @@ function go(d) {
   K.i = to; renderCook();
   if (K.voice) speak(K.r.steps[K.i]);
 }
+// 料理モードの動画：プレーヤーは1つだけ作って使い回す（手順を進めても 押し直さずに次の場面へ飛ぶ）
+// iPhone は音ありの自動再生ができないので、はじめは消音で再生し「動画の音を出す」で音を出す
+let ytReady = null;
+function loadYT() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (!ytReady) ytReady = new Promise((res) => {
+    window.onYouTubeIframeAPIReady = () => res(window.YT);
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(sc);
+  });
+  return ytReady;
+}
+async function placeVideo() {
+  const slot = $('#kVideoSlot');
+  if (!K.video || !slot) { if (K.vbox) K.vbox.style.display = 'none'; try { K.yt?.pauseVideo(); } catch { /* なし */ } return; }
+  const t = stepTime(K.r, K.i) ?? 0;
+  if (!K.vbox) {
+    K.vbox = document.createElement('div'); K.vbox.className = 'vid-float';
+    K.vbox.innerHTML = '<div id="kYT"></div>'; document.body.appendChild(K.vbox);
+    K.vStep = K.i; K.muted = true;
+    const YT = await loadYT();
+    K.yt = new YT.Player('kYT', {
+      videoId: K.r.video_id, host: 'https://www.youtube-nocookie.com',
+      playerVars: { start: t, autoplay: 1, mute: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+      events: { onReady: (e) => { e.target.mute(); e.target.playVideo(); } },
+    });
+  } else if (K.vStep !== K.i) {
+    K.vStep = K.i;
+    try { K.yt.seekTo(t, true); K.yt.playVideo(); } catch { /* 準備中 */ }
+  }
+  K.vbox.style.display = '';
+  fitVideo();
+}
+function fitVideo() {
+  const slot = $('#kVideoSlot'); if (!slot || !K.vbox) return;
+  const r = slot.getBoundingClientRect();
+  Object.assign(K.vbox.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+}
+function dropVideo() { try { K.yt?.destroy(); } catch { /* なし */ } K.yt = null; if (K.vbox) K.vbox.remove(); K.vbox = null; K.vStep = null; }
+window.addEventListener('resize', fitVideo);
+document.addEventListener('scroll', fitVideo, true);
 function closeCook() {
-  voiceOff(); window.speechSynthesis?.cancel();
+  voiceOff(); window.speechSynthesis?.cancel(); K.video = false; dropVideo();
   if (K.wake) { K.wake.release().catch(() => {}); K.wake = null; }
   const id = K.r?.id; K.r = null;
   $('#cook').hidden = true; $('#cook').innerHTML = '';

@@ -330,7 +330,7 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 @media (prefers-reduced-motion:reduce){.btn.tog.pop{animation:none}}
 
 /* 読み上げ中：止めて話す */
-.cook-hush{position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top, 0px));z-index:60;display:flex;align-items:center;gap:8px;padding:14px 22px;border-radius:999px;background:var(--ink);color:#fff;font-size:17px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.25);min-height:52px}
+.cook-hush{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--safe-b) + 150px);z-index:60;display:flex;align-items:center;gap:8px;padding:14px 22px;border-radius:999px;background:var(--ink);color:#fff;font-size:17px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.25);min-height:52px}
 .cook-hush i{font-size:22px}
 .cook-hush[hidden]{display:none}
 
@@ -353,3 +353,5 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .vid-pop{position:fixed;inset:0;z-index:200;background:rgba(20,18,14,.72);display:grid;place-items:center;padding:16px}
 .vid-box{position:relative;width:min(720px,100%)}
 .vid-x{position:absolute;top:-48px;right:0;background:#fff}
+.vid-float{position:fixed;z-index:2100;border-radius:16px;overflow:hidden;background:#000}
+.vid-float iframe,.vid-float #kYT{width:100%;height:100%;border:0;display:block}
