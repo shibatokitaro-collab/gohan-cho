@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>レシピ帖</title>
+<meta name="theme-color" content="#FBF7EC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="レシピ帖">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612200918">
+<link rel="icon" href="icons/icon-192.png?v=202612200918">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<link rel="stylesheet" href="styles.css?v=202612200918">
+</head>
+<body>
+
+<!-- ログイン -->
+<section id="login" class="login" hidden>
+  <div class="login-card">
+    <div class="logo"><i class="ti ti-chef-hat"></i></div>
+    <h1>レシピ帖</h1>
+    <p class="muted small">おみせ帖と同じメールアドレスとパスワードで入れます</p>
+    <form id="loginForm">
+      <label class="field"><span>メールアドレス</span>
+        <input type="email" name="email" autocomplete="username" required></label>
+      <label class="field"><span>パスワード</span>
+        <input type="password" name="password" autocomplete="current-password" required></label>
+      <p class="err" id="loginErr" hidden></p>
+      <button class="btn primary block" type="submit">ログイン</button>
+    </form>
+  </div>
+</section>
+
+<!-- アプリ -->
+<div id="app" hidden>
+  <header class="topbar">
+    <h1 class="brand">レシピ帖</h1>
+    <button class="icon-btn" id="settingsBtn" aria-label="設定"><i class="ti ti-settings"></i></button>
+  </header>
+
+  <main>
+    <section class="view" id="view-home">
+      <div class="wrap-w">
+        <p class="muted small" id="homeDate"></p>
+        <h2 class="hello">きょう何つくる？</h2>
+        <button class="search-btn" id="homeSearch"><i class="ti ti-search"></i>レシピ・材料・料理人で探す</button>
+
+        <div class="home-grid">
+          <div>
+            <div class="card pantry">
+              <div class="row between">
+                <h3>家にあるもの</h3>
+                <label class="btn soft sm"><i class="ti ti-camera"></i>冷蔵庫を撮る<input type="file" accept="image/*" id="fridgeFile" hidden></label>
+              </div>
+              <div class="chips" id="pantryChips"></div>
+              <form class="pantry-add" id="pantryForm">
+                <input id="pantryInput" placeholder="食材を入れる（例：鶏もも 卵）" enterkeyhint="done" aria-label="家にある食材を追加">
+                <button class="btn primary sm" type="submit" aria-label="追加"><i class="ti ti-plus"></i></button>
+              </form>
+            </div>
+            <div class="section-h row between"><span>いま作れるレシピ</span><span class="muted small" id="canSub"></span></div>
+            <div id="canBody" class="stack"></div>
+            <button class="btn line block" id="askIdeas" style="margin-top:10px"><i class="ti ti-sparkles"></i>AI にほかの案も聞く</button>
+          </div>
+          <div>
+            <div class="section-h row between"><span>推しの料理人の新着</span><span class="muted small">材料・手順は書き出し済み</span></div>
+            <div id="inboxBody" class="inbox"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-list" hidden>
+      <div class="list-head">
+        <div class="search"><i class="ti ti-search"></i><input id="q" type="search" placeholder="料理名・材料・料理人・タグで探す"></div>
+        <div class="row gap8 wrap">
+          <div class="seg" id="listFilter">
+            <button class="on" data-v="all">すべて</button>
+            <button data-v="want">作りたい</button>
+            <button data-v="made">作った</button>
+            <button data-v="inbox">新着</button>
+          </div>
+          <select id="listSort" aria-label="並び順">
+            <option value="new">新しい順</option>
+            <option value="score">点数が高い順</option>
+            <option value="quick">早く作れる順</option>
+            <option value="cooked">最近作った順</option>
+          </select>
+        </div>
+      </div>
+      <div id="listBody" class="cards"></div>
+    </section>
+
+    <section class="view" id="view-chat" hidden>
+      <div class="chat-wrap">
+        <div class="page-head"><h2>AI に相談</h2><p class="muted small">献立、代用、分量、作り置きなど。レシピを見ながら相談するときは、レシピの画面の「AIに相談」から。</p></div>
+        <div id="chatBody" class="chat-log"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-hall" hidden>
+      <div class="wrap-w">
+        <div class="page-head" style="padding-left:0;padding-right:0"><h2>殿堂</h2></div>
+        <div id="hallBody"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="chat-bar" id="chatBar" hidden></div>
+
+  <nav class="tabbar glass">
+    <button class="tab on" data-view="home"><i class="ti ti-home"></i><span>ホーム</span></button>
+    <button class="tab" data-view="list"><i class="ti ti-book-2"></i><span>レシピ</span></button>
+    <button class="tab add" id="addBtn" aria-label="レシピを追加"><span class="plus"><i class="ti ti-plus"></i></span></button>
+    <button class="tab" data-view="chat"><i class="ti ti-message-chatbot"></i><span>相談</span></button>
+    <button class="tab" data-view="hall"><i class="ti ti-crown"></i><span>殿堂</span></button>
+  </nav>
+</div>
+
+<!-- ボトムシート -->
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true">
+  <div class="sheet-grip"></div>
+  <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<!-- 料理モード -->
+<div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="料理モード"></div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js?v=202612200918"></script>
+<script src="app.js?v=202612200918"></script>
+</body>
+</html>
