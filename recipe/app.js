@@ -653,7 +653,8 @@ function chooseArt(r) {
 /* ---------- ChatGPT で手順の絵を作る ----------
    1) 手順を「コマ割りの1枚絵」にしてもらうプロンプトを作る → コピーして ChatGPT を開く
    2) できた絵をアプリに入れる → コマに切り分けて、手順ごとに保存する */
-function gptGrid(n) { return n <= 4 ? { c: 2, r: 2, size: '正方形' } : n <= 6 ? { c: 2, r: 3, size: '縦長（2:3）' } : n <= 9 ? { c: 3, r: 3, size: '正方形' } : { c: 3, r: 4, size: '縦長（2:3）' }; }
+// 動画と同じ 16:9 にそろえる。いつも2列で、段の数は手順の数しだい（コマが横長になりやすい形）
+function gptGrid(n) { const r = Math.max(2, Math.ceil(n / 2)); return { c: 2, r, size: r <= 3 ? '横長（3:2）' : '縦長（2:3）' }; }
 function gptPrompt(r) {
   const steps = (r.steps || []).slice(0, 12), g = gptGrid(steps.length);
   return [
@@ -661,6 +662,7 @@ function gptPrompt(r) {
     `・横${g.c}列 × 縦${g.r}段の、同じ大きさのコマに分ける（全部で${g.c * g.r}コマ）。画像は${g.size}。`,
     '・左上から右へ、段が終わったら次の段へ、の順で 手順1、手順2… を1コマずつ描く。余ったコマは完成した料理の絵にする。',
     '・コマの間は細い白い余白で区切る。枠線や文字・数字・吹き出しは入れない。',
+    '・あとで各コマを横長（16:9）に切り抜いて使うので、大事なもの（手元・食材・鍋）はコマの真ん中に寄せ、上下のはしには何も置かない。',
     '・絵柄：やわらかい手描き風のイラスト。クリーム色の背景に、緑とはちみつ色をアクセントに。全部のコマで同じ絵柄・同じ台所・同じ道具。',
     '・手元をななめ上から見た構図で、人の顔は描かない（手だけ）。食材や道具と、いまやっている動作がひと目でわかるように。',
     '',
@@ -698,10 +700,11 @@ async function cutPanels(r, file, g0) {
     const out = [];
     for (let k = 0; k < n && k < g.c * g.r; k++) {
       const x = (k % g.c) * cw, y = Math.floor(k / g.c) * ch;
-      const cv = document.createElement('canvas'), side = 720;
-      const sw = cw * (1 - pad * 2), sh = ch * (1 - pad * 2);
-      cv.width = side; cv.height = Math.round(side * sh / sw);
-      cv.getContext('2d').drawImage(img, x + cw * pad, y + ch * pad, sw, sh, 0, 0, cv.width, cv.height);
+      // 余白をのぞいたコマの中から、真ん中を 16:9 で切り出す（動画と同じ形）
+      let sx = x + cw * pad, sy = y + ch * pad, sw = cw * (1 - pad * 2), sh = ch * (1 - pad * 2);
+      if (sw / sh > 16 / 9) { const w = sh * 16 / 9; sx += (sw - w) / 2; sw = w; } else { const h = sw * 9 / 16; sy += (sh - h) / 2; sh = h; }
+      const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540;
+      cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, 960, 540);
       out.push(cv);
     }
     return out;
