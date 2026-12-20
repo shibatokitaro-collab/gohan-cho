@@ -188,13 +188,29 @@ async function stepTimes(b: any) {
   const id = String(b.video_id ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
   const steps = (Array.isArray(b.steps) ? b.steps : []).map((x: any) => String(x).slice(0, 300)).slice(0, 30);
   if (id.length !== 11 || !steps.length) return { error: 'no video' };
+  // 秒の数字より「分:秒」のほうが動画の位置を正しく言えるので、分:秒と「その場面に映っているもの」を一緒に答えてもらう
   const res = await gemini([
-    { file_data: { file_uri: 'https://www.youtube.com/watch?v=' + id } },
-    { text: ['この料理動画と、下の手順の一覧を見比べてください。', 'それぞれの手順を動画の中でやっている場面が始まる秒数（動画の先頭からの秒、整数）を、手順と同じ数・同じ順で返してください。見つからない手順は直前の手順と同じ秒数に。', JSON.stringify(steps)].join('\n') },
-  ], { schema: { type: 'ARRAY', items: { type: 'INTEGER' } }, temp: 0, video: true });
-  const t = (Array.isArray(res) ? res : []).map((n: any) => Math.max(0, Math.round(Number(n) || 0)));
-  if (t.length !== steps.length) return { error: 'mismatch' };
-  return { h: stepsHash(steps), t };
+    { file_data: { file_uri: 'https://www.youtube.com/watch?v=' + id }, video_metadata: { fps: 1 } },
+    { text: [
+      'この料理動画を最初から最後まで見て、下の手順の一覧のそれぞれが、動画のどこで行われているかを探してください。',
+      '・start は、その手順の作業（切る・入れる・炒める・混ぜる など）を手元で始めた瞬間の位置を「分:秒」（例 3:05）で。話しているだけの場面や、完成品を見せる場面、タイトルや前置きは含めない。',
+      '・seen には、その位置で実際に画面に映っているもの（食材・道具・手の動き）を短く書く。手順の文と合っていなければ探し直す。',
+      '・手順は動画の中でも基本的に同じ順で出てくる。start は前の手順より後ろになる（同じ作業を一度にまとめてやっている場合だけ同じでよい）。',
+      '・動画の中に見つからない手順は、found を false にして、start は直前の手順と同じに。',
+      '手順の一覧（この順・この数で答える）：',
+      ...steps.map((s: string, i: number) => `${i + 1}. ${s}`),
+    ].join('\n') },
+  ], {
+    schema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, start: { type: 'STRING' }, seen: { type: 'STRING' }, found: { type: 'BOOLEAN' } }, required: ['n', 'start', 'found'] } },
+    temp: 0,
+  });
+  const sec = (v: unknown) => { const m = String(v ?? '').trim().match(/^(?:(\d+):)?(\d+):(\d{1,2})$/); if (m) return (Number(m[1] || 0) * 3600) + Number(m[2]) * 60 + Number(m[3]); const n = Number(v); return Number.isFinite(n) ? Math.round(n) : NaN; };
+  const arr = Array.isArray(res) ? res : [];
+  if (arr.length !== steps.length) return { error: 'mismatch' };
+  const t: number[] = [];
+  arr.forEach((x: any, i: number) => { let v = sec(x?.start); if (!Number.isFinite(v) || v < 0) v = t[i - 1] ?? 0; if (i && v < t[i - 1]) v = t[i - 1]; t.push(v); });
+  // 少しだけ前から再生する（作業を始める瞬間を見逃さない）
+  return { h: stepsHash(steps), t: t.map((v) => Math.max(0, v - 1)), v: 2 };
 }
 // 手順のイメージイラスト（Google の画像 AI）。描いた絵は photos バケットの recipes/<id>/steps/ に置く
 // 絵のトーン（アプリで選ぶ）
