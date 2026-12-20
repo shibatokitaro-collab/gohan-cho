@@ -1220,7 +1220,7 @@ function renderCook() {
       <div class="cook-step">
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
-        ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute" style="margin:-4px 0 10px"><i class="ti ti-volume"></i>動画の音を出す</button>' : ''}` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
+        ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>この場面をもう一度</button>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
@@ -1247,6 +1247,7 @@ function renderCook() {
   $('#kTimer').onclick = () => { stopTimer(); toast('タイマーを止めました'); renderCook(); };
   $('#kIngT').onclick = () => { K.fold = !K.fold; renderCook(); };
   $$('[data-ck]', $('#cook')).forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); K.done.has(k) ? K.done.delete(k) : K.done.add(k); renderCook(); });
+  if ($('#kReplay')) $('#kReplay').onclick = () => { try { K.yt.seekTo(stepTime(K.r, K.i) ?? 0, true); K.yt.playVideo(); } catch { /* 準備中 */ } };
   if ($('#kUnmute')) $('#kUnmute').onclick = () => { try { K.yt?.unMute(); K.yt?.playVideo(); } catch { /* まだ準備中 */ } K.muted = false; renderCook(); };
   tickTimer(); renderTalk(); placeVideo();
 }
@@ -1294,6 +1295,13 @@ function fitVideo() {
   const r = slot.getBoundingClientRect();
   Object.assign(K.vbox.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
 }
+// この手順の場面が終わったら止める（次の手順の場面までは進まない）
+function sceneEnd() { const ts = (K.r?.step_times?.t || []), a = ts[K.i]; const b = ts.slice(K.i + 1).find((x) => x != null && x > a); return b ?? null; }
+setInterval(() => {
+  if (!K.yt || !K.video || typeof K.yt.getCurrentTime !== 'function') return;
+  const end = sceneEnd(); if (end == null) return;
+  try { if (K.yt.getPlayerState() === 1 && K.yt.getCurrentTime() >= end - 0.3) { K.yt.pauseVideo(); K.yt.seekTo(Math.max(0, end - 0.5), true); } } catch { /* なし */ }
+}, 300);
 function dropVideo() { try { K.yt?.destroy(); } catch { /* なし */ } K.yt = null; if (K.vbox) K.vbox.remove(); K.vbox = null; K.vStep = null; }
 window.addEventListener('resize', fitVideo);
 document.addEventListener('scroll', fitVideo, true);
