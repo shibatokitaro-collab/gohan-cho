@@ -97,6 +97,9 @@ create trigger cooks_touch before update on public.cooks
 
 -- 読み上げ用の読みがな（料理モードで AI に作ってもらったものを保存）
 alter table public.recipes add column if not exists yomi jsonb;
+-- 手順ごとの動画の場面（秒）と、AI が描いた手順の絵
+alter table public.recipes add column if not exists step_times jsonb;
+alter table public.recipes add column if not exists step_images jsonb;
 
 -- アクセス権（ログインした2人だけ）
 do $$

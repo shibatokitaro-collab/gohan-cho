@@ -85,6 +85,7 @@ const RECIPE = {
       items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, qty: { type: 'STRING' }, group: { type: 'STRING' } }, required: ['name', 'qty'] },
     },
     steps: { type: 'ARRAY', items: { type: 'STRING' } },
+    step_times: { type: 'ARRAY', items: { type: 'INTEGER' } },
     tips: { type: 'STRING' },
     tags: { type: 'ARRAY', items: { type: 'STRING' } },
     why: { type: 'STRING' },
@@ -117,6 +118,7 @@ const VIDEO_PROMPT = (desc: string, title: string) => [
   '・料理を作っている動画（レシピ動画）なら kind="recipe"。動画で作っている料理を、動画と説明文のとおりに書き出す（分量は説明文があればそれを優先）。why には「動画のとおり」と書く。',
   '・お店で食べている動画（食べ歩き・vlog など）なら kind="eat"。食べていた料理のうち、家でも作れそうでおいしそうなものを1〜3品選び、家で作るためのレシピを考える。why には「〇〇（お店の名前がわかれば）で食べていた△△を家で」のように30字以内で。',
   '・食べ物と関係ない動画なら kind="none"、recipes は空。',
+  '・kind="recipe" のときは step_times に、それぞれの手順を動画の中でやっている場面が始まる秒数（動画の先頭からの秒、整数）を steps と同じ数だけ入れる。',
   RECIPE_RULES,
   '',
   '【動画のタイトル】' + title,
@@ -175,6 +177,70 @@ async function readPage(url: string) {
   return { text: unesc(text), image, title: unesc(title) };
 }
 
+// 手順ごとの動画の場面（秒）。手順の中身が変わったら使わないよう 手順のハッシュ h を一緒に持つ（アプリ側と同じ計算）
+function stepsHash(list: string[]) { let h = 0; for (const c of list.join('\n')) h = (h * 31 + c.codePointAt(0)!) | 0; return String(h); }
+function withTimes(r: any, raw: any, ok: boolean) {
+  const t = Array.isArray(raw?.step_times) ? raw.step_times.map((n: any) => Math.max(0, Math.round(Number(n) || 0))) : [];
+  if (ok && t.length === r.steps.length && t.some((n: number) => n > 0)) r.step_times = { h: stepsHash(r.steps), t };
+  return r;
+}
+async function stepTimes(b: any) {
+  const id = String(b.video_id ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
+  const steps = (Array.isArray(b.steps) ? b.steps : []).map((x: any) => String(x).slice(0, 300)).slice(0, 30);
+  if (id.length !== 11 || !steps.length) return { error: 'no video' };
+  const res = await gemini([
+    { file_data: { file_uri: 'https://www.youtube.com/watch?v=' + id } },
+    { text: ['この料理動画と、下の手順の一覧を見比べてください。', 'それぞれの手順を動画の中でやっている場面が始まる秒数（動画の先頭からの秒、整数）を、手順と同じ数・同じ順で返してください。見つからない手順は直前の手順と同じ秒数に。', JSON.stringify(steps)].join('\n') },
+  ], { schema: { type: 'ARRAY', items: { type: 'INTEGER' } }, temp: 0, video: true });
+  const t = (Array.isArray(res) ? res : []).map((n: any) => Math.max(0, Math.round(Number(n) || 0)));
+  if (t.length !== steps.length) return { error: 'mismatch' };
+  return { h: stepsHash(steps), t };
+}
+// 手順のイメージイラスト（Google の画像 AI）。描いた絵は photos バケットの recipes/<id>/steps/ に置く
+// 絵のトーン（アプリで選ぶ）
+const ART_STYLES: Record<string, string> = {
+  soft: 'やわらかい手描き風のフラットイラスト。クリーム色の背景、緑とはちみつ色をアクセントに。輪郭はやさしく、影は少なめ。',
+  watercolor: '水彩の絵本のようなイラスト。にじみと紙の質感があり、あたたかく明るい色。白っぽい背景。',
+  line: '料理本の挿絵のような、細いペンの線画に淡い色をのせたイラスト。シンプルで説明的。白い背景。',
+  photo: '料理雑誌のような自然光のリアルな写真風。明るい木のまな板やコンロの上。背景はぼかす。',
+};
+const IMAGE_MODELS =['gemini-2.5-flash-image', 'gemini-3-pro-image-preview', 'gemini-2.0-flash-preview-image-generation'];
+async function stepImage(b: any) {
+  const rid = String(b.recipe_id ?? '').replace(/[^0-9a-f-]/gi, '').slice(0, 36);
+  const i = Math.max(0, Math.min(29, Number(b.i) || 0));
+  const step = String(b.step ?? '').slice(0, 300), title = String(b.title ?? '').slice(0, 60);
+  const ing = (Array.isArray(b.ingredients) ? b.ingredients : []).map(String).slice(0, 15).join('、');
+  if (!rid || !step) return { error: 'no step' };
+  const prompt = [
+    '家庭料理のレシピの「ひとつの工程」をあらわす、やさしいイラストを1枚描いてください。',
+    '絵柄：' + (ART_STYLES[String(b.style)] ?? ART_STYLES.soft),
+    '家庭の台所で、手元をななめ上から見た構図。人の顔は描かない（手だけ）。',
+    '文字・数字・ロゴ・吹き出しは入れない。食材や道具の形と、いまやっている動作（切る・炒める・混ぜる・煮るなど）がひと目でわかるように。正方形。',
+    '【料理】' + title, '【材料】' + ing, '【この工程】' + step,
+  ].join('\n');
+  let last = '';
+  for (const model of IMAGE_MODELS) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE', 'TEXT'] } }),
+    });
+    if (!r.ok) { last = model + ' ' + r.status + ': ' + (await r.text()).slice(0, 200); console.error(last); continue; }
+    const d = await r.json();
+    const img = (d.candidates?.[0]?.content?.parts ?? []).find((p: any) => p.inlineData?.data || p.inline_data?.data);
+    const data = img?.inlineData?.data ?? img?.inline_data?.data;
+    if (!data) { last = model + ' 絵が返ってこない'; continue; }
+    const mime = img.inlineData?.mimeType ?? img.inline_data?.mime_type ?? 'image/png';
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const path = `recipes/${rid}/steps/${Date.now()}-${i}-${String(b.style || 'soft').replace(/\W/g, '')}.${mime.includes('jpeg') ? 'jpg' : 'png'}`;
+    const up = await fetch(SB_URL + '/storage/v1/object/photos/' + path, {
+      method: 'POST', headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY, 'Content-Type': mime, 'x-upsert': 'true' }, body: bytes,
+    });
+    if (!up.ok) throw new Error('絵を保存できませんでした（' + up.status + '）');
+    return { path };
+  }
+  const quota = /429|RESOURCE_EXHAUSTED|quota|billing|403|PERMISSION/i.test(last);
+  return { error: quota ? 'Google の画像AIの無料枠では描けませんでした（有料設定が必要かもしれません）' : '絵を描けませんでした', detail: last.slice(0, 200) };
+}
 function cleanRecipe(x: any) {
   const ing = (Array.isArray(x?.ingredients) ? x.ingredients : []).map((i: any) => ({
     name: String(i?.name ?? '').trim().slice(0, 40), qty: String(i?.qty ?? '').trim().slice(0, 30), group: String(i?.group ?? '').trim().slice(0, 12),
@@ -202,7 +268,7 @@ async function importRecipe(b: any) {
     const res = await watchVideo(vid, v.title, v.desc + (note ? '\n' + note : ''));
     return {
       kind: res.kind, source: 'youtube', source_url: 'https://youtu.be/' + vid, video_id: vid, creator: v.author.replace(/【[^】]*】/g, '').trim(),
-      thumb_url: 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg', recipes: (res.recipes ?? []).map(cleanRecipe).slice(0, 3),
+      thumb_url: 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg', recipes: (res.recipes ?? []).map((x: any) => withTimes(cleanRecipe(x), x, res.kind === 'recipe')).slice(0, 3),
     };
   }
   let page = { text: '', image: '', title: '' };
@@ -461,7 +527,7 @@ async function creators(pickId = '') {
     return { watched: 0, made: 0, error: String((e as Error).message ?? e) };
   }
   const creator = String(v.creator || info.author || '').replace(/【[^】]*】/g, '').trim();
-  const rows = (res.recipes ?? []).map(cleanRecipe)
+  const rows = (res.recipes ?? []).map((x: any) => withTimes(cleanRecipe(x), x, res.kind === 'recipe'))
     .filter((r: any) => res.kind !== 'none' && r.ingredients.length && r.steps.length && !known.has(norm(r.title)))
     .slice(0, 2)
     .map((r: any) => {
@@ -509,6 +575,8 @@ Deno.serve(async (req) => {
     if (b.action === 'suggest') return json(await suggest(b));
     if (b.action === 'chat') return json(await chat(b));
     if (b.action === 'yomi') return json(await yomi(b));
+    if (b.action === 'times') return json(await stepTimes(b));
+    if (b.action === 'stepimg') return json(await stepImage(b));
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
     console.error(e);
