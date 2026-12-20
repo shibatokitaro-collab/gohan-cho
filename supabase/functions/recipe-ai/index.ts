@@ -435,17 +435,19 @@ async function creators(pickId = '') {
   if (!pickId && watched.length >= VIDEOS_PER_DAY) return { watched: 0, waiting: must.length, made: 0 };
 
   // 見る動画を1本決める：だれウマの新着があればそれ。なければ 候補（目安の人の新着＋検索）から好みで選ぶ
-  let v: any = must[0] ?? null, why = '', words: string[] = [];
+  // だれウマの新着がたまっていても、きょう見た本数が奇数の回は 似た動画探しにまわす（両方が少しずつ届くように）
+  const turnToFind = !pickId && must.length > 0 && watched.length % 2 === 1;
+  let v: any = turnToFind ? null : (must[0] ?? null), why = '', words: string[] = [];
   if (!v) {
     const t = await taste();
     try {
       words = await searchWords(t);
       for (const w of words) for (const x of await ytSearch(w + ' レシピ')) if (!seen.has(x.id) && !pool.some((p) => p.id === x.id)) pool.push(x);
     } catch (e) { console.error(e); }
-    if (!pool.length) return { watched: 0, made: 0, words, note: '候補なし' };
-    const p = await pickOne(pool, t);
-    if (!p) return { watched: 0, made: 0, words, pool: pool.length, note: '合うものなし' };
-    v = p.v; why = p.why;
+    const p = pool.length ? await pickOne(pool, t) : null;
+    if (p) { v = p.v; why = p.why; }
+    else if (must[0]) v = must[0];   // 合うものがなければ だれウマの新着に戻る
+    else return { watched: 0, made: 0, words, pool: pool.length, note: pool.length ? '合うものなし' : '候補なし' };
   }
 
   const known = new Set((await db('recipes?select=title')).map((x: any) => norm(x.title)));
