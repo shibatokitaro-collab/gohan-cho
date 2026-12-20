@@ -7,7 +7,7 @@ create table if not exists public.recipes (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   status text not null default 'want' check (status in ('inbox','want','made','skipped')),
-                                                         -- inbox：推しの新着（まだ選んでいない） want：作りたい made：作った skipped：見送った
+                                                         -- inbox：おすすめ（まだ選んでいない） want：作りたい made：作った skipped：見送った
   source text,                                           -- youtube / instagram / web / own / ai
   source_url text,
   creator text,                                          -- だれウマ、リュウジなど
@@ -112,6 +112,9 @@ revoke all on public.recipes, public.cooks, public.recipe_photos, public.pantry,
 grant select, insert, update on public.recipes, public.recipe_videos to service_role;
 grant select on public.pantry, public.cooks to service_role;
 
+-- おすすめ係が「最近なにを食べたか」（おみせ帖の外食の記録）も見られるようにする
+grant select on public.visits, public.places to service_role;
+
 -- 相手の更新をすぐ反映
 do $$
 begin
@@ -120,7 +123,7 @@ begin
   begin alter publication supabase_realtime add table public.pantry; exception when duplicate_object then null; end;
 end $$;
 
--- 推しの料理人の新しい動画を 3時間おきにチェック（1回に1本だけ見る）
+-- おすすめ探し：3時間おきに1本だけ動画を見てレシピにする（だれウマの新着は必ず、ほかは好みで選ぶ）
 do $$ begin perform cron.unschedule('recipe-creators'); exception when others then null; end $$;
 select cron.schedule(
   'recipe-creators',

@@ -4,7 +4,7 @@
 // ・fridge   ：冷蔵庫の写真から 食材を読み取る
 // ・suggest  ：家にあるものから 保存したレシピを選び 新しい案も出す
 // ・chat     ：レシピを見ながらの相談
-// ・creators ：推しの料理人の新しい動画をチェック（Supabase の予約実行から呼ばれる。ログイン不要だが1日の本数で止める）
+// ・creators ：おすすめ探し。だれウマの新着は必ず、ほかは目安の人の新着と YouTube 検索から好みで1本選ぶ（予約実行から。ログイン不要だが1日の本数で止める）
 // 鍵は Supabase の Secrets：GEMINI_API_KEY（おみせ帖と共通）
 
 const CORS = {
@@ -21,15 +21,16 @@ const GEMINI_KEY = Deno.env.get('GEMINI_API_KEY') ?? '';
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
-// 推しの料理人（kind：recipe＝レシピ動画 / eat＝食べ歩きなど。食べていたものを家で作るなら に直す）。上ほど先に見る
+// 好みの目安になる人（kind：recipe＝レシピ動画 / eat＝食べ歩きなど。食べていたものを家で作るなら に直す）
+// must：新しい動画は必ずレシピにする（だれウマ）。ほかの人の新着と YouTube で探した似た動画は 候補の中から好みに合うものだけ選ぶ
 const CREATORS = [
-  { name: 'だれウマ', channel: 'UCmMFrO9hjeAg9RLuTSF4A2A', kind: 'recipe' },
-  { name: 'リュウジ', channel: 'UCW01sMEVYQdhcvkrhbxdBpw', kind: 'recipe' },
-  { name: 'ツナボーイ', channel: 'UCD-8FUA2E1FrNYxdA2QUP7Q', kind: 'recipe' },
-  { name: '小澤美里', channel: 'UCv_S1DUUhXkszqvoGBmNLjg', kind: 'eat' },
+  { name: 'だれウマ', channel: 'UCmMFrO9hjeAg9RLuTSF4A2A', kind: 'recipe', must: true },
+  { name: 'リュウジ', channel: 'UCW01sMEVYQdhcvkrhbxdBpw', kind: 'recipe', must: false },
+  { name: 'ツナボーイ', channel: 'UCD-8FUA2E1FrNYxdA2QUP7Q', kind: 'recipe', must: false },
+  { name: '小澤美里', channel: 'UCv_S1DUUhXkszqvoGBmNLjg', kind: 'eat', must: false },
 ];
 const VIDEOS_PER_RUN = 1;
-const VIDEOS_PER_DAY = 8;
+const VIDEOS_PER_DAY = 6;
 const VIDEO_MAX_DAYS = 30;
 const EATISH = /vlog|グルメ|ランチ|ディナー|カフェ|ごはん|ご飯|飯|食べ|ラーメン|寿司|焼肉|居酒屋|お店|スイーツ|パン|爆食|モッパン|旅|日常|休日|料理|作/i;
 
@@ -239,9 +240,12 @@ async function suggest(b: any) {
   const have = (Array.isArray(b.have) ? b.have : []).map(String).slice(0, 60);
   const saved = (Array.isArray(b.recipes) ? b.recipes : []).slice(0, 120).map((r: any) => ({ id: String(r.id), t: String(r.title).slice(0, 40), i: (r.ing ?? []).slice(0, 15), s: r.score ?? null }));
   const mood = String(b.mood ?? '').slice(0, 200);
+  const recent = await recentMeals();
   const res = await gemini([{ text: [
     'ふたり暮らしの夜ごはんの相談です。家にある食材をなるべく使い、買い足しが少ないものを選んでください。',
+    '最近食べたものと同じような料理が続かないように。外食で重いものを食べた翌日は軽め、野菜が少なければ野菜多め、のようにバランスも考える。',
     '【家にあるもの】' + (have.join('、') || '（未入力）'),
+    '【最近1週間に食べたもの】' + (recent.join(' / ') || '記録なし'),
     mood ? '【きょうの気分】' + mood : '',
     '【保存してあるレシピ】（id, 料理名, 材料, 点数）',
     JSON.stringify(saved),
@@ -273,6 +277,7 @@ async function chat(b: any) {
   const hist = (Array.isArray(b.history) ? b.history : []).slice(-16);
   const msg = String(b.message ?? '').trim().slice(0, 1500);
   if (!msg) return { reply: '' };
+  const recent = b.voice ? [] : await recentMeals();
   const system = [
     'あなたは家庭料理にくわしい相談相手です。ふたり暮らしの夫婦が、YouTube やインスタで見たレシピを家で作るときの相談にのります。',
     '答えは短く、すぐ台所で使える形で。分量を変えたときは材料と分量を一覧で。代用は「できる／できない」を先に言い、味がどう変わるかも一言。',
@@ -280,6 +285,7 @@ async function chat(b: any) {
     r ? '【いま見ているレシピ】\n' + JSON.stringify(r) : '',
     have.length ? '【家にあるもの】' + have.join('、') : '',
     b.saved ? '【ふたりが保存しているレシピ】' + String(b.saved).slice(0, 2000) : '',
+    recent.length ? '【最近1週間に食べたもの】' + recent.join(' / ') + '（献立の相談では、同じものが続かないように）' : '',
     b.voice ? [
       '【いまは料理中で、答えは声で読み上げます】手がふさがっているので、2〜3文の話し言葉で短く答える。記号・箇条書き・かっこは使わない。分量は「大さじ1」のように読みやすく。',
       '相手は台所にいる仲間のつもりで、やさしく、でも要点から。危ないこと（火・油・生焼け）には一言そえる。',
@@ -304,7 +310,7 @@ async function chat(b: any) {
   throw new Error('AI が答えられませんでした（' + last + '）');
 }
 
-// ---------- 推しの料理人の新着 ----------
+// ---------- おすすめ（だれウマの新着は必ず。ほかは 目安の人の新着と YouTube で探した似た動画から 好みに合うものを選ぶ） ----------
 async function feed(channel: string) {
   const r = await fetch('https://www.youtube.com/feeds/videos.xml?channel_id=' + channel);
   if (!r.ok) throw new Error('feed ' + r.status);
@@ -318,57 +324,150 @@ async function feed(channel: string) {
   });
 }
 
+// YouTube の検索結果（今月アップロードされた動画）
+async function ytSearch(q: string) {
+  const r = await fetch('https://www.youtube.com/results?hl=ja&gl=JP&sp=EgIIBA%253D%253D&search_query=' + encodeURIComponent(q), {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'Accept-Language': 'ja' },
+  });
+  if (!r.ok) return [];
+  const h = await r.text();
+  const m = h.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+  if (!m) return [];
+  let data: any; try { data = JSON.parse(m[1]); } catch { return []; }
+  const out: any[] = [];
+  const walk = (o: any) => {
+    if (!o || typeof o !== 'object' || out.length >= 20) return;
+    if (o.videoRenderer) {
+      const v = o.videoRenderer;
+      out.push({
+        id: v.videoId, title: (v.title?.runs ?? []).map((x: any) => x.text).join(''), creator: v.ownerText?.runs?.[0]?.text ?? '',
+        views: v.viewCountText?.simpleText ?? '', when: v.publishedTimeText?.simpleText ?? '', len: v.lengthText?.simpleText ?? '',
+        desc: (v.detailedMetadataSnippets?.[0]?.snippetText?.runs ?? []).map((x: any) => x.text).join(''), kind: 'recipe', from: 'search',
+      });
+      return;
+    }
+    for (const k in o) walk(o[k]);
+  };
+  walk(data);
+  return out.filter((v) => v.id && v.title);
+}
+
+// ふたりの好み（点数・作りたい・見送った）
+async function taste() {
+  const rs = await db('recipes?select=title,score,status,hall_at&order=updated_at.desc&limit=300');
+  const liked = rs.filter((r: any) => r.hall_at || (r.status === 'made' && (r.score ?? 0) >= 70)).slice(0, 25).map((r: any) => r.title + (r.score != null ? '（' + r.score + '点）' : ''));
+  const want = rs.filter((r: any) => r.status === 'want').slice(0, 15).map((r: any) => r.title);
+  const no = rs.filter((r: any) => r.status === 'skipped' || (r.score != null && r.score < 40)).slice(0, 25).map((r: any) => r.title);
+  return { liked, want, no, recent: await recentMeals() };
+}
+// 最近1週間に食べたもの（家で作った記録＋おみせ帖の外食）
+async function recentMeals(days = 7) {
+  const from = new Date(Date.now() + 9 * 3600 * 1000 - days * 86400000).toISOString().slice(0, 10);
+  const out: string[] = [];
+  try {
+    const cooks = await db('cooks?select=cooked_on,recipes(title)&cooked_on=gte.' + from + '&order=cooked_on.desc&limit=30');
+    for (const c of cooks) out.push(c.cooked_on.slice(5) + ' 家：' + (c.recipes?.title ?? ''));
+  } catch (e) { console.error(e); }
+  try {
+    const vs = await db('visits?select=visited_on,dishes,places(name,genre)&visited_on=gte.' + from + '&order=visited_on.desc&limit=30');
+    for (const v of vs) out.push(v.visited_on.slice(5) + ' 外食：' + [v.places?.name, v.places?.genre, (v.dishes ?? []).join('・')].filter(Boolean).join(' '));
+  } catch (e) { console.error(e); }
+  return out.sort().reverse();
+}
+const TASTE_TEXT = (t: any) => [
+  '好きな料理人（作風の目安）：だれウマ（簡単・ガッツリ・ヘルシーな工夫）、リュウジ（バズレシピ。手軽で酒にも合う）、ツナボーイ（本格的・ちょっと挑戦的）、小澤美里（食べ歩き。食べていたものを家でも食べたい）',
+  '【よく作って点数が高い】' + (t.liked.join('、') || 'まだなし'),
+  '【作りたいに入れている】' + (t.want.join('、') || 'まだなし'),
+  '【見送った・いまいちだった】' + (t.no.join('、') || 'まだなし'),
+  '【最近1週間に食べたもの】' + (t.recent?.join(' / ') || '記録なし') + '（同じような料理が続かないように。外食が重い日のあとは軽めなど、バランスも考える）',
+].join('\n');
+
+async function searchWords(t: any) {
+  const month = Number(jstToday().slice(5, 7));
+  const arr = await gemini([{ text: [
+    'ふたり暮らしの夫婦が家で作るレシピ動画を YouTube で探します。検索語を2つ考えてください。',
+    'ここに挙げた料理人だけでなく、作風が近い別の料理人の動画も見つかるように。いまは' + month + '月なので季節も少し意識。',
+    TASTE_TEXT(t),
+    '検索語は「鶏むね レンジ 簡単」「無限 キャベツ おつまみ」のように短く。毎回ちがう方向で。',
+  ].join('\n') }], { schema: { type: 'ARRAY', items: { type: 'STRING' } }, temp: 1.0 });
+  return (Array.isArray(arr) ? arr : []).map(String).map((s) => s.trim()).filter(Boolean).slice(0, 2);
+}
+
+async function pickOne(cands: any[], t: any) {
+  const list = cands.slice(0, 40).map((c, i) => ({ i, title: c.title, by: c.creator, views: c.views || '', when: c.when || String(c.published ?? '').slice(0, 10), len: c.len || '', eat: c.kind === 'eat' }));
+  const res = await gemini([{ text: [
+    'ふたり暮らしの夫婦におすすめするレシピ動画を、候補から1つ選んでください。',
+    TASTE_TEXT(t),
+    '【候補】（eat=true は食べ歩きなどの動画。家で作れそうな料理が出てくるものだけ選んでよい）',
+    JSON.stringify(list),
+    '選び方：家で作れる料理の動画で、ふたりの好みに合いそうなもの。見送った料理に似たものは避ける。レシピがはっきりしていそうなものを優先し、料理と関係ない企画やショート動画のまとめは避ける。',
+    'i に番号、why に「〇〇（点数が高かった料理）が好きなふたりに」のような理由を25字以内で。合うものがなければ i=-1。',
+  ].join('\n') }], { schema: { type: 'OBJECT', properties: { i: { type: 'INTEGER' }, why: { type: 'STRING' } }, required: ['i', 'why'] }, temp: 0.3 });
+  const i = Number(res?.i);
+  return i >= 0 && i < list.length ? { v: cands[i], why: String(res.why ?? '').slice(0, 40) } : null;
+}
+
 async function creators(pickId = '') {
   const seen = new Set((await db('recipe_videos?select=video_id')).map((x: any) => x.video_id));
-  const todo: any[] = [], mark: any[] = [];
+  const must: any[] = [], pool: any[] = [], mark: any[] = [];
   const cutoff = Date.now() - VIDEO_MAX_DAYS * 86400000;
-  for (const [rank, c] of CREATORS.entries()) {
+  for (const c of CREATORS) {
     let items: any[] = [];
     try { items = await feed(c.channel); } catch (e) { console.error(e); continue; }
     for (const v of items) {
       if (!v.id || seen.has(v.id)) continue;
       const ok = Date.parse(v.published) > cutoff && (c.kind === 'recipe' || EATISH.test(v.title + ' ' + v.desc.slice(0, 500)));
-      if (ok || v.id === pickId) todo.push({ ...v, creator: c.name, kind: c.kind, rank });
+      const item = { ...v, creator: c.name, kind: c.kind, from: 'feed' };
+      if (v.id === pickId || (ok && c.must)) must.push(item);
+      else if (ok) pool.push(item);
       else mark.push({ video_id: v.id, creator: c.name, title: v.title.slice(0, 200), status: 'skip' });
     }
   }
   if (mark.length) await db('recipe_videos', { method: 'POST', body: JSON.stringify(mark) });
-  // 新しい順。同じ日なら だれウマ を先に
-  todo.sort((a, b) => b.published.slice(0, 10).localeCompare(a.published.slice(0, 10)) || a.rank - b.rank);
+  must.sort((a, b) => b.published.localeCompare(a.published));
 
   const since = new Date(jstToday() + 'T00:00:00+09:00').toISOString();
   const watched = await db('recipe_videos?select=video_id&status=neq.skip&created_at=gte.' + encodeURIComponent(since));
-  if (!pickId && watched.length >= VIDEOS_PER_DAY) return { watched: 0, waiting: todo.length, made: 0 };
+  if (!pickId && watched.length >= VIDEOS_PER_DAY) return { watched: 0, waiting: must.length, made: 0 };
+
+  // 見る動画を1本決める：だれウマの新着があればそれ。なければ 候補（目安の人の新着＋検索）から好みで選ぶ
+  let v: any = must[0] ?? null, why = '', words: string[] = [];
+  if (!v) {
+    const t = await taste();
+    try {
+      words = await searchWords(t);
+      for (const w of words) for (const x of await ytSearch(w + ' レシピ')) if (!seen.has(x.id) && !pool.some((p) => p.id === x.id)) pool.push(x);
+    } catch (e) { console.error(e); }
+    if (!pool.length) return { watched: 0, made: 0, words, note: '候補なし' };
+    const p = await pickOne(pool, t);
+    if (!p) return { watched: 0, made: 0, words, pool: pool.length, note: '合うものなし' };
+    v = p.v; why = p.why;
+  }
 
   const known = new Set((await db('recipes?select=title')).map((x: any) => norm(x.title)));
-  let made = 0, done = 0;
-  const log: any[] = [];
-  const list = pickId ? todo.filter((v) => v.id === pickId) : todo;
-  for (const v of list.slice(0, VIDEOS_PER_RUN)) {
-    let res: any;
-    try { res = await watchVideo(v.id, v.title, v.desc); }
-    catch (e) {
-      console.error(e);
-      await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title.slice(0, 200), status: 'error' }]) });
-      continue;
-    }
-    const rows = (res.recipes ?? []).map(cleanRecipe)
-      .filter((r: any) => res.kind !== 'none' && r.ingredients.length && r.steps.length && !known.has(norm(r.title)))
-      .slice(0, v.kind === 'eat' ? 2 : 2)
-      .map((r: any) => {
-        known.add(norm(r.title));
-        return {
-          ...r, status: 'inbox', source: 'youtube', source_url: 'https://youtu.be/' + v.id, video_id: v.id, creator: v.creator,
-          thumb_url: 'https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg',
-          why: res.kind === 'eat' ? (r.why || v.creator + 'さんが食べていたものを家で') : (r.why && r.why !== '動画のとおり' ? r.why : v.creator + 'さんの新しい動画'),
-        };
-      });
-    if (rows.length) { await db('recipes', { method: 'POST', body: JSON.stringify(rows) }); made += rows.length; }
-    await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title.slice(0, 200), status: 'done', found: rows.length }]) });
-    log.push({ video: v.title.slice(0, 40), kind: res.kind, made: rows.map((r: any) => r.title) });
-    done++;
+  const info = await videoInfo(v.id);
+  let res: any;
+  try { res = await watchVideo(v.id, v.title, info.desc || v.desc || ''); }
+  catch (e) {
+    console.error(e);
+    await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title.slice(0, 200), status: 'error' }]) });
+    return { watched: 0, made: 0, error: String((e as Error).message ?? e) };
   }
-  return { watched: done, waiting: Math.max(0, todo.length - done), made, log };
+  const creator = String(v.creator || info.author || '').replace(/【[^】]*】/g, '').trim();
+  const rows = (res.recipes ?? []).map(cleanRecipe)
+    .filter((r: any) => res.kind !== 'none' && r.ingredients.length && r.steps.length && !known.has(norm(r.title)))
+    .slice(0, 2)
+    .map((r: any) => {
+      known.add(norm(r.title));
+      return {
+        ...r, status: 'inbox', source: 'youtube', source_url: 'https://youtu.be/' + v.id, video_id: v.id, creator,
+        thumb_url: 'https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg',
+        why: res.kind === 'eat' ? (r.why || '動画で食べていたものを家で') : (why || (v.from === 'feed' && CREATORS.some((c) => c.must && c.name === v.creator) ? '新しい動画' : r.why !== '動画のとおり' ? r.why : '')),
+      };
+    });
+  if (rows.length) await db('recipes', { method: 'POST', body: JSON.stringify(rows) });
+  await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator, title: v.title.slice(0, 200), status: 'done', found: rows.length }]) });
+  return { watched: 1, made: rows.length, video: v.title.slice(0, 50), by: creator, kind: res.kind, words, recipes: rows.map((r: any) => r.title), waitingMust: Math.max(0, must.length - 1) };
 }
 
 Deno.serve(async (req) => {

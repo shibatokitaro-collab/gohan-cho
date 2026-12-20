@@ -5,7 +5,8 @@ const cfg = window.GOHAN_CONFIG;
 const sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
 
 const S = {
-  user: null, recipes: [], cooks: [], photos: [], pantry: [], chats: [], profiles: [],
+  user: null, recipes: [], cooks: [], photos: [], pantry: [], chats: [], profiles: [], visits: [], places: [],
+  logTab: 'cal', calMonth: null, calDay: null,
   listFilter: 'all', listSort: 'new', q: '', photoUrls: {}, hidden: new Set(), sheetCtx: null,
 };
 
@@ -56,7 +57,7 @@ function nk(s) {
   return t.replace(/(お好みで|あれば|少々|適量|適宜)$/, '');
 }
 // 調味料・粉・油などは「家にある」とみなす（家にあるものの欄に入れなくていい）
-const STAPLES = ['塩', 'こしょう', '胡椒', '黒こしょう', '塩こしょう', '砂糖', 'しょうゆ', '醤油', '濃口醤油', '薄口醤油', 'みりん', '酒', '料理酒', '酢', '米酢', '油', 'サラダ油', 'ごま油', 'オリーブオイル', 'オリーブ油', '味噌', 'みそ', '片栗粉', '小麦粉', '薄力粉', 'マヨネーズ', 'ケチャップ', 'トマトケチャップ', '顆粒だし', 'ほんだし', '和風だし', '鶏がらスープの素', '鶏ガラスープの素', 'コンソメ', '顆粒コンソメ', '水', 'お湯', '湯', '白だし', 'めんつゆ', 'オイスターソース', 'バター', 'にんにくチューブ', 'おろしにんにく', 'しょうがチューブ', 'おろししょうが', '一味', '七味', 'ラー油', '豆板醤', 'ウスターソース', 'ソース', '中濃ソース', 'はちみつ', '白ごま', 'いりごま', 'ごま', '粉チーズ', 'うま味調味料', '味の素', 'ナンプラー', '氷', '揚げ油'].map(nk);
+const STAPLES = ['塩', 'こしょう', '胡椒', '黒こしょう', '塩こしょう', '砂糖', 'しょうゆ', '醤油', '濃口醤油', '薄口醤油', 'みりん', '酒', '料理酒', '酢', '米酢', '油', 'サラダ油', 'ごま油', 'オリーブオイル', 'オリーブ油', '味噌', 'みそ', '片栗粉', '小麦粉', '薄力粉', 'マヨネーズ', 'ケチャップ', 'トマトケチャップ', '顆粒だし', 'ほんだし', '和風だし', '鶏がらスープの素', '鶏ガラスープの素', 'コンソメ', '顆粒コンソメ', '水', 'お湯', '湯', '白だし', 'めんつゆ', 'オイスターソース', 'バター', 'にんにくチューブ', 'おろしにんにく', 'しょうがチューブ', 'おろししょうが', '一味', '七味', 'ラー油', '豆板醤', 'ウスターソース', 'ソース', '中濃ソース', 'はちみつ', '白ごま', 'いりごま', 'ごま', '粉チーズ', 'うま味調味料', '味の素', 'ナンプラー', '氷', '揚げ油', 'ご飯', 'ごはん', '白ご飯', '温かいご飯', '米', 'お米'].map(nk);
 const isStaple = (name) => { const a = nk(name); return STAPLES.some((s) => a === s); };
 const pantryKeys = () => S.pantry.map((p) => nk(p.name)).filter(Boolean);
 function hasIt(name, keys = pantryKeys()) {
@@ -137,17 +138,20 @@ async function start(user) {
 
 /* ---------- データ ---------- */
 async function loadAll() {
-  const [r, c, ph, pa, ch, pr] = await Promise.all([
+  const [r, c, ph, pa, ch, pr, vi, pl] = await Promise.all([
     sb.from('recipes').select('*').neq('status', 'skipped').order('created_at', { ascending: false }),
     sb.from('cooks').select('*').order('cooked_on', { ascending: false }),
     sb.from('recipe_photos').select('*').order('created_at', { ascending: true }),
     sb.from('pantry').select('*').order('created_at', { ascending: true }),
     sb.from('recipe_chats').select('*').is('recipe_id', null).order('created_at', { ascending: true }).limit(300),
     sb.from('profiles').select('*'),
+    sb.from('visits').select('id,place_id,visited_on,dishes,score').order('visited_on', { ascending: false }).limit(1000),
+    sb.from('places').select('id,name,genre'),
   ]);
   const err = [r, c, ph, pa, ch, pr].find((x) => x.error);
   if (err) { console.error(err.error); toast('データを読み込めませんでした。通信を確認してください。', null, null, 5000); return; }
   S.recipes = r.data; S.cooks = c.data; S.photos = ph.data; S.pantry = pa.data; S.chats = ch.data; S.profiles = pr.data;
+  S.visits = vi.error ? [] : vi.data; S.places = pl.error ? [] : pl.data;   // おみせ帖の外食の記録（カレンダー用）
   await signPhotos();
   renderAll();
 }
@@ -175,7 +179,7 @@ function subscribe() {
 }
 
 function renderAll() {
-  renderHome(); renderList(); renderHall(); renderChat();
+  renderHome(); renderList(); renderLog(); renderChat();
   const ctx = S.sheetCtx;
   if (ctx?.type === 'recipe') {
     if (recipeById(ctx.id) && !S.hidden.has(ctx.id)) { const st = $('#sheetBody').scrollTop; openRecipe(ctx.id); $('#sheetBody').scrollTop = st; }
@@ -239,29 +243,29 @@ function renderHome() {
 
   const keys = pantryKeys();
   const pool = visibleRecipes().filter((r) => (r.status === 'want' || r.status === 'made') && (r.ingredients || []).length);
+  const cut = new Date(Date.now() - 3 * 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);   // 3日以内に作ったものは出さない
   const can = pool.map((r) => ({ r, ...matchRecipe(r, keys) }))
-    .filter((x) => x.main.length && x.missing.length <= 2 && x.main.length > x.missing.length)
+    .filter((x) => x.main.length && x.missing.length <= 2 && x.main.length > x.missing.length && !(lastCooked(x.r.id) > cut))
     .sort((a, b) => a.missing.length - b.missing.length || (b.r.score ?? -1) - (a.r.score ?? -1));
   $('#canSub').textContent = pool.length ? `保存した ${pool.length} 品から` : '';
   $('#canBody').innerHTML = !S.pantry.length ? '' : can.length
-    ? can.slice(0, 6).map(({ r, missing }) => rcard(r, missing.length
-      ? `<span class="badge need">あと${missing.length}品：${esc(missing.map((i) => i.name).join('・').slice(0, 10))}</span>`
-      : '<span class="badge ok">全部ある</span>')).join('')
+    ? can.slice(0, 6).map(({ r, missing }) => rcard(r, missing.length ? `<span class="badge need">あと${missing.length}品</span>` : '<span class="badge ok">全部ある</span>',
+      missing.length ? `買うもの：${missing.map((i) => i.name).join('・')}` : '')).join('')
     : `<div class="empty"><i class="ti ti-fridge"></i>${pool.length ? '家にあるものだけで作れるレシピは見つかりませんでした。AI にほかの案を聞いてみてください。' : 'まだレシピがありません。＋から YouTube やインスタのリンクを入れてみてください。'}</div>`;
 
   const inbox = visibleRecipes().filter((r) => r.status === 'inbox').slice(0, 12);
   $('#inboxBody').innerHTML = inbox.length ? inbox.map((r) => `
     <button class="icard" data-open="${r.id}">
-      <div class="ph" style="${r.thumb_url ? `background-image:url('${esc(r.thumb_url)}')` : ''}">${r.creator ? `<span class="who">${esc(r.creator)}</span>` : ''}</div>
-      <b>${esc(r.title)}</b><span class="why">${esc(r.why || '')}</span>
+      <div class="ph" style="${r.thumb_url ? `background-image:url('${esc(r.thumb_url)}')` : ''}"></div>
+      <b>${esc(r.title)}</b>${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}${r.creator ? `<span class="via"><i class="ti ti-brand-youtube"></i>${esc(r.creator)}さんの動画から</span>` : ''}
     </button>`).join('')
-    : '<div class="empty" style="grid-column:1/-1"><i class="ti ti-brand-youtube"></i>だれウマ、リュウジ、ツナボーイ、小澤美里さんの新しい動画が出ると、ここにレシピになって届きます。</div>';
+    : '<div class="empty" style="grid-column:1/-1"><i class="ti ti-sparkles"></i>だれウマさんの新しい動画や、ふたりの好みに合いそうな動画を見つけると、ここにレシピになって届きます。</div>';
   bindOpen($('#view-home'));
 }
-function rcard(r, right = '') {
+function rcard(r, right = '', note = '') {
   const n = recipeCooks(r.id).length;
-  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? '新着' : 'まだ作ってない', r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
-  return `<button class="rcard" data-open="${r.id}">${thumb(r)}<div class="info"><div class="name">${r.hall_at ? '<i class="ti ti-crown" style="color:var(--gold)"></i> ' : ''}${esc(r.title)}</div><div class="meta">${esc(meta)}</div></div>${right}</button>`;
+  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? 'おすすめ' : 'まだ作ってない', r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
+  return `<button class="rcard" data-open="${r.id}">${thumb(r)}<div class="info"><div class="name">${r.hall_at ? '<i class="ti ti-crown" style="color:var(--gold)"></i> ' : ''}${esc(r.title)}</div><div class="meta">${esc(meta)}</div>${note ? `<div class="note">${esc(note)}</div>` : ''}</div>${right}</button>`;
 }
 function bindOpen(root) { $$('[data-open]', root).forEach((b) => b.onclick = () => openRecipe(b.dataset.open)); }
 
@@ -353,6 +357,70 @@ function renderList() {
   bindOpen($('#listBody'));
 }
 
+/* ---------- きろく（なにを食べたかカレンダー：家ごはん＋おみせ帖の外食） ---------- */
+$$('#logTab button').forEach((b) => b.addEventListener('click', () => {
+  S.logTab = b.dataset.v; $$('#logTab button').forEach((x) => x.classList.toggle('on', x === b)); renderLog();
+}));
+function renderLog() {
+  $('#calBody').hidden = S.logTab !== 'cal'; $('#hallBody').hidden = S.logTab !== 'hall';
+  if (S.logTab === 'cal') renderCal(); else renderHall();
+}
+function mealsByDay() {
+  const m = {};
+  const add = (d, x) => { (m[d] = m[d] || []).push(x); };
+  for (const c of S.cooks) {
+    if (S.hidden.has(c.id)) continue;
+    const r = recipeById(c.recipe_id); if (!r || S.hidden.has(r.id)) continue;
+    const ph = cookPhotos(c.id)[0];
+    add(c.cooked_on, { type: 'home', title: r.title, rid: r.id, score: c.score, photo: ph ? S.photoUrls[ph.path] : coverUrl(r) });
+  }
+  const pById = Object.fromEntries(S.places.map((p) => [p.id, p]));
+  for (const v of S.visits) {
+    const p = pById[v.place_id]; if (!p) continue;
+    add(v.visited_on, { type: 'out', title: p.name, sub: [p.genre, (v.dishes || []).join('・')].filter(Boolean).join(' · '), score: v.score });
+  }
+  return m;
+}
+function renderCal() {
+  const now = new Date();
+  if (!S.calMonth) S.calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const y = S.calMonth.getFullYear(), mo = S.calMonth.getMonth();
+  const meals = mealsByDay();
+  const ds = (d) => `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const first = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate();
+  if (!S.calDay || !S.calDay.startsWith(ds(1).slice(0, 7))) S.calDay = (y === now.getFullYear() && mo === now.getMonth()) ? today() : null;
+  let home = 0, out = 0;
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push('<div class="cal-cell blank"></div>');
+  for (let d = 1; d <= days; d++) {
+    const key = ds(d), list = meals[key] || [];
+    home += list.filter((x) => x.type === 'home').length; out += list.filter((x) => x.type === 'out').length;
+    const pic = list.find((x) => x.photo)?.photo;
+    cells.push(`<button class="cal-cell${key === today() ? ' today' : ''}${key === S.calDay ? ' sel' : ''}" data-day="${key}" aria-label="${mo + 1}月${d}日 ${list.length ? list.map((x) => (x.type === 'home' ? '家 ' : '外食 ') + x.title).join('、') : 'きろくなし'}">
+      <span class="d">${d}</span>${pic ? `<span class="pic" style="background-image:url('${esc(pic)}')"></span>` : ''}
+      <span class="dots">${list.slice(0, 4).map((x) => `<i class="${x.type}"></i>`).join('')}</span></button>`);
+  }
+  const sel = S.calDay ? (meals[S.calDay] || []) : null;
+  $('#calBody').innerHTML = `
+    <div class="cal-head">
+      <button class="icon-btn" id="calPrev" aria-label="前の月"><i class="ti ti-chevron-left"></i></button>
+      <b>${y}年${mo + 1}月</b>
+      <button class="icon-btn" id="calNext" aria-label="次の月"><i class="ti ti-chevron-right"></i></button>
+      <span class="grow"></span>
+      <span class="cal-legend"><span><i class="home"></i>家 ${home}</span><span><i class="out"></i>外食 ${out}</span></span>
+    </div>
+    <div class="cal-grid">${'日月火水木金土'.split('').map((w) => `<div class="cal-w">${w}</div>`).join('')}${cells.join('')}</div>
+    ${sel ? `<div class="section-h">${fmtDate(S.calDay)}</div>
+      <div class="stack">${sel.length ? sel.map((x) => x.type === 'home'
+        ? `<button class="rcard" data-open="${x.rid}"><div class="thumb" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-tools-kitchen-2"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">家ごはん</div></div>${x.score != null ? `<span class="score">${x.score}<small>点</small></span>` : ''}</button>`
+        : `<a class="rcard out" href="../" style="text-decoration:none;color:inherit"><div class="thumb out"><i class="ti ti-building-store"></i></div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">外食${x.sub ? ' · ' + esc(x.sub) : ''}（おみせ帖）</div></div>${x.score != null ? `<span class="score out">${x.score}<small>点</small></span>` : ''}</a>`).join('')
+        : '<p class="muted small">この日のきろくはありません。家で作ったら、レシピの画面の「作った！」から残せます。</p>'}</div>` : ''}`;
+  $('#calPrev').onclick = () => { S.calMonth = new Date(y, mo - 1, 1); S.calDay = null; renderCal(); };
+  $('#calNext').onclick = () => { S.calMonth = new Date(y, mo + 1, 1); S.calDay = null; renderCal(); };
+  $$('[data-day]', $('#calBody')).forEach((b) => b.onclick = () => { S.calDay = b.dataset.day; renderCal(); });
+  bindOpen($('#calBody'));
+}
+
 /* ---------- 殿堂 ---------- */
 function renderHall() {
   const all = visibleRecipes();
@@ -386,7 +454,7 @@ function openRecipe(id) {
   const cover = coverUrl(r);
   const srcIcon = r.source === 'youtube' ? 'brand-youtube' : r.source === 'instagram' ? 'brand-instagram' : 'link';
   openSheet(`
-    <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? '推しの新着' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span>${closeBtn}</div>
+    <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? 'おすすめ' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span>${closeBtn}</div>
     <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}</div>
     <div class="d-head">
       <div class="grow"><h2>${esc(r.title)}</h2>
