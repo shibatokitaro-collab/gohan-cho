@@ -406,3 +406,6 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .cover-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cover-grid.three .cover-opt img{aspect-ratio:16/9}
 .seg button{white-space:nowrap}
+.date-seg{display:flex;width:100%}
+.date-seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px}
+.date-seg button i{flex:none}

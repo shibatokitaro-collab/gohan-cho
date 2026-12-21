@@ -1027,8 +1027,9 @@ function openCookForm(rid, existing = null) {
     openSheet(`<div class="sheet-title"><h2>${v.id ? '記録をなおす' : '作った！'}</h2>${closeBtn}</div>
       <p class="muted" style="margin-top:-6px">${esc(r.title)}</p>
       <div class="form">
-        <div class="field"><span>作った日</span><input type="date" id="cDate" value="${v.cooked_on || ''}" max="${today()}" ${v.cooked_on ? '' : 'hidden'}>
-          <label class="row gap8 small" style="margin-top:6px"><input type="checkbox" id="cNoDate" ${v.cooked_on ? '' : 'checked'}>いつ作ったか覚えていない（日付なし）</label></div>
+        <div class="field"><span>作った日</span>
+          <div class="seg date-seg" role="radiogroup" aria-label="作った日"><button type="button" data-dmode="day" class="${v.cooked_on ? 'on' : ''}" aria-pressed="${!!v.cooked_on}"><i class="ti ti-calendar"></i>日付を入れる</button><button type="button" data-dmode="none" class="${v.cooked_on ? '' : 'on'}" aria-pressed="${!v.cooked_on}"><i class="ti ti-calendar-question"></i>覚えていない</button></div>
+          <input type="date" id="cDate" value="${v.cooked_on || ''}" max="${today()}" ${v.cooked_on ? '' : 'hidden'}>${v.cooked_on ? '' : '<p class="small muted" id="cNoDateNote" style="margin:0">日付なしで残します（カレンダーには出ません）</p>'}</div>
         <div class="field"><span>写真</span><div class="pick-grid">
           ${v.files.map((x, i) => `<div class="ph" style="background-image:url('${x.preview}')"><button type="button" data-rm="${i}" aria-label="写真を外す"><i class="ti ti-x"></i></button></div>`).join('')}
           <label class="pick-add"><i class="ti ti-camera-plus"></i><input type="file" accept="image/*" multiple hidden id="cFile"></label></div></div>
@@ -1041,8 +1042,8 @@ function openCookForm(rid, existing = null) {
           <button class="btn ghost block" id="cNoScore">点数なしで保存</button>`}
         ${v.id ? '<button class="btn ghost block" id="cDel"><i class="ti ti-trash"></i>この記録を消す</button>' : ''}
       </div>`, { type: 'cook', id: rid });
-    const keep = () => { v.cooked_on = $('#cNoDate').checked ? null : ($('#cDate').value || today()); v.comment = $('#cComment').value; v.arrange = $('#cArrange').value; };
-    $('#cNoDate').onchange = (e) => { const d = $('#cDate'); d.hidden = e.target.checked; if (!e.target.checked && !d.value) d.value = today(); };
+    const keep = () => { v.cooked_on = $('[data-dmode="none"]').classList.contains('on') ? null : ($('#cDate').value || today()); v.comment = $('#cComment').value; v.arrange = $('#cArrange').value; };
+    $$('[data-dmode]').forEach((b) => b.onclick = () => { const none = b.dataset.dmode === 'none'; $$('[data-dmode]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); const d = $('#cDate'); d.hidden = none; if (!none && !d.value) d.value = today(); const n = $('#cNoDateNote'); if (none && !n) d.insertAdjacentHTML('afterend', '<p class="small muted" id="cNoDateNote" style="margin:0">日付なしで残します（カレンダーには出ません）</p>'); if (!none && n) n.remove(); });
     if ($('#cScore')) $('#cScore').oninput = (e) => { v.score = Number(e.target.value); $('#cScoreVal').textContent = v.score; };
     if ($('#cKeep')) $('#cKeep').onclick = () => { keep(); saveCook(r, v, v.score ?? null, $('#cKeep')); };
     $('#cFile').onchange = (e) => { keep(); [...e.target.files].forEach((file) => v.files.push({ file, preview: URL.createObjectURL(file) })); render(); };
