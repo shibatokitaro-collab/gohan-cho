@@ -150,3 +150,6 @@ alter table public.recipes add column if not exists want_stars jsonb;
 
 -- 作った日を覚えていない記録は日付なし
 alter table public.cooks alter column cooked_on drop not null;
+
+-- ChatGPT で描いたサムネの絵（photos バケットの path）
+alter table public.recipes add column if not exists art_cover text;

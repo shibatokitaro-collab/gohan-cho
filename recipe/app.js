@@ -33,11 +33,13 @@ const recipeCooks = (rid) => S.cooks.filter((c) => c.recipe_id === rid && !S.hid
   .sort((a, b) => (b.cooked_on || '').localeCompare(a.cooked_on || '') || b.created_at.localeCompare(a.created_at));
 const cookPhotos = (cid) => S.photos.filter((p) => p.cook_id === cid);
 const recipePhotos = (rid) => S.photos.filter((p) => p.recipe_id === rid && !S.hidden.has(p.cook_id));
-// サムネ：選んだもの（r.cover = 'video' か 写真の path）→ なければ いちばん新しい完成写真 → 動画のサムネ
+// サムネ：選んだもの（r.cover = 'video' / 'art' / 写真の path）→ いちばん新しい完成写真 → 描いた絵 → 動画のサムネ
 const coverUrl = (r) => {
   if (r.cover === 'video' && r.thumb_url) return r.thumb_url;
-  if (r.cover && r.cover !== 'video' && S.photoUrls[r.cover] && recipePhotos(r.id).some((p) => p.path === r.cover)) return S.photoUrls[r.cover];
-  const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || r.thumb_url || '';
+  if (r.cover === 'art' && r.art_cover && S.photoUrls[r.art_cover]) return S.photoUrls[r.art_cover];
+  if (r.cover && S.photoUrls[r.cover] && recipePhotos(r.id).some((p) => p.path === r.cover)) return S.photoUrls[r.cover];
+  // 写真がなければ、ChatGPT で描いたサムネの絵 → 動画のサムネ
+  const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || (r.art_cover && S.photoUrls[r.art_cover]) || r.thumb_url || '';
 };
 const lastCooked = (rid) => recipeCooks(rid)[0]?.cooked_on || '';
 function personName(uid) {
@@ -161,7 +163,7 @@ async function loadAll() {
   renderAll();
 }
 async function signPhotos() {
-  const need = [...S.photos.map((x) => x.path), ...S.recipes.flatMap((r) => (r.step_images?.p || []).filter(Boolean))].filter((p) => !S.photoUrls[p]);
+  const need = [...S.photos.map((x) => x.path), ...S.recipes.flatMap((r) => [...(r.step_images?.p || []), r.art_cover].filter(Boolean))].filter((p) => !S.photoUrls[p]);
   for (let i = 0; i < need.length; i += 100) {
     const { data } = await sb.storage.from('photos').createSignedUrls(need.slice(i, i + 100), 60 * 60 * 24 * 7);
     (data || []).forEach((d) => { if (d.signedUrl) S.photoUrls[d.path] = d.signedUrl; });
@@ -506,7 +508,7 @@ function openRecipe(id) {
   const srcIcon = r.source === 'youtube' ? 'brand-youtube' : r.source === 'instagram' ? 'brand-instagram' : 'link';
   openSheet(`
     <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? 'おすすめ' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span>${closeBtn}</div>
-    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span><button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button>` : ''}</div>
+    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}${recipePhotos(id).length || (r.art_cover && r.thumb_url) ? '<button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button>' : r.art_cover ? '' : '<button class="hero-pick" id="dArtCover"><i class="ti ti-brush"></i>サムネを絵にする</button>'}</div>
     <div class="d-head">
       <div class="grow"><h2>${esc(r.title)}</h2>
         <div class="muted small">${esc([r.creator && `${r.creator}${r.source === 'youtube' ? '（YouTube）' : r.source === 'instagram' ? '（インスタ）' : ''}`, r.minutes && `${r.minutes}分`, r.servings].filter(Boolean).join(' · '))}</div></div>
@@ -519,7 +521,7 @@ function openRecipe(id) {
     <div class="section-h row between"><span>材料 <span class="muted small">${esc(r.servings || '')}</span></span>${main.length ? `<span class="small" style="color:var(--green-ink);font-weight:700">家にある ${main.length - missing.length} / ${main.length}</span>` : ''}</div>
     <div class="ing">${ingHtml(r, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn ghost sm" id="dCopyBuy" style="margin-top:6px"><i class="ti ti-shopping-cart"></i>買うものをコピー</button>` : ''}
-    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length ? `<button class="btn ghost sm" id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を作り直す' : 'ChatGPTで手順の絵'}</button>` : ''}</div>
+    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length ? `<button class="btn ghost sm" id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を作り直す' : 'ChatGPTで絵を作る'}</button>` : ''}</div>
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
@@ -563,6 +565,7 @@ function openRecipe(id) {
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
   bindStars(r);
   if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
+  if ($('#dArtCover')) $('#dArtCover').onclick = () => gptArt(r);
   S.openId = id;
   $$('[data-vt]', $('#sheetBody')).forEach((b) => b.onclick = () => playVideo(r.video_id, Number(b.dataset.vt)));
   if ($('#dHall')) $('#dHall').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).hall_at; flip(b, on, '殿堂入り中', '殿堂入りにする'); await setRecipe(id, { hall_at: on ? new Date().toISOString() : null }, on ? `${HALL_NAME}に入りました` : '殿堂から外しました'); refreshBadge(); };
@@ -664,30 +667,44 @@ function chooseArt(r) {
    1) 手順を「コマ割りの1枚絵」にしてもらうプロンプトを作る → コピーして ChatGPT を開く
    2) できた絵をアプリに入れる → コマに切り分けて、手順ごとに保存する */
 // 動画と同じ 16:9 にそろえる。いつも2列で、段の数は手順の数しだい（コマが横長になりやすい形）
-function gptGrid(n) { const r = Math.max(2, Math.ceil(n / 2)); return { c: 2, r, size: r <= 3 ? '横長（3:2）' : '縦長（2:3）' }; }
-function gptPrompt(r) {
-  const steps = (r.steps || []).slice(0, 12), g = gptGrid(steps.length);
+// mode: 'all' = 手順の絵＋最後のコマに完成した料理（サムネ用）、'cover' = サムネだけ（完成した料理の絵1枚）
+function gptGrid(n) { const k = n + 1, r = Math.max(1, Math.ceil(k / 2)); return { c: 2, r, size: r <= 3 ? '横長（3:2）' : '縦長（2:3）' }; }
+const GPT_STYLE = [
+  '・絵柄：淡い水彩のやわらかいイラスト。クリーム色の背景に、緑とはちみつ色をアクセントに。',
+  '・人や手は描かない。文字・数字・ロゴ・吹き出しは入れない。',
+];
+function gptPrompt(r, mode) {
+  const ing = `材料：${(r.ingredients || []).map((i) => i.name).join('、')}`;
+  if (mode === 'cover') return [
+    `家庭料理「${r.title}」の、できあがった一皿のイラストを1枚描いてください。`,
+    '・画像は横長（16:9）。料理を器に盛りつけて、ななめ上から見た構図。料理が画面の横幅の7〜8割を占めるくらい大きく。',
+    '・おいしそうに、湯気やつやも少し。食卓の小物は控えめに。上下のはしは少し切れても困らない構図にする。',
+    ...GPT_STYLE, '', ing,
+  ].join('\n');
+  const steps = (r.steps || []).slice(0, 11), g = gptGrid(steps.length), last = steps.length + 1;
   return [
     `家庭料理「${r.title}」の作り方を、1枚の画像にコマ割りで描いてください。`,
     `・横${g.c}列 × 縦${g.r}段の、同じ大きさのコマに分ける（全部で${g.c * g.r}コマ）。画像は${g.size}。`,
-    '・左上から右へ、段が終わったら次の段へ、の順で 手順1、手順2… を1コマずつ描く。余ったコマは完成した料理の絵にする。',
-    '・コマの間は細い白い余白で区切る。枠線や文字・数字・吹き出しは入れない。',
-    '・主役（まな板・鍋・ボウルなど）は大きく、コマの横幅の8割くらいを使う。余白は少なめに。',
+    `・左上から右へ、段が終わったら次の段へ、の順で 手順1、手順2… を1コマずつ描く。${last}コマ目は「できあがった料理を器に盛りつけた絵」（一覧のサムネに使うので、いちばんおいしそうに大きく）。${g.c * g.r > last ? '残りのコマは白紙でよい。' : ''}`,
+    '・コマの間は細い白い余白で区切る。枠線は入れない。',
+    '・主役（まな板・鍋・ボウル・器など）は大きく、コマの横幅の8割くらいを使う。余白は少なめに。',
     '・あとで各コマを横長（16:9）に切り抜くので、コマの上下のはし1割くらいは切れても困らない構図にする。',
-    '・絵柄：淡い水彩のやわらかいイラスト。クリーム色の背景に、緑とはちみつ色をアクセントに。全部のコマで同じ絵柄・同じ台所・同じ道具。',
-    '・人や手は描かない。道具と食材だけで動作をあらわす（包丁が食材に入っている、菜箸が鍋の中にある、ボウルからたれがかかっている、など）。',
+    ...GPT_STYLE,
+    '・全部のコマで同じ絵柄・同じ台所・同じ道具。道具と食材だけで動作をあらわす（包丁が食材に入っている、菜箸が鍋の中にある、ボウルからたれがかかっている、など）。',
     '・ななめ上から見た構図で、いまの動作に使う食材と道具だけを描く。関係ない小物は置かない。',
-    '',
-    `材料：${(r.ingredients || []).map((i) => i.name).join('、')}`,
+    '', ing,
     ...steps.map((s, i) => `手順${i + 1}：${s}`),
+    `${last}コマ目：できあがり`,
   ].join('\n');
 }
-function gptArt(r) {
-  const p = gptPrompt(r), g = gptGrid(Math.min(12, (r.steps || []).length));
-  openSheet(`<div class="sheet-title"><h2>ChatGPTで手順の絵</h2>${closeBtn}</div>
+function gptArt(r, mode) {
+  mode = mode || ((r.steps || []).length ? 'all' : 'cover');
+  const p = gptPrompt(r, mode), g = mode === 'cover' ? { c: 1, r: 1 } : gptGrid(Math.min(11, (r.steps || []).length));
+  openSheet(`<div class="sheet-title"><h2>ChatGPTで絵を作る</h2>${closeBtn}</div>
+    ${(r.steps || []).length ? `<div class="seg" style="margin-bottom:12px"><button data-gm="all" class="${mode === 'all' ? 'on' : ''}">手順の絵＋サムネ</button><button data-gm="cover" class="${mode === 'cover' ? 'on' : ''}">サムネだけ</button></div>` : ''}
     <ol class="small" style="margin:0 0 12px;padding-left:1.3em;line-height:1.9">
       <li>「ChatGPTを開く」を押す（頼む文は入力済み。入っていなければ貼り付け）</li>
-      <li>そのまま送る（${g.c}列×${g.r}段のコマ割りの絵が1枚できます）</li>
+      <li>そのまま送る（${mode === 'cover' ? 'できあがりの絵が1枚できます' : `${g.c}列×${g.r}段のコマ割りの絵が1枚できます。最後のコマがサムネになります`}）</li>
       <li>できた絵を長押しして「写真に保存」</li>
       <li>ここに戻って「絵を入れる」で、その絵を選ぶ</li>
     </ol>
@@ -695,56 +712,58 @@ function gptArt(r) {
       <label class="btn soft"><i class="ti ti-photo-plus"></i>絵を入れる<input type="file" accept="image/*" id="gFile" hidden></label></div>
     <details style="margin-top:12px"><summary class="small muted">プロンプトを見る</summary><pre class="gpt-prompt">${esc(p)}</pre></details>
     <div id="gOut"></div>`, { type: 'gpt' });
+  $$('[data-gm]').forEach((b) => b.onclick = () => gptArt(r, b.dataset.gm));
   // ふつうのリンクとして開く（iPhone は ChatGPT アプリが入っていれば アプリで開く）。念のため頼む文もコピーしておく
   $('#gCopy').onclick = () => { navigator.clipboard?.writeText(p).catch(() => {}); };
-  $('#gFile').onchange = (e) => { const file = e.target.files[0]; if (file) cutPanels(r, file, g); };
+  $('#gFile').onchange = (e) => { const file = e.target.files[0]; if (file) cutPanels(r, file, g, mode); };
 }
-// コマ割りの絵を切り分けて、手順に当てる（列・段がずれていたら選び直せる）
-async function cutPanels(r, file, g0) {
+// コマ割りの絵を切り分けて、手順とサムネに当てる（列・段がずれていたら選び直せる）
+async function cutPanels(r, file, g0, mode) {
   const url = URL.createObjectURL(file);
   const img = new Image(); img.src = url; await img.decode();
-  const n = Math.min(12, (r.steps || []).length);
+  const n = mode === 'cover' ? 0 : Math.min(11, (r.steps || []).length);
   let g = { c: g0.c, r: g0.r };
-  const crop = () => {
-    const W = img.naturalWidth, H = img.naturalHeight, cw = W / g.c, ch = H / g.r, pad = 0.035;
-    const out = [];
-    for (let k = 0; k < n && k < g.c * g.r; k++) {
-      const x = (k % g.c) * cw, y = Math.floor(k / g.c) * ch;
-      // 余白をのぞいたコマの中から、真ん中を 16:9 で切り出す（動画と同じ形）
-      let sx = x + cw * pad, sy = y + ch * pad, sw = cw * (1 - pad * 2), sh = ch * (1 - pad * 2);
-      if (sw / sh > 16 / 9) { const w = sh * 16 / 9; sx += (sw - w) / 2; sw = w; } else { const h = sw * 9 / 16; sy += (sh - h) / 2; sh = h; }
-      const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540;
-      cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, 960, 540);
-      out.push(cv);
-    }
-    return out;
+  const cell = (k) => {
+    const W = img.naturalWidth, H = img.naturalHeight, cw = W / g.c, ch = H / g.r, pad = g.c * g.r > 1 ? 0.035 : 0;
+    const x = (k % g.c) * cw, y = Math.floor(k / g.c) * ch;
+    // 余白をのぞいたコマの中から、真ん中を 16:9 で切り出す（動画と同じ形）
+    let sx = x + cw * pad, sy = y + ch * pad, sw = cw * (1 - pad * 2), sh = ch * (1 - pad * 2);
+    if (sw / sh > 16 / 9) { const w = sh * 16 / 9; sx += (sw - w) / 2; sw = w; } else { const h = sw * 9 / 16; sy += (sh - h) / 2; sh = h; }
+    const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540;
+    cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, 960, 540);
+    return cv;
   };
   const show = () => {
-    const cvs = crop();
-    $('#gOut').innerHTML = `<div class="section-h">手順に当てはめるとこうなります</div>
-      <div class="row gap8 wrap small" style="margin-bottom:8px">列 <select id="gC">${[1, 2, 3, 4].map((v) => `<option${v === g.c ? ' selected' : ''}>${v}</option>`).join('')}</select>
-        段 <select id="gR">${[1, 2, 3, 4, 5].map((v) => `<option${v === g.r ? ' selected' : ''}>${v}</option>`).join('')}</select><span class="muted">ずれていたら直してください</span></div>
-      <div class="gpt-panels">${cvs.map((c, i) => `<figure><img src="${c.toDataURL('image/jpeg', 0.7)}" alt=""><figcaption>手順${i + 1}</figcaption></figure>`).join('')}</div>
-      <button class="btn primary block" id="gSave" style="margin-top:12px"><i class="ti ti-check"></i>この絵を手順に入れる</button>`;
-    $('#gC').onchange = (e) => { g.c = Number(e.target.value); show(); };
-    $('#gR').onchange = (e) => { g.r = Number(e.target.value); show(); };
+    const cvs = []; for (let k = 0; k < n && k < g.c * g.r; k++) cvs.push(cell(k));
+    const cover = n < g.c * g.r ? cell(n) : null;
+    $('#gOut').innerHTML = `<div class="section-h">${n ? '手順とサムネに当てはめるとこうなります' : 'サムネはこうなります'}</div>
+      ${n ? `<div class="row gap8 wrap small" style="margin-bottom:8px">列 <select id="gC">${[1, 2, 3, 4].map((v) => `<option${v === g.c ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        段 <select id="gR">${[1, 2, 3, 4, 5, 6].map((v) => `<option${v === g.r ? ' selected' : ''}>${v}</option>`).join('')}</select><span class="muted">ずれていたら直してください</span></div>` : ''}
+      <div class="gpt-panels">${cvs.map((c, i) => `<figure><img src="${c.toDataURL('image/jpeg', 0.7)}" alt=""><figcaption>手順${i + 1}</figcaption></figure>`).join('')}
+        ${cover ? `<figure><img src="${cover.toDataURL('image/jpeg', 0.7)}" alt=""><figcaption><b>サムネ</b></figcaption></figure>` : ''}</div>
+      <button class="btn primary block" id="gSave" style="margin-top:12px"><i class="ti ti-check"></i>この絵を入れる</button>`;
+    if ($('#gC')) $('#gC').onchange = (e) => { g.c = Number(e.target.value); show(); };
+    if ($('#gR')) $('#gR').onchange = (e) => { g.r = Number(e.target.value); show(); };
     $('#gSave').onclick = async () => {
       const btn = $('#gSave'); btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2 spin"></i>保存しています';
       try {
-        const paths = [], stamp = Date.now();
-        for (let i = 0; i < cvs.length; i++) {
-          const blob = await new Promise((res) => cvs[i].toBlob(res, 'image/jpeg', 0.85));
-          const path = `recipes/${r.id}/steps/${stamp}-${i}-gpt.jpg`;
+        const stamp = Date.now();
+        const put = async (cv, name) => {
+          const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.85));
+          const path = `recipes/${r.id}/steps/${stamp}-${name}-gpt.jpg`;
           const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
           if (up.error) throw up.error;
-          paths.push(path);
-        }
-        r.step_images = { h: stepsKey(r), p: paths, style: 'chatgpt' };
-        const { error } = await sb.from('recipes').update({ step_images: r.step_images }).eq('id', r.id);
+          return path;
+        };
+        const patch = {};
+        if (cvs.length) { const paths = []; for (let i = 0; i < cvs.length; i++) paths.push(await put(cvs[i], i)); patch.step_images = { h: stepsKey(r), p: paths, style: 'chatgpt' }; }
+        if (cover) patch.art_cover = await put(cover, 'cover');
+        const { error } = await sb.from('recipes').update(patch).eq('id', r.id);
         if (error) throw error;
+        Object.assign(r, patch);
         await signPhotos(); URL.revokeObjectURL(url);
-        openRecipe(r.id); toast('手順に絵を入れました');
-      } catch (e) { btn.disabled = false; btn.textContent = 'この絵を手順に入れる'; toast('保存できませんでした：' + e.message, null, null, 5000); }
+        renderAll(); openRecipe(r.id); toast(cvs.length ? '手順の絵とサムネを入れました' : 'サムネを入れました');
+      } catch (e) { btn.disabled = false; btn.textContent = 'この絵を入れる'; toast('保存できませんでした：' + e.message, null, null, 5000); }
     };
   };
   show();
@@ -753,12 +772,14 @@ async function cutPanels(r, file, g0) {
 // サムネを選ぶ：完成写真のどれか、または元の動画のサムネ
 function pickCover(r) {
   const photos = recipePhotos(r.id).slice().reverse();
-  const cur = r.cover || (photos[0] ? photos[0].path : 'video');
+  const cur = r.cover || (photos[0] ? photos[0].path : r.art_cover ? 'art' : 'video');
   const opt = (key, url, label) => `<button class="cover-opt${key === cur ? ' on' : ''}" data-cover="${esc(key)}"><img src="${esc(url)}" alt="">${label ? `<span>${esc(label)}</span>` : ''}</button>`;
   openSheet(`<div class="sheet-title"><h2>サムネを選ぶ</h2>${closeBtn}</div>
     <p class="hint" style="margin-top:0">一覧やカレンダーに出る写真です。選ばなければ、いちばん新しい完成写真になります。</p>
     <div class="cover-grid">${photos.map((p) => opt(p.path, S.photoUrls[p.path] || '', fmtDate(S.cooks.find((c) => c.id === p.cook_id)?.cooked_on || p.created_at?.slice(0, 10)))).join('')}
-      ${r.thumb_url ? opt('video', r.thumb_url, '元の動画') : ''}</div>`, { type: 'cover' });
+      ${r.art_cover && S.photoUrls[r.art_cover] ? opt('art', S.photoUrls[r.art_cover], '描いた絵') : ''}${r.thumb_url ? opt('video', r.thumb_url, '元の動画') : ''}</div>`
+    + `<button class="btn line block" id="cvArt" style="margin-top:12px"><i class="ti ti-brush"></i>${r.art_cover ? 'サムネの絵を作り直す' : 'サムネを絵にする'}</button>`, { type: 'cover' });
+  $('#cvArt').onclick = () => gptArt(r, 'cover');
   $$('[data-cover]').forEach((b) => b.onclick = async () => {
     const key = b.dataset.cover;
     const { error } = await sb.from('recipes').update({ cover: key }).eq('id', r.id);
@@ -949,7 +970,7 @@ async function saveDraft(x, quiet = false) {
   const { data, error } = await sb.from('recipes').insert(row).select().single();
   if (error) { toast('保存できませんでした：' + error.message, null, null, 5000); return null; }
   S.recipes.unshift(data); renderAll();
-  if (!quiet) { openRecipe(data.id); toast('作りたいに保存しました'); }
+  if (!quiet) { openRecipe(data.id); toast('作りたいに保存しました。手順の絵とサムネも作れます', '絵を作る', () => gptArt(recipeById(data.id) || data), 8000); }
   return data.id;
 }
 
