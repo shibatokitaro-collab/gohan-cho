@@ -1310,7 +1310,7 @@ function renderCook() {
       ${SR ? `<button class="btn ${K.voice ? 'primary' : 'line'} sm" id="kVoice" aria-pressed="${K.voice}"><i class="ti ti-microphone${K.voice ? '' : '-off'}"></i>${K.voice ? '音声オン' : '音声で操作'}</button>` : ''}
       <button class="btn line sm" id="kSpeak" aria-label="読み上げる"><i class="ti ti-volume"></i></button>
     </div>
-    ${K.voice ? '<p class="hint" style="margin:4px 0 0">「次」「戻って」「もう一回」「材料は？」「タイマー3分」で操作。「みりんないけど何で代用できる？」のように聞けば答えます</p>' : ''}
+    ${K.voice ? '<p class="hint" style="margin:4px 0 0">「次」「戻って」「もう一回」「材料は？」「タイマー3分」「動画見せて」で操作。「みりんないけど何で代用できる？」のように聞けば答えます</p>' : ''}
     <div class="cook-body">
       <div class="cook-ing ${K.fold ? 'fold' : ''}" id="kIng"><div class="section-h" style="margin-top:4px">材料 <span class="muted small">${esc(r.servings || '')}・使ったら押して印を</span></div>${ings}</div>
       <div class="cook-step">
@@ -1332,10 +1332,7 @@ function renderCook() {
   if ($('#kNext')) $('#kNext').onclick = () => go(1);
   if ($('#kDone')) $('#kDone').onclick = () => { const id = K.r.id; closeCook(); openCookForm(id); };
   $('#kSpeak').onclick = () => speak(s);
-  if ($('#kVideo')) $('#kVideo').onclick = async (e) => {
-    if (!K.video && stepTime(K.r, K.i) == null) { e.currentTarget.disabled = true; e.currentTarget.innerHTML = '<i class="ti ti-loader-2 spin"></i>動画の場面を探しています'; await loadTimes(K.r); if (stepTime(K.r, K.i) == null) { renderCook(); toast('動画の場面を見つけられませんでした'); return; } }
-    K.video = !K.video; if (!K.video) dropVideo(); renderCook();
-  };
+  if ($('#kVideo')) $('#kVideo').onclick = () => (K.video ? hideVideo() : showVideo());
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
   $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
   renderTalkState();
@@ -1359,9 +1356,21 @@ function go(d) {
   const to = Math.max(0, Math.min(n - 1, K.i + d));
   if (to === K.i) { if (d > 0) speak('最後の手順です'); return; }
   K.i = to;
-  if (K.voice) speak(K.r.steps[K.i]);   // 先に読み上げを始めると、動画は止まった状態で次の場面へ移る
+  K.video = false;                      // 動画は頼まれたときだけ。次の手順では 絵と読み上げに戻る
+  if (K.voice) speak(K.r.steps[K.i]);
   renderCook();
 }
+// 動画は「動画で見る」ボタンか「動画見せて」と言ったときだけ、その手順の場面の頭から流す
+async function showVideo() {
+  if (!K.r?.video_id || K.r.source !== 'youtube') { if (K.voice) speak('このレシピには動画がありません'); return; }
+  if (stepTime(K.r, K.i) == null) {
+    const b = $('#kVideo'); if (b) { b.disabled = true; b.innerHTML = '<i class="ti ti-loader-2 spin"></i>動画の場面を探しています'; }
+    await loadTimes(K.r);
+    if (stepTime(K.r, K.i) == null) { renderCook(); toast('動画の場面を見つけられませんでした'); if (K.voice) speak('動画の場面を見つけられませんでした'); return; }
+  }
+  hush(); K.video = true; K.vStep = null; renderCook();
+}
+function hideVideo() { K.video = false; renderCook(); }
 // 料理モードの動画：プレーヤーは1つだけ作って使い回す（手順を進めても 押し直さずに次の場面へ飛ぶ）
 // iPhone は音ありの自動再生ができないので、はじめは消音で再生し「動画の音を出す」で音を出す
 let ytReady = null;
@@ -1535,8 +1544,13 @@ function command(alts) {
   }
   if (/タイマー/.test(t)) { const mins = stepMinutes(steps[K.i]); if (mins) { startTimer(mins); speak(`${mins}分のタイマーをセットしました`); } else speak('何分のタイマーですか。タイマー3分、のように言ってください'); return; }
   if (/残り|あと何分/.test(t) && K.timer) { const left = Math.max(0, Math.round((K.timer.end - Date.now()) / 1000)); speak(`あと${Math.floor(left / 60)}分${left % 60}秒です`); return; }
+  if (/動画|ビデオ|映像/.test(t)) {
+    if (/止め|とめ|閉じ|とじ|消し|けし|いらない|もういい|終わり/.test(t)) { hideVideo(); return; }
+    showVideo(); return;                                      // 「動画見せて」「動画で見たい」「動画もう一回」
+  }
+  if (/見せて|みせて|見たい|みたい/.test(t) && !/材料/.test(t) && K.r.video_id && K.r.source === 'youtube') { showVideo(); return; }
   if (/材料/.test(t)) { speak((K.r.ingredients || []).map((i) => `${i.name} ${i.qty}`).join('、')); return; }
-  if (/最初|はじめから|初めから/.test(t)) { K.i = 0; renderCook(); speak(steps[0]); return; }
+  if (/最初|はじめから|初めから/.test(t)) { K.i = 0; K.video = false; renderCook(); speak(steps[0]); return; }
   if (/次|つぎ|ネクスト|進んで|進めて|オッケー|OK|できた/.test(t)) { go(1); return; }
   if (/戻|もどって|前の|まえの|ひとつ前|一つ前/.test(t)) { go(-1); return; }
   if (/もう一回|もう一度|もういっかい|読んで|なんて|聞こえ|繰り返/.test(t)) { speak(steps[K.i]); return; }
