@@ -1258,6 +1258,8 @@ function openCook(rid) {
   closeSheet();
   Object.assign(K, { r, i: 0, done: new Set(), fold: true, talk: [], yomi: new Map(), video: false });
   $('#cook').hidden = false;
+  // 画面のどこかを触ったときに まだ消音なら音を出す（iPhone は指で触った瞬間しか音を出させてくれない）
+  $('#cook').onpointerdown = () => { if (K.yt && K.muted !== false) wantSound(); };
   keepAwake();
   renderCook();
   loadYomi(r);
@@ -1349,15 +1351,16 @@ function renderCook() {
     const { error } = await sb.from('recipes').update({ step_times: x }).eq('id', K.r.id);
     toast(error ? '保存できませんでした' : `手順${K.i + 1}は ${Math.floor(now / 60)}:${String(now % 60).padStart(2, '0')} からにしました`);
   };
-  if ($('#kUnmute')) $('#kUnmute').onclick = () => { try { K.yt?.unMute(); K.yt?.playVideo(); } catch { /* まだ準備中 */ } K.muted = false; renderCook(); };
+  if ($('#kUnmute')) $('#kUnmute').onclick = (e) => { e.stopPropagation(); localStorage.setItem('recipe-vsound', 'on'); try { K.yt?.unMute(); K.yt?.setVolume(100); if (!K.speaking) K.yt?.playVideo(); } catch { /* まだ準備中 */ } K.muted = false; renderCook(); };
   tickTimer(); renderTalk(); placeVideo();
 }
 function go(d) {
   const n = (K.r.steps || []).length;
   const to = Math.max(0, Math.min(n - 1, K.i + d));
   if (to === K.i) { if (d > 0) speak('最後の手順です'); return; }
-  K.i = to; renderCook();
-  if (K.voice) speak(K.r.steps[K.i]);
+  K.i = to;
+  if (K.voice) speak(K.r.steps[K.i]);   // 先に読み上げを始めると、動画は止まった状態で次の場面へ移る
+  renderCook();
 }
 // 料理モードの動画：プレーヤーは1つだけ作って使い回す（手順を進めても 押し直さずに次の場面へ飛ぶ）
 // iPhone は音ありの自動再生ができないので、はじめは消音で再生し「動画の音を出す」で音を出す
@@ -1382,11 +1385,11 @@ async function placeVideo() {
     K.yt = new YT.Player('kYT', {
       videoId: K.r.video_id, host: 'https://www.youtube-nocookie.com',
       playerVars: { start: t, autoplay: 1, mute: 1, playsinline: 1, rel: 0, modestbranding: 1 },
-      events: { onReady: (e) => { e.target.mute(); e.target.playVideo(); } },
+      events: { onReady: (e) => { e.target.mute(); if (K.speaking) { e.target.pauseVideo(); K.vHold = true; } else e.target.playVideo(); wantSound(); } },
     });
   } else if (K.vStep !== K.i) {
     K.vStep = K.i;
-    try { K.yt.seekTo(t, true); K.yt.playVideo(); } catch { /* 準備中 */ }
+    try { K.yt.seekTo(t, true); if (K.speaking) { K.yt.pauseVideo(); K.vHold = true; } else K.yt.playVideo(); } catch { /* 準備中 */ }
   }
   K.vbox.style.display = '';
   fitVideo();
@@ -1403,7 +1406,34 @@ setInterval(() => {
   const end = sceneEnd(); if (end == null) return;
   try { if (K.yt.getPlayerState() === 1 && K.yt.getCurrentTime() >= end - 0.3) { K.yt.pauseVideo(); K.yt.seekTo(Math.max(0, end - 0.5), true); } } catch { /* なし */ }
 }, 300);
-function dropVideo() { try { K.yt?.destroy(); } catch { /* なし */ } K.yt = null; if (K.vbox) K.vbox.remove(); K.vbox = null; K.vStep = null; }
+// 読み上げ中は動画を止めておき、読み終わったら この手順の頭から流す（声と動画が重ならない）
+function holdVideo() {
+  if (!K.yt || !K.video || typeof K.yt.pauseVideo !== 'function') return;
+  try { K.yt.pauseVideo(); K.vHold = true; } catch { /* 準備中 */ }
+}
+function resumeVideo() {
+  if (!K.vHold) return;
+  setTimeout(() => {
+    if (K.speaking || !K.vHold) return;
+    K.vHold = false;
+    if (!K.yt || !K.video) return;
+    try { K.yt.seekTo(stepTime(K.r, K.i) ?? 0, true); K.yt.playVideo(); wantSound(); } catch { /* 準備中 */ }
+  }, 350);
+}
+// 動画の音：一度「音を出す」を押したら次からは自動で音あり。端末に止められたら消音のまま流して ボタンを出す
+function wantSound() {
+  if (localStorage.getItem('recipe-vsound') === 'off' || !K.yt || typeof K.yt.unMute !== 'function') return;
+  try { K.yt.unMute(); K.yt.setVolume(100); } catch { return; }
+  setTimeout(() => {
+    try {
+      const st = K.yt.getPlayerState();
+      if (K.yt.isMuted() || (st === 2 && !K.vHold && !sceneDone())) { K.yt.mute(); if (!K.vHold) K.yt.playVideo(); if (K.muted !== true) { K.muted = true; renderCook(); } return; }
+      if (K.muted !== false) { K.muted = false; renderCook(); }
+    } catch { /* なし */ }
+  }, 700);
+}
+function sceneDone() { try { const e = sceneEnd(); return e != null && K.yt.getCurrentTime() >= e - 0.6; } catch { return false; } }
+function dropVideo() { try { K.yt?.destroy(); } catch { /* なし */ } K.yt = null; if (K.vbox) K.vbox.remove(); K.vbox = null; K.vStep = null; K.vHold = false; }
 window.addEventListener('resize', fitVideo);
 document.addEventListener('scroll', fitVideo, true);
 function closeCook() {
@@ -1436,8 +1466,8 @@ function speak(text) {
   const v = pickVoice(); if (v) u.voice = v;
   u.rate = Number(localStorage.getItem('recipe-voice-rate') || 1.05); u.pitch = 1.05;
   // 話している間も聞き取りは止めない（割り込めるように）。自分の声を拾ったものは echo() で捨てる
-  K.speaking = true; K.said = u.text; renderTalkState();
-  u.onend = u.onerror = () => { if (K.said !== u.text) return; K.speaking = false; renderTalkState(); if (K.voice && !K.rec) setTimeout(listen, 200); };
+  K.speaking = true; K.said = u.text; renderTalkState(); holdVideo();
+  u.onend = u.onerror = () => { if (K.said !== u.text) return; K.speaking = false; renderTalkState(); resumeVideo(); if (K.voice && !K.rec) setTimeout(listen, 200); };
   window.speechSynthesis.speak(u);
   if (K.voice && !K.rec) listen();
 }
@@ -1478,7 +1508,7 @@ function listen() {
 }
 // 読み上げ中の割り込み
 const STOP_WORDS = /^(ストップ|すとっぷ|止まって|とまって|止めて|とめて|待って|まって|ちょっと待って|静かに|しずかに|もういい|大丈夫)/;
-function hush() { K.said = ''; K.speaking = false; try { speechSynthesis.cancel(); } catch { /* なし */ } renderTalkState(); }
+function hush() { K.said = ''; K.speaking = false; try { speechSynthesis.cancel(); } catch { /* なし */ } renderTalkState(); resumeVideo(); }
 function echo(heard, said) {
   const n = (x) => String(x || '').replace(/[\s、。，．,.！？!?「」（）()・]/g, '');
   const h = n(heard), sd = n(said);
