@@ -309,3 +309,69 @@ html.phrase body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 .push-box { display: grid; gap: 8px; }
 .push-box .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .push-box .row-btns .btn { flex: 1 1 auto; }
+
+/* ===== シリーズでそろえる（レシピ帖と同じ部品。色だけコーラル） ===== */
+:root{--green:#2F7D47;--green-soft:#E6F1DF;--green-ink:#24683A}
+.btn{white-space:nowrap;cursor:pointer;text-decoration:none;color:var(--ink)}
+.btn.primary{color:#fff}
+.btn.soft{background:var(--coral-soft);color:#B4234A;box-shadow:none}
+.btn.sm{min-height:40px;padding:6px 14px;font-size:14px}
+.btn > i{flex:none}
+.icon-btn{flex:none}
+/* 押したら色が変わるボタン（百名店・また行きたい） */
+.btn.tog{transition:background .2s,color .2s,box-shadow .2s}
+.btn.tog.hall.on{background:var(--honey);box-shadow:none;color:#3A2600}
+.btn.tog.hall.on i{color:#3A2600}
+.btn.tog.again.on{background:var(--coral);box-shadow:none;color:#fff}
+.btn.tog.pop{animation:tog-pop .35s ease}
+@keyframes tog-pop{0%{transform:scale(1)}40%{transform:scale(1.12)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.btn.tog.pop{animation:none}}
+.wrap-w{max-width:1100px;margin:0 auto;padding:0 16px}
+.stack{display:grid;gap:8px}
+/* 小さいカード（カレンダーの日・ランキング） */
+.rcard{display:flex;gap:12px;align-items:center;padding:8px 12px 8px 8px;width:100%;text-align:left;background:var(--card);border-radius:16px;box-shadow:var(--shadow);color:inherit;text-decoration:none}
+.rcard .info{flex:1;min-width:0}
+.rcard .name{font-family:var(--head);font-weight:700;font-size:15px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rcard .meta{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcard .thumb{width:56px;height:56px;border-radius:12px}
+.thumb.home{background-color:var(--green-soft);color:var(--green-ink)}
+.score.home{color:var(--green)}
+/* きろく：カレンダー（レシピ帖と同じ） */
+.cal-head{display:flex;align-items:center;gap:4px;margin-bottom:6px}
+.cal-head b{font-family:var(--head);font-size:18px}
+.cal-legend{display:flex;gap:12px;font-size:13px;color:var(--ink2)}
+.cal-legend span{display:flex;align-items:center;gap:4px}
+.cal-legend i,.cal-cell .dots i{display:inline-block;width:8px;height:8px;border-radius:50%}
+i.home{background:var(--green)} i.out{background:var(--coral)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal-w{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:2px 0}
+.cal-cell{aspect-ratio:1/1.1;border-radius:12px;background:var(--card);box-shadow:var(--shadow);position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;padding:4px 5px;text-align:left;min-height:44px}
+.cal-cell.blank{background:transparent;box-shadow:none}
+.cal-cell .d{font-size:12px;font-weight:700;position:relative;z-index:1;line-height:1.2;padding:0 3px;border-radius:6px}
+.cal-cell .pic{position:absolute;inset:0;background:center/cover;opacity:.9}
+.cal-cell .pic+.dots{background:rgba(255,255,255,.85);border-radius:6px;padding:1px 3px}
+.cal-cell:has(.pic) .d{background:rgba(255,255,255,.85)}
+.cal-cell .dots{position:absolute;left:5px;bottom:4px;display:flex;gap:2px;z-index:1}
+.cal-cell.today .d{background:var(--coral);color:#fff}
+.cal-cell.sel{box-shadow:0 0 0 2.5px var(--coral),var(--shadow)}
+@media (min-width:820px){.cal-cell{aspect-ratio:1/.8}}
+/* ランキング */
+.rank{display:flex;align-items:center;gap:12px}
+.rank .no{width:28px;text-align:center;font-family:var(--head);font-weight:900;font-size:18px;color:var(--muted);flex:none}
+.log-head{padding:8px 0}
+/* サムネを選ぶ */
+.d-photo{position:relative}
+.hero-pick{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:4px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.92);color:var(--ink);font-size:13px;font-weight:700;box-shadow:var(--shadow);white-space:nowrap}
+.hero-pick i{flex:none}
+.cover-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cover-opt{position:relative;padding:0;border-radius:14px;overflow:hidden;border:3px solid transparent;background:var(--card)}
+.cover-opt.on{border-color:var(--coral)}
+.cover-opt img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.cover-opt span{position:absolute;left:6px;bottom:6px;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.9)}
+/* 行った日：日付を入れる／覚えていない */
+.date-seg{display:flex;width:100%}
+.date-seg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px}
+.date-seg button i{flex:none}
+.rank .pcard{flex:1;min-width:0}
+#memBody .month{padding:0}
+.hall-c{color:var(--gold)}

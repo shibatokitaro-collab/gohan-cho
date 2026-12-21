@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="おみせ帖">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612131805">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612212211">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-<link rel="stylesheet" href="styles.css?v=202612131805">
+<link rel="stylesheet" href="styles.css?v=202612212211">
 </head>
 <body>
 
@@ -93,9 +93,16 @@
       <div id="recsBody" class="cards"></div>
     </section>
 
-    <section class="view" id="view-memories" hidden>
-      <div class="page-head"><h2>思い出</h2></div>
-      <div id="memBody"></div>
+    <section class="view" id="view-log" hidden>
+      <div class="wrap-w">
+        <div class="row between wrap gap8 log-head">
+          <h2 style="font-size:24px">きろく</h2>
+          <div class="seg" id="logTab"><button class="on" data-v="cal">カレンダー</button><button data-v="mem">思い出</button><button data-v="hall"><i class="ti ti-crown hall-c"></i>百名店</button></div>
+        </div>
+        <div id="calBody"></div>
+        <div id="memBody" hidden></div>
+        <div id="hallBody" hidden></div>
+      </div>
     </section>
   </main>
 
@@ -104,7 +111,7 @@
     <button class="tab" data-view="list"><i class="ti ti-list-details"></i><span>リスト</span></button>
     <button class="tab add" id="addBtn" aria-label="お店を追加"><span class="plus"><i class="ti ti-plus"></i></span></button>
     <button class="tab" data-view="recs"><i class="ti ti-sparkles"></i><span>おすすめ</span></button>
-    <button class="tab" data-view="memories"><i class="ti ti-photo-heart"></i><span>思い出</span></button>
+    <button class="tab" data-view="log"><i class="ti ti-calendar-heart"></i><span>きろく</span></button>
   </nav>
 </div>
 
@@ -120,8 +127,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=202612131805"></script>
-<script src="map.js?v=202612131805"></script>
-<script src="app.js?v=202612131805"></script>
+<script src="config.js?v=202612212211"></script>
+<script src="map.js?v=202612212211"></script>
+<script src="app.js?v=202612212211"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ const S = {
   mapFilter: 'all', listFilter: 'all', listSort: 'new', q: '',
   me: null, photoUrls: {}, hidden: new Set(), sheetCtx: null,
   map: null, cluster: null, meMarker: null, miniMap: null, fitted: false,
+  cooks: [], recipes: [], cookPhoto: {}, logTab: 'cal', calMonth: null, calDay: null,
 };
 
 const BUDGET = { 1: '〜1,500円', 2: '〜3,000円', 3: '〜5,000円', 4: '5,000円〜' };
@@ -52,7 +53,32 @@ const placeVisits = (pid) => S.visits.filter((v) => v.place_id === pid && !S.hid
   .sort((a, b) => (b.visited_on || '').localeCompare(a.visited_on || '') || b.created_at.localeCompare(a.created_at));
 const visitPhotos = (vid) => S.photos.filter((ph) => ph.visit_id === vid);
 const placePhotos = (pid) => S.photos.filter((ph) => ph.place_id === pid && !S.hidden.has(ph.visit_id));
-const coverUrl = (pid) => { const ph = placePhotos(pid).slice(-1)[0]; return ph ? S.photoUrls[ph.path] : null; };
+// 一覧の写真：選んだもの（p.cover = 'google' か 写真の path）→ いちばん新しい自分たちの写真 → Google の写真
+const coverUrl = (pid) => {
+  const p = placeById(pid), phs = placePhotos(pid);
+  if (p?.cover === 'google' && p.photo_url) return p.photo_url;
+  if (p?.cover && S.photoUrls[p.cover] && phs.some((x) => x.path === p.cover)) return S.photoUrls[p.cover];
+  const ph = phs.slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || p?.photo_url || null;
+};
+// 行った日の欄：日付を入れる／覚えていない（レシピ帖の「作った日」と同じ）
+function dateField(id, value) {
+  return `<div class="field"><span>行った日</span>
+    <div class="seg date-seg" role="radiogroup" aria-label="行った日"><button type="button" data-dmode="day" data-for="${id}" class="${value ? 'on' : ''}" aria-pressed="${!!value}"><i class="ti ti-calendar"></i>日付を入れる</button><button type="button" data-dmode="none" data-for="${id}" class="${value ? '' : 'on'}" aria-pressed="${!value}"><i class="ti ti-calendar-question"></i>覚えていない</button></div>
+    <input type="date" id="${id}" value="${value || ''}" max="${today()}" ${value ? '' : 'hidden'}>${value ? '' : `<p class="small muted" id="${id}Note" style="margin:0">日付なしで残します（カレンダーには出ません）</p>`}</div>`;
+}
+function setDateMode(id, none) {
+  $$(`[data-for="${id}"]`).forEach((x) => { const on = (x.dataset.dmode === 'none') === none; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  const d = $('#' + id); d.hidden = none; if (!none && !d.value) d.value = today();
+  const n = $('#' + id + 'Note');
+  if (none && !n) d.insertAdjacentHTML('afterend', `<p class="small muted" id="${id}Note" style="margin:0">日付なしで残します（カレンダーには出ません）</p>`);
+  if (!none && n) n.remove();
+}
+function bindDateField(id, onTouch) {
+  $$(`[data-for="${id}"]`).forEach((b) => b.onclick = () => { setDateMode(id, b.dataset.dmode === 'none'); onTouch && onTouch(); });
+}
+// 覚えていない → null
+const dateValue = (id) => ($(`[data-for="${id}"][data-dmode="none"]`)?.classList.contains('on') ? null : ($('#' + id).value || today()));
+
 function personName(uid) {
   if (!uid) return '';
   const pr = S.profiles.find((x) => x.id === uid);
@@ -179,6 +205,9 @@ async function start(user) {
   sessionStorage.removeItem('gohan-share'); sessionStorage.removeItem('gohan-shot');
   if (shot) openPlaceForm(null, { shot });
   else if (share) openPlaceForm(null, { share });
+  // レシピ帖のカレンダーから ?p=お店 で来たら そのお店を開く
+  const want = sessionStorage.getItem('gohan-open'); sessionStorage.removeItem('gohan-open');
+  if (want && placeById(want)) openPlace(want);
 }
 
 // 共有ボタンから ?share=… で開かれたら 中身をとっておいて アドレスはきれいにする
@@ -186,23 +215,31 @@ async function start(user) {
   const q = new URLSearchParams(location.search);
   const share = [q.get('share'), q.get('text'), q.get('url')].filter(Boolean).join('\n').trim();
   const shot = (q.get('shot') || '').trim();   // スクショから iPhone が読み取った文字（ショートカット「おみせ帖（スクショ）」）
+  const open = (q.get('p') || '').trim();
   if (share) sessionStorage.setItem('gohan-share', share.slice(0, 2000));
   if (shot) sessionStorage.setItem('gohan-shot', shot.slice(0, 4000));
-  if (share || shot) history.replaceState(null, '', location.pathname);
+  if (/^[\w-]{8,}$/.test(open)) sessionStorage.setItem('gohan-open', open);
+  if (share || shot || open) history.replaceState(null, '', location.pathname);
 })();
 
 /* ---------- データ ---------- */
 async function loadAll() {
-  const [p, v, ph, r, pr] = await Promise.all([
+  const [p, v, ph, r, pr, hc, hr, hp] = await Promise.all([
     sb.from('places').select('*').order('created_at', { ascending: false }),
     sb.from('visits').select('*').order('visited_on', { ascending: false }),
     sb.from('photos').select('*').order('created_at', { ascending: true }),
     sb.from('recommendations').select('*').eq('status', 'new').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
+    // レシピ帖の「作った」記録（きろくのカレンダーに家ごはんとして出す）
+    sb.from('cooks').select('id,recipe_id,cooked_on,score').order('cooked_on', { ascending: false }).limit(1000),
+    sb.from('recipes').select('id,title,thumb_url'),
+    sb.from('recipe_photos').select('cook_id,path').order('created_at', { ascending: true }),
   ]);
   const err = [p, v, ph, r, pr].find((x) => x.error);
   if (err) { console.error(err.error); toast('データを読み込めませんでした。通信を確認してください。'); return; }
   S.places = p.data; S.visits = v.data; S.photos = ph.data; S.recs = r.data; S.profiles = pr.data;
+  S.cooks = hc.error ? [] : hc.data; S.recipes = hr.error ? [] : hr.data;
+  S.cookPhoto = {}; (hp.error ? [] : hp.data).forEach((x) => { if (x.cook_id && !S.cookPhoto[x.cook_id]) S.cookPhoto[x.cook_id] = x.path; });
   await signPhotos();
   renderAll();
   tbFill();
@@ -253,7 +290,7 @@ async function tbFill() {
 }
 
 async function signPhotos() {
-  const need = S.photos.map((x) => x.path).filter((path) => !S.photoUrls[path]);
+  const need = [...S.photos.map((x) => x.path), ...Object.values(S.cookPhoto || {})].filter((path) => !S.photoUrls[path]);
   for (let i = 0; i < need.length; i += 100) {
     const { data } = await sb.storage.from('photos').createSignedUrls(need.slice(i, i + 100), 60 * 60 * 24 * 7);
     (data || []).forEach((d) => { if (d.signedUrl) S.photoUrls[d.path] = d.signedUrl; });
@@ -277,7 +314,7 @@ function subscribe() {
 }
 
 function renderAll() {
-  renderMap(); renderList(); renderRecs(); renderMemories();
+  renderMap(); renderList(); renderRecs(); renderLog();
   if (S.sheetCtx?.type === 'place') {
     if (placeById(S.sheetCtx.id) && !S.hidden.has(S.sheetCtx.id)) {
       const st = $('#sheetBody').scrollTop; openPlace(S.sheetCtx.id); $('#sheetBody').scrollTop = st;
@@ -409,7 +446,7 @@ function openPlace(id) {
   const visitsHtml = vs.map((v) => {
     const phs = visitPhotos(v.id);
     return `<div class="visit">
-      <div class="row gap8"><b class="grow">${fmtDate(v.visited_on)}</b>${v.score != null ? `<span class="score" style="font-size:22px">${v.score}<small>点</small></span>` : ''}</div>
+      <div class="row gap8"><b class="grow">${v.visited_on ? fmtDate(v.visited_on) : '日付なし'}</b>${v.score != null ? `<span class="score" style="font-size:22px">${v.score}<small>点</small></span>` : ''}</div>
       ${v.dishes?.length ? `<div class="small muted">食べたもの：${v.dishes.map(esc).join('、')}</div>` : ''}
       ${v.comment ? `<div>${esc(v.comment).replace(/\n/g, '<br>')}</div>` : ''}
       ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(S.photoUrls[ph.path] || '')}" alt="">`).join('')}</div>` : ''}
@@ -419,7 +456,8 @@ function openPlace(id) {
 
   openSheet(`
     <div class="sheet-title" style="margin-bottom:4px"><span></span>${closeBtn}</div>
-    ${p.photo_url ? `<div class="rec-photo d-photo"><img src="${esc(p.photo_url)}" alt="" onerror="this.parentNode.remove()">${p.photo_by ? `<small>写真：${esc(p.photo_by)}（Google）</small>` : ''}</div>` : ''}
+    ${(() => { const cu = coverUrl(id), isG = cu && cu === p.photo_url, n = placePhotos(id).length + (p.photo_url ? 1 : 0);
+      return cu ? `<div class="rec-photo d-photo"><img src="${esc(cu)}" alt="" ${isG ? 'onerror="this.parentNode.remove()"' : ''}>${isG && p.photo_by ? `<small style="left:6px;right:auto">写真：${esc(p.photo_by)}（Google）</small>` : ''}${n > 1 ? '<button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button>' : ''}</div>` : ''; })()}
     <div class="d-head">
       <div class="grow">
         <h2>${esc(p.name)}</h2>
@@ -440,8 +478,8 @@ function openPlace(id) {
       <button class="btn line" id="dEdit"><i class="ti ti-edit"></i>編集</button>
     </div>
     ${p.status === 'went' ? `<div class="btn-pair" style="margin-top:10px">
-      <button class="btn ${p.again ? 'honey' : 'line'}" id="dAgain"><i class="ti ${p.again ? 'ti-heart-filled' : 'ti-heart'}"></i>また行きたい</button>
-      <button class="btn ${p.hall_at ? 'hall-on' : 'line'}" id="dHall"><i class="ti ti-crown"></i>${p.hall_at ? '百名店' : '百名店に入れる'}</button></div>` : ''}
+      <button class="btn line tog again${p.again ? ' on' : ''}" id="dAgain" aria-pressed="${!!p.again}"><i class="ti ti-repeat"></i><span>${p.again ? 'また行きたい！' : 'また行きたい'}</span></button>
+      <button class="btn line tog hall${p.hall_at ? ' on' : ''}" id="dHall" aria-pressed="${!!p.hall_at}"><i class="ti ti-crown"></i><span>${p.hall_at ? '百名店入り中' : '百名店に入れる'}</span></button></div>` : ''}
     ${rows.length ? `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
     ${vs.length ? `<div class="section-h"><i class="ti ti-notebook"></i>記録（${vs.length}）</div>${visitsHtml}` : ''}
     <div class="row" style="justify-content:center;margin-top:18px"><button class="btn ghost" id="dDelete"><i class="ti ti-trash"></i>このお店を削除</button></div>
@@ -452,26 +490,62 @@ function openPlace(id) {
   if ($('#dScore')) $('#dScore').onclick = () => { const last = vs.find((x) => x.score != null); last && p.score != null ? editVisit(last) : scoreNow(id); };
   $$('[data-editvisit]', $('#sheetBody')).forEach((b) => b.onclick = () => editVisit(S.visits.find((x) => x.id === b.dataset.editvisit)));
   $('#dEdit').onclick = () => openPlaceForm(p);
-  if ($('#dAgain')) $('#dAgain').onclick = async () => {
-    await sb.from('places').update({ again: !p.again }).eq('id', id); await loadAll();
+  if ($('#dCover')) $('#dCover').onclick = () => pickCover(p);
+  // 押したらその場でボタンの色と文字を変える（レシピ帖と同じ）。保存はうしろで
+  const flip = (btn, on, onText, offText) => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on); btn.querySelector('span').textContent = on ? onText : offText; btn.classList.remove('pop'); void btn.offsetWidth; if (on) btn.classList.add('pop'); };
+  const quiet = async (patch, msg) => {
+    const old = Object.fromEntries(Object.keys(patch).map((k) => [k, p[k]]));
+    Object.assign(p, patch); renderBehind(p);
+    const { error } = await sb.from('places').update(patch).eq('id', id);
+    if (error) { Object.assign(p, old); renderBehind(p); toast('保存できませんでした：' + error.message); return false; }
+    if (msg) toast(msg); return true;
   };
-  if ($('#dHall')) $('#dHall').onclick = async () => {
+  if ($('#dAgain')) $('#dAgain').onclick = (e) => { const on = !p.again; flip(e.currentTarget, on, 'また行きたい！', 'また行きたい'); quiet({ again: on }, on ? '「また行きたい」に入れました' : '「また行きたい」を外しました'); };
+  if ($('#dHall')) $('#dHall').onclick = async (e) => {
+    const btn = e.currentTarget;
     if (p.hall_at) {
-      await sb.from('places').update({ hall_at: null }).eq('id', id); await loadAll();
-      toast(`${HALL_NAME}から外しました`, '元に戻す', async () => {
-        await sb.from('places').update({ hall_at: p.hall_at }).eq('id', id); await loadAll();
-      }, 5000);
+      const was = p.hall_at;
+      flip(btn, false, '', '百名店に入れる');
+      if (await quiet({ hall_at: null })) toast(`${HALL_NAME}から外しました`, '元に戻す', async () => { if (S.sheetCtx?.id === id) flip(btn, true, '百名店入り中', ''); await quiet({ hall_at: was }); }, 5000);
       return;
     }
     if (hallCount() >= HALL_MAX) {
       popup({ icon: 'ti-crown', title: `${HALL_NAME}は<br>${HALL_MAX}軒まで`, text: 'どこかを外してから<br>認定してください' });
       return;
     }
-    await sb.from('places').update({ hall_at: new Date().toISOString() }).eq('id', id); await loadAll();
+    flip(btn, true, '百名店入り中', '');
+    if (!(await quiet({ hall_at: new Date().toISOString() }))) { flip(btn, false, '', '百名店に入れる'); return; }
     popup({ icon: 'ti-crown', cls: 'hall', title: `${p.name.length <= 14 ? `<span class="nw">「${esc(p.name)}」を</span>` : `「${esc(p.name)}」を`}<br><span class="nw">${HALL_NAME}に</span><span class="nw">認定しました</span>`, text: `<b class="pop-count">${hallCount()}</b><small> / ${HALL_MAX}軒</small>` });
   };
   $('#dDelete').onclick = () => deletePlace(p);
   $$('[data-delvisit]', $('#sheetBody')).forEach((b) => b.onclick = () => deleteVisit(b.dataset.delvisit));
+}
+
+// 詳細シートは開いたまま、うしろの地図・リスト・きろくと 詳細のバッジだけ描き直す
+function renderBehind(p) {
+  renderMap(); renderList(); renderLog();
+  const m = $('#sheetBody .d-meta'); if (!m || S.sheetCtx?.id !== p.id) return;
+  const hb = m.querySelector('.badge.hall');
+  if (p.hall_at && !hb) (m.querySelector('.badge.went, .badge.want') || m).insertAdjacentHTML('afterend', `<span class="badge hall"><i class="ti ti-crown"></i>${HALL_NAME}</span>`);
+  if (!p.hall_at && hb) hb.remove();
+}
+// 一覧に出す写真を選ぶ（自分たちの写真 か Google の写真）
+function pickCover(p) {
+  const phs = placePhotos(p.id).slice().reverse();
+  const cur = coverUrl(p.id);
+  const opt = (key, url, label) => `<button class="cover-opt${url === cur ? ' on' : ''}" data-cover="${esc(key)}"><img src="${esc(url)}" alt="">${label ? `<span>${esc(label)}</span>` : ''}</button>`;
+  openSheet(`<div class="sheet-title"><h2>サムネを選ぶ</h2>${closeBtn}</div>
+    <p class="hint" style="margin-top:0">リストや地図やカレンダーに出る写真です。選ばなければ いちばん新しい自分たちの写真 → Google の写真 の順で使います。</p>
+    <div class="cover-grid">${phs.map((ph) => { const v = S.visits.find((x) => x.id === ph.visit_id); return S.photoUrls[ph.path] ? opt(ph.path, S.photoUrls[ph.path], v?.visited_on ? fmtDate(v.visited_on) : '自分の写真') : ''; }).join('')}
+      ${p.photo_url ? opt('google', p.photo_url, 'Google の写真') : ''}</div>
+    <button class="btn ghost block" id="cvBack" style="margin-top:12px"><i class="ti ti-arrow-left"></i>お店にもどる</button>`, { type: 'cover', id: p.id });
+  $('#cvBack').onclick = () => openPlace(p.id);
+  $$('[data-cover]').forEach((b) => b.onclick = async () => {
+    const key = b.dataset.cover;
+    const { error } = await sb.from('places').update({ cover: key }).eq('id', p.id);
+    if (error) { toast('保存できませんでした：' + error.message); return; }
+    p.cover = key; renderMap(); renderList(); renderLog(); openPlace(p.id); toast('サムネを変えました');
+  });
 }
 
 function deletePlace(p) {
@@ -494,7 +568,7 @@ function deleteVisit(vid) {
     if (error) { S.hidden.delete(vid); toast('削除できませんでした'); await loadAll(); return; }
     if (paths.length) await sb.storage.from('photos').remove(paths);
     const rest = S.visits.filter((x) => x.place_id === v.place_id && x.id !== vid && x.score != null)
-      .sort((a, b) => b.visited_on.localeCompare(a.visited_on));
+      .sort((a, b) => (b.visited_on || '').localeCompare(a.visited_on || ''));
     await sb.from('places').update({ score: rest[0]?.score ?? null }).eq('id', v.place_id);
     await loadAll();
   });
@@ -607,7 +681,7 @@ function openPlaceForm(place = null, opts = {}) {
       <label class="field"><span>メモ</span><textarea id="fMemo">${esc(f.memo)}</textarea></label>
       <div class="f-visit" id="fVisit" hidden>
         <div class="section-h"><i class="ti ti-notebook"></i>記録と点数</div>
-        <label class="field"><span>行った日</span><input type="date" id="fvDate" value="${today()}" max="${today()}"></label>
+        ${dateField('fvDate', today())}
         <div class="field"><span>写真</span><div class="pick-grid" id="fvPhotos"></div></div>
         <label class="field"><span>食べたもの</span><input id="fvDishes" placeholder="例：つくね 親子丼"></label>
         <label class="field"><span>ひとこと</span><textarea id="fvComment" placeholder="どうだった？"></textarea></label>
@@ -661,10 +735,11 @@ function openPlaceForm(place = null, opts = {}) {
     const ds = (exifs || await Promise.all(files.map(photoExif))).map((x) => x.date).filter((d) => d && d <= today());
     const cur = $('#fvDate').value;
     const best = [...ds, ...(cur !== today() ? [cur] : [])].sort()[0];
-    if (best) $('#fvDate').value = best;
+    if (best) { setDateMode('fvDate', false); $('#fvDate').value = best; }
   };
   drawPhotos();
   $('#fvDate').onchange = () => { fv.dateTouched = true; };
+  bindDateField('fvDate', () => { fv.dateTouched = true; });
   $('#fvBucket').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     fv.bucket = fv.bucket === b.dataset.b ? null : b.dataset.b;
@@ -976,7 +1051,7 @@ function openPlaceForm(place = null, opts = {}) {
     if (needScore()) {
       const p2 = placeById(res.data.id) || res.data;
       if (editing && placeVisits(p2.id).some((x) => x.score == null) && !fv.files.length) scoreNow(p2.id);
-      else openCompare(p2, { visited_on: $('#fvDate').value || today(), dishes: $('#fvDishes').value, comment: $('#fvComment').value, files: fv.files }, fv.bucket);
+      else openCompare(p2, { visited_on: dateValue('fvDate'), dishes: $('#fvDishes').value, comment: $('#fvComment').value, files: fv.files }, fv.bucket);
       toast(editing ? '保存しました。点数をつけましょう' : '追加しました。点数をつけましょう');
     }
     else { openPlace(res.data.id); toast(editing ? '保存しました' : '追加しました'); }
@@ -1052,7 +1127,7 @@ function openVisitForm(pid, existing = null) {
       <div class="sheet-title"><h2>${v.id ? '記録をなおす' : '記録をつける'}</h2>${closeBtn}</div>
       <p class="muted" style="margin-top:-6px">${esc(p.name)}</p>
       <div class="form">
-        <label class="field"><span>行った日</span><input type="date" id="vDate" value="${v.visited_on}" max="${today()}"></label>
+        ${dateField('vDate', v.visited_on)}
         <div class="field"><span>写真</span>
           <div class="pick-grid" id="vPhotos">
             ${v.files.map((x, i) => `<div class="ph" style="background-image:url('${x.preview}')"><button type="button" data-rm="${i}" aria-label="写真を外す"><i class="ti ti-x"></i></button></div>`).join('')}
@@ -1069,8 +1144,9 @@ function openVisitForm(pid, existing = null) {
       </div>`, { type: 'visit', id: pid });
     if ($('#vScore')) $('#vScore').oninput = (e) => { v.score = Number(e.target.value); $('#vScoreVal').textContent = v.score; };
     if ($('#vKeep')) $('#vKeep').onclick = () => { keep(); saveVisit(p, v, v.score ?? null, $('#vKeep')); };
-    const keep = () => { v.visited_on = $('#vDate').value || today(); v.dishes = $('#vDishes').value; v.comment = $('#vComment').value; };
+    const keep = () => { v.visited_on = dateValue('vDate'); v.dishes = $('#vDishes').value; v.comment = $('#vComment').value; };
     $('#vDate').onchange = () => { v.dateTouched = true; };
+    bindDateField('vDate', () => { v.dateTouched = true; });
     $('#vFile').onchange = async (e) => {
       keep();
       const files = [...e.target.files];
@@ -1510,17 +1586,95 @@ function openRec(id) {
 })();
 
 /* ---------- 思い出 ---------- */
+/* ---------- きろく（レシピ帖と同じカレンダー：外食＋レシピ帖の家ごはん） ---------- */
+$$('#logTab button').forEach((b) => b.addEventListener('click', () => {
+  S.logTab = b.dataset.v; $$('#logTab button').forEach((x) => x.classList.toggle('on', x === b)); renderLog();
+}));
+function renderLog() {
+  $('#calBody').hidden = S.logTab !== 'cal'; $('#memBody').hidden = S.logTab !== 'mem'; $('#hallBody').hidden = S.logTab !== 'hall';
+  if (S.logTab === 'cal') renderCal(); else if (S.logTab === 'mem') renderMemories(); else renderHall();
+}
+function mealsByDay() {
+  const m = {};
+  const add = (d, x) => { if (!d) return; (m[d] = m[d] || []).push(x); };   // 日付なしの記録はカレンダーに出さない
+  for (const v of S.visits) {
+    if (S.hidden.has(v.id)) continue;
+    const p = placeById(v.place_id); if (!p || S.hidden.has(p.id)) continue;
+    const ph = visitPhotos(v.id)[0];
+    add(v.visited_on, { type: 'out', title: p.name, pid: p.id, sub: [p.genre, (v.dishes || []).join('・')].filter(Boolean).join(' · '), score: v.score, photo: ph ? S.photoUrls[ph.path] : coverUrl(p.id) });
+  }
+  const rById = Object.fromEntries(S.recipes.map((r) => [r.id, r]));
+  for (const c of S.cooks) {
+    const r = rById[c.recipe_id]; if (!r) continue;
+    const path = S.cookPhoto[c.id];
+    add(c.cooked_on, { type: 'home', title: r.title, rid: r.id, score: c.score, photo: (path && S.photoUrls[path]) || r.thumb_url || '' });
+  }
+  return m;
+}
+function renderCal() {
+  const now = new Date();
+  if (!S.calMonth) S.calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const y = S.calMonth.getFullYear(), mo = S.calMonth.getMonth();
+  const meals = mealsByDay();
+  const ds = (d) => `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const first = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate();
+  if (!S.calDay || !S.calDay.startsWith(ds(1).slice(0, 7))) S.calDay = (y === now.getFullYear() && mo === now.getMonth()) ? today() : null;
+  let home = 0, out = 0;
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push('<div class="cal-cell blank"></div>');
+  for (let d = 1; d <= days; d++) {
+    const key = ds(d), list = meals[key] || [];
+    home += list.filter((x) => x.type === 'home').length; out += list.filter((x) => x.type === 'out').length;
+    const pic = (list.find((x) => x.type === 'out' && x.photo) || list.find((x) => x.photo))?.photo;
+    cells.push(`<button class="cal-cell${key === today() ? ' today' : ''}${key === S.calDay ? ' sel' : ''}" data-day="${key}" aria-label="${mo + 1}月${d}日 ${list.length ? list.map((x) => (x.type === 'home' ? '家 ' : '外食 ') + x.title).join('、') : 'きろくなし'}">
+      <span class="d">${d}</span>${pic ? `<span class="pic" style="background-image:url('${esc(pic)}')"></span>` : ''}
+      <span class="dots">${list.slice(0, 4).map((x) => `<i class="${x.type}"></i>`).join('')}</span></button>`);
+  }
+  const sel = S.calDay ? (meals[S.calDay] || []) : null;
+  $('#calBody').innerHTML = `
+    <div class="cal-head">
+      <button class="icon-btn" id="calPrev" aria-label="前の月"><i class="ti ti-chevron-left"></i></button>
+      <b>${y}年${mo + 1}月</b>
+      <button class="icon-btn" id="calNext" aria-label="次の月"><i class="ti ti-chevron-right"></i></button>
+      <span class="grow"></span>
+      <span class="cal-legend"><span><i class="out"></i>外食 ${out}</span><span><i class="home"></i>家 ${home}</span></span>
+    </div>
+    <div class="cal-grid">${'日月火水木金土'.split('').map((w) => `<div class="cal-w">${w}</div>`).join('')}${cells.join('')}</div>
+    ${sel ? `<div class="section-h">${fmtDate(S.calDay)}</div>
+      <div class="stack">${sel.length ? sel.map((x) => x.type === 'out'
+        ? `<button class="rcard" data-pid="${x.pid}"><div class="thumb went" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-building-store"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">外食${x.sub ? ' · ' + esc(x.sub) : ''}</div></div>${x.score != null ? `<span class="score">${x.score}<small>点</small></span>` : ''}</button>`
+        : `<a class="rcard" href="recipe/?r=${encodeURIComponent(x.rid)}"><div class="thumb home" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-tools-kitchen-2"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">家ごはん（レシピ帖）</div></div>${x.score != null ? `<span class="score home">${x.score}<small>点</small></span>` : ''}</a>`).join('')
+        : '<p class="muted small">この日のきろくはありません。お店に行ったら、お店の画面の「行った！記録する」から残せます。</p>'}</div>` : ''}`;
+  $('#calPrev').onclick = () => { S.calMonth = new Date(y, mo - 1, 1); S.calDay = null; renderCal(); };
+  $('#calNext').onclick = () => { S.calMonth = new Date(y, mo + 1, 1); S.calDay = null; renderCal(); };
+  $$('[data-day]', $('#calBody')).forEach((b) => b.onclick = () => { S.calDay = b.dataset.day; renderCal(); });
+  $$('[data-pid]', $('#calBody')).forEach((b) => b.onclick = () => openPlace(b.dataset.pid));
+}
+// 百名店と点数ランキング（レシピ帖の殿堂と同じ並び）
+function renderHall() {
+  const all = visiblePlaces();
+  const hall = all.filter((p) => p.hall_at).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const rank = all.filter((p) => p.status === 'went' && p.score != null).sort((a, b) => b.score - a.score).slice(0, 30);
+  const sc = (p) => `<div class="score">${p.score ?? ''}<small>${p.score != null ? '点' : ''}</small></div>`;
+  $('#hallBody').innerHTML = `
+    <div class="hall-head"><i class="ti ti-crown"></i><div><b style="font-family:var(--head)">${HALL_NAME}</b><div class="small muted">何度でも行きたい、ふたりの名店。お店の画面から入れられます。</div></div><b style="margin-left:auto;font-size:26px;font-family:var(--head);white-space:nowrap;flex:none">${hall.length}<small style="font-size:13px;color:var(--muted)"> / ${HALL_MAX}</small></b></div>
+    <div class="cards" style="padding:12px 0 0">${hall.map((p) => placeCard(p, sc(p))).join('') || '<div class="empty" style="grid-column:1/-1">まだありません</div>'}</div>
+    <div class="section-h">点数ランキング</div>
+    <div class="cards" style="padding:0">${rank.map((p, i) => `<div class="rank"><span class="no">${i + 1}</span>${placeCard(p, sc(p))}</div>`).join('') || '<div class="empty" style="grid-column:1/-1"><i class="ti ti-trophy"></i>行ったお店に点数をつけると、ここに並びます。</div>'}</div>`;
+  $$('[data-pid]', $('#hallBody')).forEach((b) => b.onclick = () => openPlace(b.dataset.pid));
+}
+
 function renderMemories() {
   const vs = S.visits.filter((v) => !S.hidden.has(v.id) && !S.hidden.has(v.place_id) && placeById(v.place_id))
-    .sort((a, b) => b.visited_on.localeCompare(a.visited_on) || b.created_at.localeCompare(a.created_at));
+    .sort((a, b) => (b.visited_on || '').localeCompare(a.visited_on || '') || b.created_at.localeCompare(a.created_at));
   if (!vs.length) { $('#memBody').innerHTML = '<div class="empty"><i class="ti ti-photo-heart"></i>行ったお店を記録するとここに思い出が並びます</div>'; return; }
   const groups = {};
-  vs.forEach((v) => { const [y, m] = v.visited_on.split('-'); (groups[`${y}年${Number(m)}月`] ||= []).push(v); });
+  vs.forEach((v) => { const k = v.visited_on ? (([y, m]) => `${y}年${Number(m)}月`)(v.visited_on.split('-')) : '日付なし'; (groups[k] ||= []).push(v); });
   $('#memBody').innerHTML = Object.entries(groups).map(([k, list]) => `
     <div class="month"><h3>${k}</h3>${list.map((v) => {
       const p = placeById(v.place_id); const phs = visitPhotos(v.id).slice(0, 6);
       return `<button class="mem" data-pid="${p.id}">
-        <div class="row gap8"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${fmtDate(v.visited_on)}${p.genre ? ' · ' + esc(p.genre) : ''}</div></div>
+        <div class="row gap8"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${v.visited_on ? fmtDate(v.visited_on) : '日付なし'}${p.genre ? ' · ' + esc(p.genre) : ''}</div></div>
         ${v.score != null ? `<div class="score">${v.score}<small>点</small></div>` : ''}</div>
         ${v.comment ? `<div style="margin-top:4px">${esc(v.comment)}</div>` : ''}
         ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(S.photoUrls[ph.path] || '')}" alt="">`).join('')}</div>` : ''}

@@ -135,13 +135,18 @@ async function start(user) {
   const share = sessionStorage.getItem('recipe-share');
   sessionStorage.removeItem('recipe-share');
   if (share) openAdd(share);
+  const want = sessionStorage.getItem('recipe-open'); sessionStorage.removeItem('recipe-open');
+  if (want && recipeById(want)) openRecipe(want);
 }
 
 // 共有ボタンから ?share=… で開かれたら 中身をとっておく
 (() => {
   const q = new URLSearchParams(location.search);
   const share = [q.get('share'), q.get('text'), q.get('url')].filter(Boolean).join('\n').trim();
-  if (share) { sessionStorage.setItem('recipe-share', share.slice(0, 3000)); history.replaceState(null, '', location.pathname); }
+  const open = (q.get('r') || '').trim();
+  if (/^[\w-]{8,}$/.test(open)) sessionStorage.setItem('recipe-open', open);
+  if (share) sessionStorage.setItem('recipe-share', share.slice(0, 3000));
+  if (share || open) history.replaceState(null, '', location.pathname);
 })();
 
 /* ---------- データ ---------- */
@@ -431,7 +436,7 @@ function mealsByDay() {
   const pById = Object.fromEntries(S.places.map((p) => [p.id, p]));
   for (const v of S.visits) {
     const p = pById[v.place_id]; if (!p) continue;
-    add(v.visited_on, { type: 'out', title: p.name, sub: [p.genre, (v.dishes || []).join('・')].filter(Boolean).join(' · '), score: v.score });
+    add(v.visited_on, { type: 'out', title: p.name, pid: p.id, sub: [p.genre, (v.dishes || []).join('・')].filter(Boolean).join(' · '), score: v.score, photo: p.photo_url || '' });
   }
   return m;
 }
@@ -467,7 +472,7 @@ function renderCal() {
     ${sel ? `<div class="section-h">${fmtDate(S.calDay)}</div>
       <div class="stack">${sel.length ? sel.map((x) => x.type === 'home'
         ? `<button class="rcard" data-open="${x.rid}"><div class="thumb" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-tools-kitchen-2"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">家ごはん</div></div>${x.score != null ? `<span class="score">${x.score}<small>点</small></span>` : ''}</button>`
-        : `<a class="rcard out" href="../" style="text-decoration:none;color:inherit"><div class="thumb out"><i class="ti ti-building-store"></i></div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">外食${x.sub ? ' · ' + esc(x.sub) : ''}（おみせ帖）</div></div>${x.score != null ? `<span class="score out">${x.score}<small>点</small></span>` : ''}</a>`).join('')
+        : `<a class="rcard out" href="../?p=${encodeURIComponent(x.pid)}" style="text-decoration:none;color:inherit"><div class="thumb out" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-building-store"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">外食${x.sub ? ' · ' + esc(x.sub) : ''}（おみせ帖）</div></div>${x.score != null ? `<span class="score out">${x.score}<small>点</small></span>` : ''}</a>`).join('')
         : '<p class="muted small">この日のきろくはありません。家で作ったら、レシピの画面の「作った！」から残せます。</p>'}</div>` : ''}`;
   $('#calPrev').onclick = () => { S.calMonth = new Date(y, mo - 1, 1); S.calDay = null; renderCal(); };
   $('#calNext').onclick = () => { S.calMonth = new Date(y, mo + 1, 1); S.calDay = null; renderCal(); };
