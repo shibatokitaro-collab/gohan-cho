@@ -144,3 +144,9 @@ select cron.schedule(
 
 -- サムネに使うもの（'video' か 完成写真の path。空なら いちばん新しい完成写真）
 alter table public.recipes add column if not exists cover text;
+
+-- 食べたいレベル（まだ作っていないレシピに ひとりずつ星1〜5）。{ ユーザーid: 星 }
+alter table public.recipes add column if not exists want_stars jsonb;
+
+-- 作った日を覚えていない記録は日付なし
+alter table public.cooks alter column cooked_on drop not null;

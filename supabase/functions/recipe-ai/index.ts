@@ -440,9 +440,11 @@ async function ytSearch(q: string) {
 
 // ふたりの好み（点数・作りたい・見送った）
 async function taste() {
-  const rs = await db('recipes?select=title,score,status,hall_at&order=updated_at.desc&limit=300');
+  const rs = await db('recipes?select=title,score,status,hall_at,want_stars&order=updated_at.desc&limit=300');
   const liked = rs.filter((r: any) => r.hall_at || (r.status === 'made' && (r.score ?? 0) >= 70)).slice(0, 25).map((r: any) => r.title + (r.score != null ? '（' + r.score + '点）' : ''));
-  const want = rs.filter((r: any) => r.status === 'want').slice(0, 15).map((r: any) => r.title);
+  // 食べたいレベル（星）が高いものを先に、星を書き添える
+  const stars = (r: any) => { const v = Object.values(r.want_stars || {}).map(Number).filter((n) => n > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+  const want = rs.filter((r: any) => r.status === 'want').sort((a: any, b: any) => stars(b) - stars(a)).slice(0, 15).map((r: any) => r.title + (stars(r) ? '（食べたい★' + Math.round(stars(r) * 10) / 10 + '）' : ''));
   const no = rs.filter((r: any) => r.status === 'skipped' || (r.score != null && r.score < 40)).slice(0, 25).map((r: any) => r.title);
   return { liked, want, no, recent: await recentMeals() };
 }

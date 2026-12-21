@@ -392,3 +392,14 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .cook-timer i{flex:none}
 .cook-timer b{font-variant-numeric:tabular-nums}
 .cook-timer .x{display:inline-flex;align-items:center;gap:2px;margin-left:2px;padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.08);font-size:13px}
+
+/* 食べたいレベル（星） */
+.want-stars{margin:4px 0 12px;padding:10px 12px;border-radius:14px;background:var(--card)}
+.ws-label{font-size:12px;font-weight:700;color:var(--muted)}
+.ws-row{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.ws-star{width:44px;height:44px;display:grid;place-items:center;font-size:28px;color:#d9cfb8;background:none;padding:0}
+.ws-star.on{color:var(--gold,#e0a526)}
+.ws-me{margin-left:6px;font-weight:700;font-size:14px}
+.ws-other{font-size:13px;color:var(--muted);margin-top:2px}
+.ws-mini{color:var(--gold,#e0a526);letter-spacing:1px}
+.ws-mini span{color:#d9cfb8}

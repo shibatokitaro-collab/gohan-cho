@@ -269,8 +269,8 @@ function renderHome() {
   bindOpen($('#view-home'));
 }
 function rcard(r, right = '', note = '') {
-  const n = recipeCooks(r.id).length;
-  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? 'おすすめ' : 'まだ作ってない', r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
+  const n = recipeCooks(r.id).length, st = wantAvg(r);
+  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? 'おすすめ' : 'まだ作ってない',  !n && st ? `食べたい★${Math.round(st * 10) / 10}` : "", r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
   return `<button class="rcard" data-open="${r.id}">${thumb(r)}<div class="info"><div class="name">${r.hall_at ? '<i class="ti ti-crown" style="color:var(--gold)"></i> ' : ''}${esc(r.title)}</div><div class="meta">${esc(meta)}</div>${note ? `<div class="note">${esc(note)}</div>` : ''}</div>${right}</button>`;
 }
 function bindOpen(root) { $$('[data-open]', root).forEach((b) => b.onclick = () => openRecipe(b.dataset.open)); }
@@ -400,6 +400,7 @@ function renderList() {
     score: (a, b) => (b.score ?? -1) - (a.score ?? -1),
     quick: (a, b) => (a.minutes ?? 999) - (b.minutes ?? 999),
     cooked: (a, b) => lastCooked(b.id).localeCompare(lastCooked(a.id)),
+    stars: (a, b) => wantAvg(b) - wantAvg(a) || b.created_at.localeCompare(a.created_at),
   }[S.listSort];
   list.sort(by);
   $('#listBody').innerHTML = list.length ? list.map((r) => rcard(r, r.score != null ? `<span class="score">${r.score}<small>点</small></span>` : '')).join('')
@@ -417,7 +418,7 @@ function renderLog() {
 }
 function mealsByDay() {
   const m = {};
-  const add = (d, x) => { (m[d] = m[d] || []).push(x); };
+  const add = (d, x) => { if (!d) return; (m[d] = m[d] || []).push(x); }; // 日付なしの記録はカレンダーに出さない
   for (const c of S.cooks) {
     if (S.hidden.has(c.id)) continue;
     const r = recipeById(c.recipe_id); if (!r || S.hidden.has(r.id)) continue;
@@ -512,6 +513,7 @@ function openRecipe(id) {
       ${r.status !== 'inbox' ? `<button class="d-score" id="dScore">${r.score != null ? `<div class="score">${r.score}</div><div class="lbl">ふたりの点数</div>` : `<div class="score" style="font-size:22px;color:var(--muted)">－</div><div class="lbl">まだ点数なし</div>`}</button>` : ''}
     </div>
     <div class="d-meta d-badges">${badgesHtml(r)}</div>
+    ${cooks.length ? '' : `<div class="want-stars" id="dStars">${starsHtml(r)}</div>`}
     ${r.why && r.status === 'inbox' ? `<div class="why-box"><i class="ti ti-sparkles"></i> ${esc(r.why)}</div>` : ''}
     ${r.source_url ? `<a class="btn line sm" href="${esc(r.source_url)}" target="_blank" rel="noopener"><i class="ti ti-${srcIcon}"></i>元の${r.source === 'youtube' ? '動画' : '投稿'}を見る</a>` : ''}
     <div class="section-h row between"><span>材料 <span class="muted small">${esc(r.servings || '')}</span></span>${main.length ? `<span class="small" style="color:var(--green-ink);font-weight:700">家にある ${main.length - missing.length} / ${main.length}</span>` : ''}</div>
@@ -524,7 +526,7 @@ function openRecipe(id) {
     ${r.status === 'inbox' ? `<div class="btn-pair" style="margin-top:16px"><button class="btn line" id="dSkip">見送る</button><button class="btn primary" id="dWant"><i class="ti ti-bookmark-plus"></i>作りたいに入れる</button></div>` : `
     <div class="section-h">作った記録</div>
     ${cooks.map((c) => `<div class="cookrec">
-        <div class="row between"><b>${fmtDate(c.cooked_on)}</b><span class="row gap8">${c.score != null ? `<b style="color:var(--green)">${c.score}点</b>` : ''}<button class="icon-btn" data-editcook="${c.id}" aria-label="この記録をなおす" style="width:36px;height:36px;font-size:18px"><i class="ti ti-pencil"></i></button></span></div>
+        <div class="row between"><b>${c.cooked_on ? fmtDate(c.cooked_on) : '日付なし'}</b><span class="row gap8">${c.score != null ? `<b style="color:var(--green)">${c.score}点</b>` : ''}<button class="icon-btn" data-editcook="${c.id}" aria-label="この記録をなおす" style="width:36px;height:36px;font-size:18px"><i class="ti ti-pencil"></i></button></span></div>
         ${c.arrange ? `<div class="small muted">変えたところ：${esc(c.arrange)}</div>` : ''}
         ${c.comment ? `<div style="margin-top:2px">${esc(c.comment)}</div>` : ''}
         ${cookPhotos(c.id).length ? `<div class="photos">${cookPhotos(c.id).map((p) => `<img src="${esc(S.photoUrls[p.path] || '')}" alt="" loading="lazy">`).join('')}</div>` : ''}
@@ -559,6 +561,7 @@ function openRecipe(id) {
   const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
   if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
+  bindStars(r);
   if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
   S.openId = id;
   $$('[data-vt]', $('#sheetBody')).forEach((b) => b.onclick = () => playVideo(r.video_id, Number(b.dataset.vt)));
@@ -764,6 +767,26 @@ function pickCover(r) {
   });
 }
 
+// 食べたいレベル：まだ作っていないレシピに ひとりずつ星1〜5（同じ星をもう一度押すと消える）
+function wantAvg(r) { const v = Object.values(r.want_stars || {}).map(Number).filter((n) => n > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; }
+function starsHtml(r) {
+  const ws = r.want_stars || {}, mine = Number(ws[S.user.id]) || 0;
+  const others = Object.entries(ws).filter(([u, n]) => u !== S.user.id && n > 0);
+  return `<div class="ws-label">食べたいレベル</div>
+    <div class="ws-row" role="radiogroup" aria-label="食べたいレベル">${[1, 2, 3, 4, 5].map((n) => `<button class="ws-star${n <= mine ? ' on' : ''}" data-star="${n}" role="radio" aria-checked="${n === mine}" aria-label="星${n}"><i class="ti ti-star${n <= mine ? '-filled' : ''}"></i></button>`).join('')}
+      <span class="ws-me">${mine ? ['', 'ちょっと', 'まあまあ', '食べたい', 'かなり食べたい', 'すごく食べたい！'][mine] : '星を押してね'}</span></div>
+    ${others.map(([u, n]) => `<div class="ws-other">${esc(personName(u))}：<span class="ws-mini">${'★'.repeat(n)}<span>${'★'.repeat(5 - n)}</span></span></div>`).join('')}`;
+}
+function bindStars(r) {
+  $$('[data-star]', $('#dStars') || document.createElement('div')).forEach((b) => b.onclick = async () => {
+    const n = Number(b.dataset.star), ws = { ...(r.want_stars || {}) };
+    if (Number(ws[S.user.id]) === n) delete ws[S.user.id]; else ws[S.user.id] = n;
+    r.want_stars = ws; $('#dStars').innerHTML = starsHtml(r); bindStars(r);
+    const { error } = await sb.from('recipes').update({ want_stars: ws }).eq('id', r.id);
+    if (error) toast('保存できませんでした：' + error.message); else renderAll();
+  });
+}
+
 function badgesHtml(r) {
   const n = S.cooks.filter((c) => c.recipe_id === r.id && !S.hidden.has(c.id)).length;
   return [
@@ -942,7 +965,8 @@ function openCookForm(rid, existing = null) {
     openSheet(`<div class="sheet-title"><h2>${v.id ? '記録をなおす' : '作った！'}</h2>${closeBtn}</div>
       <p class="muted" style="margin-top:-6px">${esc(r.title)}</p>
       <div class="form">
-        <label class="field"><span>作った日</span><input type="date" id="cDate" value="${v.cooked_on}" max="${today()}"></label>
+        <div class="field"><span>作った日</span><input type="date" id="cDate" value="${v.cooked_on || ''}" max="${today()}" ${v.cooked_on ? '' : 'hidden'}>
+          <label class="row gap8 small" style="margin-top:6px"><input type="checkbox" id="cNoDate" ${v.cooked_on ? '' : 'checked'}>いつ作ったか覚えていない（日付なし）</label></div>
         <div class="field"><span>写真</span><div class="pick-grid">
           ${v.files.map((x, i) => `<div class="ph" style="background-image:url('${x.preview}')"><button type="button" data-rm="${i}" aria-label="写真を外す"><i class="ti ti-x"></i></button></div>`).join('')}
           <label class="pick-add"><i class="ti ti-camera-plus"></i><input type="file" accept="image/*" multiple hidden id="cFile"></label></div></div>
@@ -955,7 +979,8 @@ function openCookForm(rid, existing = null) {
           <button class="btn ghost block" id="cNoScore">点数なしで保存</button>`}
         ${v.id ? '<button class="btn ghost block" id="cDel"><i class="ti ti-trash"></i>この記録を消す</button>' : ''}
       </div>`, { type: 'cook', id: rid });
-    const keep = () => { v.cooked_on = $('#cDate').value || today(); v.comment = $('#cComment').value; v.arrange = $('#cArrange').value; };
+    const keep = () => { v.cooked_on = $('#cNoDate').checked ? null : ($('#cDate').value || today()); v.comment = $('#cComment').value; v.arrange = $('#cArrange').value; };
+    $('#cNoDate').onchange = (e) => { const d = $('#cDate'); d.hidden = e.target.checked; if (!e.target.checked && !d.value) d.value = today(); };
     if ($('#cScore')) $('#cScore').oninput = (e) => { v.score = Number(e.target.value); $('#cScoreVal').textContent = v.score; };
     if ($('#cKeep')) $('#cKeep').onclick = () => { keep(); saveCook(r, v, v.score ?? null, $('#cKeep')); };
     $('#cFile').onchange = (e) => { keep(); [...e.target.files].forEach((file) => v.files.push({ file, preview: URL.createObjectURL(file) })); render(); };
