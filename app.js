@@ -242,7 +242,31 @@ async function loadAll() {
   S.cookPhoto = {}; (hp.error ? [] : hp.data).forEach((x) => { if (x.cook_id && !S.cookPhoto[x.cook_id]) S.cookPhoto[x.cook_id] = x.path; });
   await signPhotos();
   renderAll();
-  tbFill();
+  tbFill().finally(photoFill);
+}
+
+// Google の写真がないお店（自分で検索して追加したお店）に 写真を1枚ずつ取ってくる（ひらくたびに10軒まで。見つからなかった店は覚えておいて もう聞かない）
+let photoRunning = false;
+async function photoFill() {
+  if (photoRunning || !S.user) return;
+  photoRunning = true; let changed = false;
+  try {
+    const tried = new Set(JSON.parse(localStorage.getItem('omise-photo-tried') || '[]'));
+    const todo = S.places.filter((p) => !p.photo_url && !tried.has(p.id) && p.name).slice(0, 10);
+    for (const p of todo) {
+      try {
+        const r = await findPlace({ action: 'photo', name: p.name, lat: p.lat ?? undefined, lng: p.lng ?? undefined });
+        if (r?.url) {
+          const patch = { photo_url: r.url, photo_by: r.by || null };
+          const { error } = await sb.from('places').update(patch).eq('id', p.id);
+          if (!error) { Object.assign(p, patch); changed = true; continue; }
+        }
+        tried.add(p.id);
+      } catch { /* 通信できないときは 次にひらいたときにまた */ break; }
+    }
+    localStorage.setItem('omise-photo-tried', JSON.stringify([...tried].slice(-500)));
+  } finally { photoRunning = false; }
+  if (changed) { renderMap(); renderList(); renderLog(); }
 }
 
 /* ---------- 食べログ（スコア・予約可否・営業時間） ---------- */

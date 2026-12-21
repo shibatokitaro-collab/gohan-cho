@@ -348,6 +348,27 @@ Deno.serve(async (req) => {
       if (!s) return json({ url: '' });
       return json({ url: s.url, score: s.score ?? null, reserve: s.reserve ?? '', reservation: s.reservation ?? null, closed_days: s.closed_days, hours: s.hours });
     }
+    if (b.action === 'photo') {
+      // 写真のないお店に Google の写真を1枚だけ（一覧のサムネ用）
+      const name = String(b.name ?? '').trim().slice(0, 80);
+      if (!name) return json({});
+      const body: Record<string, unknown> = { textQuery: name, languageCode: 'ja', regionCode: 'JP', pageSize: 1 };
+      if (typeof b.lat === 'number' && typeof b.lng === 'number') body.locationBias = { circle: { center: { latitude: b.lat, longitude: b.lng }, radius: 300 } };
+      const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'places.displayName,places.photos' },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) return json({});
+      const p = (await r.json()).places?.[0];
+      const ph = p?.photos?.[0];
+      if (!p || !ph || !sameName(p.displayName?.text ?? '', name)) return json({});
+      try {
+        const q = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
+        const u = (await q.json()).photoUri;
+        return json(u ? { url: u, by: ph.authorAttributions?.[0]?.displayName ?? '' } : {});
+      } catch { return json({}); }
+    }
     if (b.action === 'about') {
       // おすすめのカードを開いたときだけ：評価・営業時間・紹介文・口コミ・写真を数枚
       const name = String(b.name ?? '').trim().slice(0, 80);
