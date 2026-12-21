@@ -403,3 +403,6 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .ws-other{font-size:13px;color:var(--muted);margin-top:2px}
 .ws-mini{color:var(--gold,#e0a526);letter-spacing:1px}
 .ws-mini span{color:#d9cfb8}
+.cover-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cover-grid.three .cover-opt img{aspect-ratio:16/9}
+.seg button{white-space:nowrap}
