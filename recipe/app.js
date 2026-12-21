@@ -272,7 +272,7 @@ function renderHome() {
 }
 function rcard(r, right = '', note = '') {
   const n = recipeCooks(r.id).length, st = wantAvg(r);
-  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? 'おすすめ' : 'まだ作ってない',  !n && st ? `食べたい★${Math.round(st * 10) / 10}` : "", r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
+  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? 'おすすめ' : 'まだ作ってない',  !n && st ? `食べたい★${Math.round(st)}` : "", r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
   return `<button class="rcard" data-open="${r.id}">${thumb(r)}<div class="info"><div class="name">${r.hall_at ? '<i class="ti ti-crown" style="color:var(--gold)"></i> ' : ''}${esc(r.title)}</div><div class="meta">${esc(meta)}</div>${note ? `<div class="note">${esc(note)}</div>` : ''}</div>${right}</button>`;
 }
 function bindOpen(root) { $$('[data-open]', root).forEach((b) => b.onclick = () => openRecipe(b.dataset.open)); }
@@ -788,26 +788,23 @@ function pickCover(r) {
   });
 }
 
-// 食べたいレベル：まだ作っていないレシピに ひとりずつ星1〜5（同じ星をもう一度押すと消える）
+// 食べたいレベル：まだ作っていないレシピに ふたりで1つの星1〜5（どちらが押しても同じ星。同じ星をもう一度押すと消える）
+// 保存は want_stars = { _: 星 }（前に ひとりずつ付けた星は平均して引き継ぐ）
 function wantAvg(r) { const v = Object.values(r.want_stars || {}).map(Number).filter((n) => n > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; }
 function starsHtml(r) {
-  const ws = r.want_stars || {}, mine = Number(ws[S.user.id]) || 0;
-  const others = Object.entries(ws).filter(([u, n]) => u !== S.user.id && n > 0);
-  return `<div class="ws-label">食べたいレベル</div>
-    <div class="ws-row" role="radiogroup" aria-label="食べたいレベル">${[1, 2, 3, 4, 5].map((n) => `<button class="ws-star${n <= mine ? ' on' : ''}" data-star="${n}" role="radio" aria-checked="${n === mine}" aria-label="星${n}"><i class="ti ti-star${n <= mine ? '-filled' : ''}"></i></button>`).join('')}
-      <span class="ws-me">${mine ? ['', 'ちょっと', 'まあまあ', '食べたい', 'かなり食べたい', 'すごく食べたい！'][mine] : '星を押してね'}</span></div>
-    ${others.map(([u, n]) => `<div class="ws-other">${esc(personName(u))}：<span class="ws-mini">${'★'.repeat(n)}<span>${'★'.repeat(5 - n)}</span></span></div>`).join('')}`;
+  const cur = Math.round(wantAvg(r));
+  return `<div class="ws-label">ふたりの食べたいレベル</div>
+    <div class="ws-row" role="radiogroup" aria-label="食べたいレベル">${[1, 2, 3, 4, 5].map((n) => `<button class="ws-star${n <= cur ? ' on' : ''}" data-star="${n}" role="radio" aria-checked="${n === cur}" aria-label="星${n}"><i class="ti ti-star${n <= cur ? '-filled' : ''}"></i></button>`).join('')}
+      <span class="ws-me">${cur ? ['', 'ちょっと', 'まあまあ', '食べたい', 'かなり食べたい', 'すごく食べたい！'][cur] : '星を押してね'}</span></div>`;
 }
 function bindStars(r) {
   $$('[data-star]', $('#dStars') || document.createElement('div')).forEach((b) => b.onclick = async () => {
-    const n = Number(b.dataset.star), ws = { ...(r.want_stars || {}) };
-    if (Number(ws[S.user.id]) === n) delete ws[S.user.id]; else ws[S.user.id] = n;
+    const n = Number(b.dataset.star), ws = Math.round(wantAvg(r)) === n ? {} : { _: n };
     r.want_stars = ws; $('#dStars').innerHTML = starsHtml(r); bindStars(r);
     const { error } = await sb.from('recipes').update({ want_stars: ws }).eq('id', r.id);
     if (error) toast('保存できませんでした：' + error.message); else renderAll();
   });
 }
-
 function badgesHtml(r) {
   const n = S.cooks.filter((c) => c.recipe_id === r.id && !S.hidden.has(c.id)).length;
   return [
