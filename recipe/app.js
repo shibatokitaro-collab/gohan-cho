@@ -37,6 +37,7 @@ const recipePhotos = (rid) => S.photos.filter((p) => p.recipe_id === rid && !S.h
 const coverUrl = (r) => {
   if (r.cover === 'video' && r.thumb_url) return r.thumb_url;
   if (r.cover === 'art' && r.art_cover && S.photoUrls[r.art_cover]) return S.photoUrls[r.art_cover];
+  if (r.cover?.startsWith('yt:') && r.video_id) return `https://i.ytimg.com/vi/${r.video_id}/${r.cover.slice(3)}.jpg`;
   if (r.cover && S.photoUrls[r.cover] && recipePhotos(r.id).some((p) => p.path === r.cover)) return S.photoUrls[r.cover];
   // 写真がなければ、ChatGPT で描いたサムネの絵 → 動画のサムネ
   const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || (r.art_cover && S.photoUrls[r.art_cover]) || r.thumb_url || '';
@@ -508,7 +509,7 @@ function openRecipe(id) {
   const srcIcon = r.source === 'youtube' ? 'brand-youtube' : r.source === 'instagram' ? 'brand-instagram' : 'link';
   openSheet(`
     <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? 'おすすめ' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span>${closeBtn}</div>
-    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}${recipePhotos(id).length || (r.art_cover && r.thumb_url) ? '<button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button>' : r.art_cover ? '' : '<button class="hero-pick" id="dArtCover"><i class="ti ti-brush"></i>サムネを絵にする</button>'}</div>
+    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}<button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button></div>
     <div class="d-head">
       <div class="grow"><h2>${esc(r.title)}</h2>
         <div class="muted small">${esc([r.creator && `${r.creator}${r.source === 'youtube' ? '（YouTube）' : r.source === 'instagram' ? '（インスタ）' : ''}`, r.minutes && `${r.minutes}分`, r.servings].filter(Boolean).join(' · '))}</div></div>
@@ -565,7 +566,6 @@ function openRecipe(id) {
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
   bindStars(r);
   if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
-  if ($('#dArtCover')) $('#dArtCover').onclick = () => gptArt(r);
   S.openId = id;
   $$('[data-vt]', $('#sheetBody')).forEach((b) => b.onclick = () => playVideo(r.video_id, Number(b.dataset.vt)));
   if ($('#dHall')) $('#dHall').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).hall_at; flip(b, on, '殿堂入り中', '殿堂入りにする'); await setRecipe(id, { hall_at: on ? new Date().toISOString() : null }, on ? `${HALL_NAME}に入りました` : '殿堂から外しました'); refreshBadge(); };
@@ -769,25 +769,54 @@ async function cutPanels(r, file, g0, mode) {
   show();
 }
 
-// サムネを選ぶ：完成写真のどれか、または元の動画のサムネ
-function pickCover(r) {
+// サムネを選ぶ：完成写真 / 絵・画像 / 動画の場面（YouTube が用意している 動画の1/4・半分・3/4 あたりの3コマ）/ 元の動画のサムネ
+const ytFrame = (vid, k) => `https://i.ytimg.com/vi/${vid}/${k}.jpg`;
+async function ytFrames(vid) {
+  // 高画質（maxres1〜3）がない動画は hq1〜3 を使う
+  const ok = (u) => new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth > 200); i.onerror = () => res(false); i.src = u; });
+  const out = [];
+  for (const n of [1, 2, 3]) { if (await ok(ytFrame(vid, 'maxres' + n))) out.push('maxres' + n); else if (await ok(ytFrame(vid, 'hq' + n))) out.push('hq' + n); }
+  return out;
+}
+async function pickCover(r) {
   const photos = recipePhotos(r.id).slice().reverse();
+  const vid = r.source === 'youtube' && r.video_id ? r.video_id : '';
   const cur = r.cover || (photos[0] ? photos[0].path : r.art_cover ? 'art' : 'video');
   const opt = (key, url, label) => `<button class="cover-opt${key === cur ? ' on' : ''}" data-cover="${esc(key)}"><img src="${esc(url)}" alt="">${label ? `<span>${esc(label)}</span>` : ''}</button>`;
-  openSheet(`<div class="sheet-title"><h2>サムネを選ぶ</h2>${closeBtn}</div>
-    <p class="hint" style="margin-top:0">一覧やカレンダーに出る写真です。選ばなければ、いちばん新しい完成写真になります。</p>
-    <div class="cover-grid">${photos.map((p) => opt(p.path, S.photoUrls[p.path] || '', fmtDate(S.cooks.find((c) => c.id === p.cook_id)?.cooked_on || p.created_at?.slice(0, 10)))).join('')}
-      ${r.art_cover && S.photoUrls[r.art_cover] ? opt('art', S.photoUrls[r.art_cover], '描いた絵') : ''}${r.thumb_url ? opt('video', r.thumb_url, '元の動画') : ''}</div>`
-    + `<button class="btn line block" id="cvArt" style="margin-top:12px"><i class="ti ti-brush"></i>${r.art_cover ? 'サムネの絵を作り直す' : 'サムネを絵にする'}</button>`, { type: 'cover' });
-  $('#cvArt').onclick = () => gptArt(r, 'cover');
-  $$('[data-cover]').forEach((b) => b.onclick = async () => {
-    const key = b.dataset.cover;
-    const { error } = await sb.from('recipes').update({ cover: key }).eq('id', r.id);
-    if (error) { toast('保存できませんでした：' + error.message); return; }
-    r.cover = key; renderAll(); openRecipe(r.id); toast('サムネを変えました');
-  });
+  const draw = (frames) => openSheet(`<div class="sheet-title"><h2>サムネを選ぶ</h2>${closeBtn}</div>
+    <p class="hint" style="margin-top:0">一覧やカレンダーに出る写真です。選ばなければ、完成写真 → 絵・画像 → 動画のサムネ の順で使います。</p>
+    <div class="cover-grid">${photos.map((p) => opt(p.path, S.photoUrls[p.path] || '', p.cook_id && S.cooks.find((c) => c.id === p.cook_id)?.cooked_on ? fmtDate(S.cooks.find((c) => c.id === p.cook_id).cooked_on) : '完成写真')).join('')}
+      ${r.art_cover && S.photoUrls[r.art_cover] ? opt('art', S.photoUrls[r.art_cover], '絵・画像') : ''}
+      ${(frames || []).map((k, i) => opt('yt:' + k, ytFrame(vid, k), `動画の場面${i + 1}`)).join('')}
+      ${r.thumb_url ? opt('video', r.thumb_url, '元の動画') : ''}</div>
+    ${vid && frames === null ? '<p class="small muted"><i class="ti ti-loader-2 spin"></i> 動画の場面を探しています</p>' : ''}
+    <div class="btn-pair" style="margin-top:12px"><label class="btn line"><i class="ti ti-photo-plus"></i>画像を選ぶ<input type="file" accept="image/*" id="cvFile" hidden></label>
+      <button class="btn line" id="cvArt"><i class="ti ti-brush"></i>ChatGPTで絵に</button></div>
+    <p class="hint">動画の好きな場面をサムネにしたいときは、その場面でスクリーンショットを撮って「画像を選ぶ」から入れてください。</p>`, { type: 'cover' });
+  const bind = () => {
+    $('#cvArt').onclick = () => gptArt(r, 'cover');
+    $('#cvFile').onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      try {
+        const { blob } = await compress(file, 1280, 0.85);
+        const path = `recipes/${r.id}/steps/${Date.now()}-cover-pick.jpg`;
+        const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+        if (up.error) throw up.error;
+        const { error } = await sb.from('recipes').update({ art_cover: path, cover: 'art' }).eq('id', r.id);
+        if (error) throw error;
+        r.art_cover = path; r.cover = 'art'; await signPhotos(); renderAll(); openRecipe(r.id); toast('サムネを変えました');
+      } catch (err) { toast('保存できませんでした：' + err.message, null, null, 5000); }
+    };
+    $$('[data-cover]').forEach((b) => b.onclick = async () => {
+      const key = b.dataset.cover;
+      const { error } = await sb.from('recipes').update({ cover: key }).eq('id', r.id);
+      if (error) { toast('保存できませんでした：' + error.message); return; }
+      r.cover = key; renderAll(); openRecipe(r.id); toast('サムネを変えました');
+    });
+  };
+  draw(vid ? null : []); bind();
+  if (vid) { const frames = await ytFrames(vid); if (S.sheetCtx?.type === 'cover') { draw(frames); bind(); } }
 }
-
 // 食べたいレベル：まだ作っていないレシピに ふたりで1つの星1〜5（どちらが押しても同じ星。同じ星をもう一度押すと消える）
 // 保存は want_stars = { _: 星 }（前に ひとりずつ付けた星は平均して引き継ぐ）
 function wantAvg(r) { const v = Object.values(r.want_stars || {}).map(Number).filter((n) => n > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; }
