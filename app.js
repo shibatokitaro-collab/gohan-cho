@@ -245,26 +245,28 @@ async function loadAll() {
   tbFill().finally(photoFill);
 }
 
-// Google の写真がないお店（自分で検索して追加したお店）に 写真を1枚ずつ取ってくる（ひらくたびに10軒まで。見つからなかった店は覚えておいて もう聞かない）
+// お店のサムネ用に Google の写真から「料理の写真」を選んでもらう（まだ選んでいないお店だけ。ひらくたびに6軒まで）
+// photo_food：true＝料理の写真 / false＝料理の写真がなかった（外観など） / null＝まだ。見つからなかった店は覚えておいて もう聞かない
 let photoRunning = false;
 async function photoFill() {
   if (photoRunning || !S.user) return;
   photoRunning = true; let changed = false;
   try {
-    const tried = new Set(JSON.parse(localStorage.getItem('omise-photo-tried') || '[]'));
-    const todo = S.places.filter((p) => !p.photo_url && !tried.has(p.id) && p.name).slice(0, 10);
+    const tried = new Set(JSON.parse(localStorage.getItem('omise-food-tried') || '[]'));
+    const todo = S.places.filter((p) => p.photo_food == null && !tried.has(p.id) && p.name && !S.hidden.has(p.id))
+      .sort((a, b) => (a.photo_url ? 1 : 0) - (b.photo_url ? 1 : 0)).slice(0, 6);
     for (const p of todo) {
       try {
         const r = await findPlace({ action: 'photo', name: p.name, lat: p.lat ?? undefined, lng: p.lng ?? undefined });
         if (r?.url) {
-          const patch = { photo_url: r.url, photo_by: r.by || null };
+          const patch = { photo_url: r.url, photo_by: r.by || null, photo_food: !!r.food };
           const { error } = await sb.from('places').update(patch).eq('id', p.id);
           if (!error) { Object.assign(p, patch); changed = true; continue; }
         }
         tried.add(p.id);
       } catch { /* 通信できないときは 次にひらいたときにまた */ break; }
     }
-    localStorage.setItem('omise-photo-tried', JSON.stringify([...tried].slice(-500)));
+    localStorage.setItem('omise-food-tried', JSON.stringify([...tried].slice(-500)));
   } finally { photoRunning = false; }
   if (changed) { renderMap(); renderList(); renderLog(); }
 }

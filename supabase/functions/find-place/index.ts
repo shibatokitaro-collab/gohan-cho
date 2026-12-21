@@ -349,7 +349,7 @@ Deno.serve(async (req) => {
       return json({ url: s.url, score: s.score ?? null, reserve: s.reserve ?? '', reservation: s.reservation ?? null, closed_days: s.closed_days, hours: s.hours });
     }
     if (b.action === 'photo') {
-      // 写真のないお店に Google の写真を1枚だけ（一覧のサムネ用）
+      // 一覧のサムネ用：Google の写真から 料理がいちばんおいしそうに写っている1枚を Gemini に選んでもらう
       const name = String(b.name ?? '').trim().slice(0, 80);
       if (!name) return json({});
       const body: Record<string, unknown> = { textQuery: name, languageCode: 'ja', regionCode: 'JP', pageSize: 1 };
@@ -361,13 +361,44 @@ Deno.serve(async (req) => {
       });
       if (!r.ok) return json({});
       const p = (await r.json()).places?.[0];
-      const ph = p?.photos?.[0];
-      if (!p || !ph || !sameName(p.displayName?.text ?? '', name)) return json({});
-      try {
-        const q = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
-        const u = (await q.json()).photoUri;
-        return json(u ? { url: u, by: ph.authorAttributions?.[0]?.displayName ?? '' } : {});
-      } catch { return json({}); }
+      const phs = (p?.photos ?? []).slice(0, 6);
+      if (!p || !phs.length || !sameName(p.displayName?.text ?? '', name)) return json({});
+      const got: { url: string; by: string; data: string; mime: string }[] = [];
+      for (const ph of phs) {
+        try {
+          const q = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true&key=' + PLACES_KEY);
+          const u = (await q.json()).photoUri; if (!u) continue;
+          // Gemini に見せる用は小さい版（=s400）
+          const img = await fetch(u.replace(/=[^=\/]*$/, '') + '=w400');
+          if (!img.ok) { got.push({ url: u, by: ph.authorAttributions?.[0]?.displayName ?? '', data: '', mime: '' }); continue; }
+          const buf = new Uint8Array(await img.arrayBuffer());
+          let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+          got.push({ url: u, by: ph.authorAttributions?.[0]?.displayName ?? '', data: btoa(bin), mime: img.headers.get('content-type') || 'image/jpeg' });
+        } catch { /* この写真はとばす */ }
+      }
+      if (!got.length) return json({});
+      let pick = -1;
+      const seen = got.map((g, i) => ({ ...g, i })).filter((g) => g.data);
+      if (GEMINI_KEY && seen.length) {
+        const parts: unknown[] = [];
+        seen.forEach((g, k) => { parts.push({ text: '写真' + k }); parts.push({ inline_data: { mime_type: g.mime, data: g.data } }); });
+        parts.push({ text: 'これは飲食店「' + name + '」の写真です。料理や食べ物が大きく おいしそうに写っている写真を1枚選び、その番号を答えてください。お店の外観・看板・店内・メニュー表・人がメインの写真は選ばないでください。料理の写真がなければ -1。' });
+        for (const model of GEMINI_MODELS) {
+          try {
+            const g = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+              body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: { index: { type: 'INTEGER' } }, required: ['index'] } } }),
+            });
+            if (!g.ok) continue;
+            const d = await g.json();
+            const k = JSON.parse(d.candidates?.[0]?.content?.parts?.map((x: any) => x.text ?? '').join('') || '{}').index;
+            if (typeof k === 'number') { pick = k >= 0 && k < seen.length ? seen[k].i : -1; break; }
+          } catch { /* 次のモデル */ }
+        }
+      }
+      const c = got[pick >= 0 ? pick : 0];
+      return json({ url: c.url, by: c.by, food: pick >= 0 });
     }
     if (b.action === 'about') {
       // おすすめのカードを開いたときだけ：評価・営業時間・紹介文・口コミ・写真を数枚
