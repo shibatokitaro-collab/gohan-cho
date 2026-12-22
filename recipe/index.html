@@ -10,13 +10,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="レシピ帖">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612212244">
-<link rel="icon" href="icons/icon-192.png?v=202612212244">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=202612230831">
+<link rel="icon" href="icons/icon-192.png?v=202612230831">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="styles.css?v=202612212244">
+<link rel="stylesheet" href="styles.css?v=202612230831">
 </head>
 <body>
 
@@ -68,6 +68,7 @@
                 <button class="btn primary sm" type="submit" aria-label="追加"><i class="ti ti-plus"></i></button>
               </form>
             </div>
+            <button class="card shop-link" id="shopOpen"><i class="ti ti-shopping-cart"></i><b>買い物リスト</b><span class="muted small grow" id="shopCount"></span><i class="ti ti-chevron-right muted"></i></button>
             <div class="section-h row between"><span>いま作れるレシピ</span><span class="muted small" id="canSub"></span></div>
             <div id="canBody" class="stack"></div>
             <button class="btn line block" id="askIdeas" style="margin-top:10px"><i class="ti ti-sparkles"></i>AI にほかの案も聞く</button>
@@ -142,10 +143,12 @@
 <!-- 料理モード -->
 <div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="料理モード"></div>
 
+<div class="timers timer-bar" id="timerBar" hidden></div>
 <div class="toast" id="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../config.js?v=202612212244"></script>
-<script src="app.js?v=202612212244"></script>
+<script src="../config.js?v=202612230831"></script>
+<script src="tools.js?v=202612230831"></script>
+<script src="app.js?v=202612230831"></script>
 </body>
 </html>

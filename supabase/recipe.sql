@@ -129,6 +129,32 @@ begin
   begin alter publication supabase_realtime add table public.pantry; exception when duplicate_object then null; end;
 end $$;
 
+-- 買い物リスト（ふたりで共有）
+create table if not exists public.shopping (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  qty text,
+  done boolean not null default false,
+  recipe_id uuid references public.recipes(id) on delete set null,
+  created_by uuid default auth.uid() references auth.users(id),
+  created_at timestamptz not null default now()
+);
+alter table public.shopping enable row level security;
+drop policy if exists "two of us" on public.shopping;
+create policy "two of us" on public.shopping for all to authenticated using (true) with check (true);
+grant select, insert, update, delete on public.shopping to authenticated;
+revoke all on public.shopping from anon;
+do $$ begin alter publication supabase_realtime add table public.shopping; exception when duplicate_object then null; end $$;
+
+-- 予約実行の合言葉（外から勝手に動かされないように。値はここで乱数から作り、サーバーだけが読める）
+create table if not exists public.app_secrets (name text primary key, value text not null);
+alter table public.app_secrets enable row level security;
+revoke all on public.app_secrets from anon, authenticated;
+grant select on public.app_secrets to service_role;
+insert into public.app_secrets (name, value)
+  values ('recipe-cron', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+  on conflict (name) do nothing;
+
 -- おすすめ探し：3時間おきに1本だけ動画を見てレシピにする（だれウマの新着は必ず、ほかは好みで選ぶ）
 do $$ begin perform cron.unschedule('recipe-creators'); exception when others then null; end $$;
 select cron.schedule(
@@ -136,7 +162,7 @@ select cron.schedule(
   '41 */3 * * *',
   $$ select net.http_post(
        url := 'https://fmliuxiqpvwvxchfdtww.supabase.co/functions/v1/recipe-ai',
-       headers := '{"Content-Type":"application/json"}'::jsonb,
+       headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-key', (select value from public.app_secrets where name = 'recipe-cron')),
        body := '{"action":"creators"}'::jsonb,
        timeout_milliseconds := 150000
      ) $$

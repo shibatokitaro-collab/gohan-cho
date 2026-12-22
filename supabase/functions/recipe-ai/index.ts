@@ -4,7 +4,7 @@
 // ・fridge   ：冷蔵庫の写真から 食材を読み取る
 // ・suggest  ：家にあるものから 保存したレシピを選び 新しい案も出す
 // ・chat     ：レシピを見ながらの相談
-// ・creators ：おすすめ探し。だれウマの新着は必ず、ほかは目安の人の新着と YouTube 検索から好みで1本選ぶ（予約実行から。ログイン不要だが1日の本数で止める）
+// ・creators ：おすすめ探し。だれウマの新着は必ず、ほかは目安の人の新着と YouTube 検索から好みで1本選ぶ（予約実行から。合言葉 x-cron-key か ログインが必要。1日の本数でも止める）
 // 鍵は Supabase の Secrets：GEMINI_API_KEY（おみせ帖と共通）
 
 const CORS = {
@@ -516,7 +516,7 @@ async function creators(pickId = '') {
 
   const since = new Date(jstToday() + 'T00:00:00+09:00').toISOString();
   const watched = await db('recipe_videos?select=video_id&status=neq.skip&created_at=gte.' + encodeURIComponent(since));
-  if (!pickId && watched.length >= VIDEOS_PER_DAY) return { watched: 0, waiting: must.length, made: 0 };
+  if (watched.length >= VIDEOS_PER_DAY) return { watched: 0, waiting: must.length, made: 0 };
 
   // 見る動画を1本決める：だれウマの新着があればそれ。なければ 候補（目安の人の新着＋検索）から好みで選ぶ
   // だれウマの新着がたまっていても、きょう見た本数が奇数の回は 似た動画探しにまわす（両方が少しずつ届くように）
@@ -575,18 +575,27 @@ async function yomi(b: any) {
   return { texts: texts.map((t: string, i: number) => out[i] && out[i].length < t.length * 3 + 20 ? out[i] : t) };
 }
 
+// 予約実行の合言葉（SQL が作った乱数。app_secrets はサーバーからしか読めない）
+async function isCron(req: Request) {
+  const key = req.headers.get('x-cron-key') ?? '';
+  if (key.length < 32) return false;
+  const rows = await db('app_secrets?select=value&name=eq.recipe-cron');
+  return rows?.[0]?.value === key;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   let b: any = {};
   try { b = await req.json(); } catch { /* 空 */ }
   try {
-    if (b.action === 'creators') return json(await creators(String(b.pick ?? '')));
+    if (b.action === 'creators' && await isCron(req)) return json(await creators());
     // ここから先はログイン中のふたりだけ
     const who = await fetch(SB_URL + '/auth/v1/user', {
       headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '' },
     });
     if (!who.ok) return json({ error: 'ログインが必要です' }, 401);
+    if (b.action === 'creators') return json(await creators(String(b.pick ?? '')));
     if (b.action === 'import') return json(await importRecipe(b));
     if (b.action === 'fridge') return json(await fridge(b));
     if (b.action === 'suggest') return json(await suggest(b));

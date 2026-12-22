@@ -8,6 +8,7 @@ const S = {
   user: null, recipes: [], cooks: [], photos: [], pantry: [], chats: [], profiles: [], visits: [], places: [],
   logTab: 'cal', calMonth: null, calDay: null,
   listFilter: 'all', listSort: 'new', q: '', photoUrls: {}, hidden: new Set(), sheetCtx: null,
+  shop: [], dirty: false, scale: (() => { try { return JSON.parse(localStorage.getItem('recipe-scale')) || {}; } catch { return {}; } })(),
 };
 
 const BUCKETS = {
@@ -78,6 +79,25 @@ function matchRecipe(r, keys = pantryKeys()) {
   return { main, missing };
 }
 
+/* ---------- 何人分にするか（材料の分量だけ計算。レシピそのものは変えない） ---------- */
+function scaled(r) {
+  const base = servingsOf(r.servings), n = S.scale[r.id];
+  if (!base || !n || n === base) return r;
+  return { ...r, servings: `${n}人分`, ingredients: (r.ingredients || []).map((i) => ({ ...i, qty: scaleQty(i.qty, n / base) })) };
+}
+function setScale(r, n) {
+  const base = servingsOf(r.servings); n = Math.max(1, Math.min(12, n));
+  if (n === base) delete S.scale[r.id]; else S.scale[r.id] = n;
+  localStorage.setItem('recipe-scale', JSON.stringify(S.scale));
+}
+function servHtml(r) {
+  const base = servingsOf(r.servings); if (!base) return `<span class="muted small">${esc(r.servings || '')}</span>`;
+  const n = S.scale[r.id] || base;
+  return `<span class="serv"><button type="button" data-serv="${n - 1}" ${n <= 1 ? 'disabled' : ''} aria-label="1人分へらす"><i class="ti ti-minus"></i></button><b>${n}人分</b><button type="button" data-serv="${n + 1}" ${n >= 12 ? 'disabled' : ''} aria-label="1人分ふやす"><i class="ti ti-plus"></i></button></span>`;
+}
+const servNote = (r) => (scaled(r) === r ? '' : `<p class="serv-note">もとは${esc(r.servings)}。作り方の文の中の分量は、もとのままです。</p>`);
+function bindServ(root, r, after) { $$('[data-serv]', root).forEach((b) => b.onclick = () => { setScale(r, Number(b.dataset.serv)); after(); }); }
+
 /* ---------- トースト・シート ---------- */
 let toastTimer = null, toastExpire = null;
 function toast(msg, actionLabel, onAction, ms = 3000, onExpire) {
@@ -92,17 +112,27 @@ function toast(msg, actionLabel, onAction, ms = 3000, onExpire) {
 }
 window.addEventListener('pagehide', () => { if (toastExpire) { const f = toastExpire; toastExpire = null; f(); } });
 
+// 書きかけがあるシート（レシピの編集・作った記録・点数つけ・文章の貼り付け）は、うっかり閉じる前に確かめる
+const GUARD = { edit: 'レシピ', cook: '記録', compare: '記録', paste: '文章' };
+const guardGroup = (ctx) => (ctx?.type === 'compare' ? 'cook' : ctx?.type);
+function userClose() {
+  const g = GUARD[S.sheetCtx?.type];
+  if (g && S.dirty && !confirm(`書きかけの${g}を保存せずに閉じますか？`)) return;
+  closeSheet();
+}
 function openSheet(html, ctx = null) {
+  if (guardGroup(ctx) !== guardGroup(S.sheetCtx)) S.dirty = false;
   S.sheetCtx = ctx;
   $('#sheetBody').innerHTML = html;
   $('#sheet').hidden = false; $('#sheetBackdrop').hidden = false;
   $('#sheetBody').scrollTop = 0;
 }
-function closeSheet() { S.sheetCtx = null; $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true; }
+function closeSheet() { S.sheetCtx = null; S.dirty = false; $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true; }
 const closeBtn = '<button class="icon-btn" data-close aria-label="閉じる"><i class="ti ti-x"></i></button>';
-$('#sheetBackdrop').addEventListener('click', closeSheet);
-$('#sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden && $('#cook').hidden) closeSheet(); });
+$('#sheetBackdrop').addEventListener('click', userClose);
+$('#sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) userClose(); });
+['input', 'change'].forEach((ev) => $('#sheetBody').addEventListener(ev, () => { S.dirty = true; }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden && $('#cook').hidden) userClose(); });
 
 /* ---------- ログイン ---------- */
 function showLogin() { $('#app').hidden = true; $('#login').hidden = false; }
@@ -151,7 +181,7 @@ async function start(user) {
 
 /* ---------- データ ---------- */
 async function loadAll() {
-  const [r, c, ph, pa, ch, pr, vi, pl] = await Promise.all([
+  const [r, c, ph, pa, ch, pr, vi, pl, sh] = await Promise.all([
     sb.from('recipes').select('*').neq('status', 'skipped').order('created_at', { ascending: false }),
     sb.from('cooks').select('*').order('cooked_on', { ascending: false }),
     sb.from('recipe_photos').select('*').order('created_at', { ascending: true }),
@@ -160,11 +190,13 @@ async function loadAll() {
     sb.from('profiles').select('*'),
     sb.from('visits').select('id,place_id,visited_on,dishes,score').order('visited_on', { ascending: false }).limit(1000),
     sb.from('places').select('id,name,genre'),
+    sb.from('shopping').select('*').order('created_at', { ascending: true }),
   ]);
   const err = [r, c, ph, pa, ch, pr].find((x) => x.error);
   if (err) { console.error(err.error); toast('データを読み込めませんでした。通信を確認してください。', null, null, 5000); return; }
   S.recipes = r.data; S.cooks = c.data; S.photos = ph.data; S.pantry = pa.data; S.chats = ch.data; S.profiles = pr.data;
   S.visits = vi.error ? [] : vi.data; S.places = pl.error ? [] : pl.data;   // おみせ帖の外食の記録（カレンダー用）
+  if (sh.error) console.error(sh.error); else S.shop = sh.data;
   await signPhotos();
   renderAll();
 }
@@ -187,6 +219,7 @@ function subscribe() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'recipes' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cooks' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pantry' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'shopping' }, onChange)
     .subscribe();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#cook').hidden) loadAll(); });
 }
@@ -194,6 +227,7 @@ function subscribe() {
 function renderAll() {
   renderHome(); renderList(); renderLog(); renderChat();
   const ctx = S.sheetCtx;
+  if (ctx?.type === 'shop') renderShop();
   if (ctx?.type === 'recipe') {
     if (recipeById(ctx.id) && !S.hidden.has(ctx.id)) { const st = $('#sheetBody').scrollTop; openRecipe(ctx.id); $('#sheetBody').scrollTop = st; }
     else closeSheet();
@@ -255,6 +289,9 @@ function renderHome() {
     : '<span class="muted small">入れておくと、いま作れるレシピが出ます。調味料は入れなくて大丈夫です。</span>';
   $$('[data-rmp]').forEach((b) => b.onclick = () => removePantry(b.dataset.rmp));
 
+  const buy = S.shop.filter((x) => !x.done).length;
+  $('#shopCount').textContent = buy ? `あと${buy}つ` : S.shop.length ? '全部買いました' : '空です';
+
   const keys = pantryKeys();
   const pool = visibleRecipes().filter((r) => (r.status === 'want' || r.status === 'made') && (r.ingredients || []).length);
   const cut = new Date(Date.now() - 3 * 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);   // 3日以内に作ったものは出さない
@@ -284,19 +321,78 @@ function rcard(r, right = '', note = '') {
 function bindOpen(root) { $$('[data-open]', root).forEach((b) => b.onclick = () => openRecipe(b.dataset.open)); }
 
 $('#pantryForm').addEventListener('submit', (e) => { e.preventDefault(); addPantry($('#pantryInput').value); $('#pantryInput').value = ''; });
-async function addPantry(text) {
-  const names = uniq(String(text).split(/[、,，\s　]+/).map((s) => s.trim()).filter(Boolean))
+const addPantry = (text) => addPantryNames(String(text).split(/[、,，\s　]+/));
+async function addPantryNames(list) {
+  const names = uniq(list.map((s) => String(s).trim()).filter(Boolean))
     .filter((n) => !S.pantry.some((p) => nk(p.name) === nk(n)));
-  if (!names.length) return;
-  const { data, error } = await sb.from('pantry').insert(names.map((name) => ({ name }))).select();
-  if (error) { toast('追加できませんでした：' + error.message); return; }
+  if (!names.length) return true;
+  const { data, error } = await sb.from('pantry').upsert(names.map((name) => ({ name })), { onConflict: 'name', ignoreDuplicates: true }).select();
+  if (error) { toast('追加できませんでした：' + error.message); return false; }
   S.pantry.push(...data); renderHome(); if (S.sheetCtx?.type === 'recipe') renderAll();
+  return true;
 }
 function removePantry(id) {
   const p = S.pantry.find((x) => x.id === id); if (!p) return;
   S.pantry = S.pantry.filter((x) => x.id !== id); renderHome();
   toast(`「${p.name}」を外しました`, '元に戻す', () => { S.pantry.push(p); renderHome(); }, 3500,
     () => sb.from('pantry').delete().eq('id', id).then(({ error }) => error && console.error(error)));
+}
+
+/* ---------- 買い物リスト（ふたりで共有） ---------- */
+$('#shopOpen').addEventListener('click', openShop);
+async function addShop(items, recipeId = null) {
+  const add = [], merge = [];
+  for (const it of items) {
+    const name = String(it.name || '').trim(), qty = String(it.qty || '').trim(); if (!name) continue;
+    const same = S.shop.find((x) => !x.done && nk(x.name) === nk(name));
+    if (!same) add.push({ name, qty: qty || null, recipe_id: recipeId });
+    else if (qty && !(recipeId && same.recipe_id === recipeId)) merge.push([same, [same.qty, qty].filter(Boolean).join('＋')]);   // 同じレシピから2回入れても増やさない
+  }
+  try {
+    if (add.length) { const { data, error } = await sb.from('shopping').insert(add).select(); if (error) throw error; S.shop.push(...data); }
+    for (const [x, qty] of merge) { const { error } = await sb.from('shopping').update({ qty }).eq('id', x.id); if (error) throw error; x.qty = qty; }
+  } catch (e) { toast('リストに入れられませんでした：' + e.message, null, null, 5000); return false; }
+  renderHome(); renderShop();
+  return true;
+}
+function openShop() {
+  openSheet(`<div class="sheet-title"><h2>買い物リスト</h2>${closeBtn}</div>
+    <form class="pantry-add" id="shopForm" style="margin-top:0"><input id="shopInput" placeholder="買うもの（例：牛乳 食パン）" enterkeyhint="done" aria-label="買うものを追加"><button class="btn primary sm" type="submit" aria-label="追加"><i class="ti ti-plus"></i></button></form>
+    <div id="shopList"></div>`, { type: 'shop' });
+  $('#shopForm').onsubmit = (e) => { e.preventDefault(); const v = $('#shopInput').value; $('#shopInput').value = ''; addShop(v.split(/[、,，\s　]+/).map((name) => ({ name }))); };
+  renderShop();
+}
+function renderShop() {
+  const el = $('#shopList'); if (!el || S.sheetCtx?.type !== 'shop') return;
+  const list = [...S.shop].sort((a, b) => a.done - b.done), done = list.filter((x) => x.done);
+  el.innerHTML = list.length ? `
+    <div class="ing shop">${list.map((x) => { const r = x.recipe_id && recipeById(x.recipe_id); return `<div class="ing-row${x.done ? ' done' : ''}"><button class="shop-check" data-shop="${x.id}" aria-pressed="${x.done}"><span class="mark ${x.done ? 'have' : 'stap'}"><i class="ti ti-${x.done ? 'check' : 'circle'}"></i></span><span class="nm">${esc(x.name)}${r ? `<span class="from">${esc(r.title)}</span>` : ''}</span><span class="qty">${esc(x.qty || '')}</span></button><button class="icon-btn" data-shoprm="${x.id}" aria-label="${esc(x.name)}をリストから外す"><i class="ti ti-x"></i></button></div>`; }).join('')}</div>
+    ${done.length ? `<button class="btn primary block" id="shopMove" style="margin-top:14px"><i class="ti ti-fridge"></i>買った${done.length}つを「家にあるもの」へ</button><p class="hint" style="margin:6px 0 0">リストから消えて、家にあるものに入ります（調味料は消えるだけです）。</p>` : ''}
+    <button class="btn ghost block" id="shopCopy" style="margin-top:8px"><i class="ti ti-copy"></i>文字でコピー</button>`
+    : '<div class="empty"><i class="ti ti-shopping-cart"></i>レシピの画面の「買い物リストに入れる」で、足りない材料をまとめて入れられます。</div>';
+  $$('[data-shop]', el).forEach((b) => b.onclick = async () => {
+    const x = S.shop.find((y) => y.id === b.dataset.shop); if (!x) return;
+    x.done = !x.done; renderShop(); renderHome();
+    const { error } = await sb.from('shopping').update({ done: x.done }).eq('id', x.id);
+    if (error) { x.done = !x.done; renderShop(); renderHome(); toast('保存できませんでした：' + error.message); }
+  });
+  $$('[data-shoprm]', el).forEach((b) => b.onclick = async () => {
+    const { error } = await sb.from('shopping').delete().eq('id', b.dataset.shoprm);
+    if (error) { toast('消せませんでした：' + error.message); return; }
+    S.shop = S.shop.filter((y) => y.id !== b.dataset.shoprm); renderShop(); renderHome();
+  });
+  if ($('#shopMove')) $('#shopMove').onclick = async (e) => {
+    e.currentTarget.disabled = true;
+    if (!await addPantryNames(done.filter((x) => !isStaple(x.name)).map((x) => x.name))) { renderShop(); return; }
+    const ids = done.map((x) => x.id);
+    const { error } = await sb.from('shopping').delete().in('id', ids);
+    if (error) { renderShop(); toast('リストから消せませんでした：' + error.message); return; }
+    S.shop = S.shop.filter((y) => !ids.includes(y.id)); renderAll(); toast('家にあるものに入れました');
+  };
+  if ($('#shopCopy')) $('#shopCopy').onclick = async () => {
+    const t = S.shop.filter((x) => !x.done).map((x) => `${x.name} ${x.qty || ''}`.trim()).join('\n');
+    try { await navigator.clipboard.writeText(t); toast('コピーしました'); } catch { toast(t, null, null, 6000); }
+  };
 }
 
 // 冷蔵庫の写真から
@@ -509,7 +605,8 @@ function openRecipe(id) {
   const r = recipeById(id); if (!r) return;
   const cooks = recipeCooks(id);
   const keys = pantryKeys();
-  const { main, missing } = matchRecipe(r, keys);
+  const q = scaled(r);
+  const { main, missing } = matchRecipe(q, keys);
   const cover = coverUrl(r);
   const srcIcon = r.source === 'youtube' ? 'brand-youtube' : r.source === 'instagram' ? 'brand-instagram' : 'link';
   openSheet(`
@@ -524,9 +621,10 @@ function openRecipe(id) {
     ${cooks.length ? '' : `<div class="want-stars" id="dStars">${starsHtml(r)}</div>`}
     ${r.why && r.status === 'inbox' ? `<div class="why-box"><i class="ti ti-sparkles"></i> ${esc(r.why)}</div>` : ''}
     ${r.source_url ? `<a class="btn line sm" href="${esc(r.source_url)}" target="_blank" rel="noopener"><i class="ti ti-${srcIcon}"></i>元の${r.source === 'youtube' ? '動画' : '投稿'}を見る</a>` : ''}
-    <div class="section-h row between"><span>材料 <span class="muted small">${esc(r.servings || '')}</span></span>${main.length ? `<span class="small" style="color:var(--green-ink);font-weight:700">家にある ${main.length - missing.length} / ${main.length}</span>` : ''}</div>
-    <div class="ing">${ingHtml(r, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
-    ${missing.length ? `<button class="btn ghost sm" id="dCopyBuy" style="margin-top:6px"><i class="ti ti-shopping-cart"></i>買うものをコピー</button>` : ''}
+    <div class="section-h row between"><span class="row gap8">材料 ${servHtml(r)}</span>${main.length ? `<span class="small" style="color:var(--green-ink);font-weight:700">家にある ${main.length - missing.length} / ${main.length}</span>` : ''}</div>
+    ${servNote(r)}
+    <div class="ing">${ingHtml(q, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
+    ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:8px"><i class="ti ti-shopping-cart"></i>足りない${missing.length}つを買い物リストに入れる</button>` : ''}
     <div class="section-h row between"><span>作り方</span>${(r.steps || []).length ? `<button class="btn ghost sm" id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を作り直す' : 'ChatGPTで絵を作る'}</button>` : ''}</div>
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
@@ -558,10 +656,8 @@ function openRecipe(id) {
   $('#dMade').onclick = () => openCookForm(id);
   $('#dEdit').onclick = () => openEdit(r, id);
   $('#dDel').onclick = () => deleteRecipe(r);
-  if ($('#dCopyBuy')) $('#dCopyBuy').onclick = async () => {
-    const t = missing.map((i) => `${i.name} ${i.qty}`.trim()).join('\n');
-    try { await navigator.clipboard.writeText(t); toast('買うものをコピーしました'); } catch { toast(t, null, null, 6000); }
-  };
+  if ($('#dShop')) $('#dShop').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; if (await addShop(missing, id)) toast('買い物リストに入れました', 'リストを見る', openShop, 5000); b.disabled = false; };
+  bindServ($('#sheetBody'), r, () => { const st = $('#sheetBody').scrollTop; openRecipe(id); $('#sheetBody').scrollTop = st; });
   if ($('#dWant')) $('#dWant').onclick = () => setRecipe(id, { status: 'want', found_by: S.user.id }, '作りたいに入れました');
   if ($('#dSkip')) $('#dSkip').onclick = async () => { await setRecipe(id, { status: 'skipped' }, '見送りました'); closeSheet(); };
   // 押したらその場でボタンの色と文字を変える（あとから保存）
@@ -690,7 +786,7 @@ function gptPrompt(r, mode) {
   return [
     `家庭料理「${r.title}」の作り方を、1枚の画像にコマ割りで描いてください。`,
     `・横${g.c}列 × 縦${g.r}段の、同じ大きさのコマに分ける（全部で${g.c * g.r}コマ）。画像は${g.size}。`,
-    `・左上から右へ、段が終わったら次の段へ、の順で 手順1、手順2… を1コマずつ描く。${wc ? `コマ目は「できあがった料理を器に盛りつけた絵」（一覧のサムネに使うので、いちばんおいしそうに大きく）。` : ''}${g.c * g.r > (wc ? last : last - 1) ? '残りのコマは白紙でよい。' : ''}`,
+    `・左上から右へ、段が終わったら次の段へ、の順で 手順1、手順2… を1コマずつ描く。${wc ? `${last}コマ目は「できあがった料理を器に盛りつけた絵」（一覧のサムネに使うので、いちばんおいしそうに大きく）。` : ''}${g.c * g.r > (wc ? last : last - 1) ? '残りのコマは白紙でよい。' : ''}`,
     '・コマの間は細い白い余白で区切る。枠線は入れない。',
     '・主役（まな板・鍋・ボウル・器など）は大きく、コマの横幅の8割くらいを使う。余白は少なめに。',
     '・あとで各コマを横長（16:9）に切り抜くので、コマの上下のはし1割くらいは切れても困らない構図にする。',
@@ -912,7 +1008,7 @@ function openAdd(prefill = '') {
   $('#aText').onclick = () => {
     openSheet(`<div class="sheet-title"><h2>文章から</h2>${closeBtn}</div>
       <label class="field"><span>レシピの文章</span><textarea id="aTxt" style="min-height:220px" placeholder="材料と作り方を貼り付けてください"></textarea></label>
-      <button class="btn primary block" id="aTxtGo" style="margin-top:12px"><i class="ti ti-sparkles"></i>読み取る</button>`, { type: 'add' });
+      <button class="btn primary block" id="aTxtGo" style="margin-top:12px"><i class="ti ti-sparkles"></i>読み取る</button>`, { type: 'paste' });
     $('#aTxtGo').onclick = () => { const t = $('#aTxt').value.trim(); if (t) runImport({ text: t }); };
   };
   $('#aOwn').onclick = () => openEdit({ title: '', ingredients: [], steps: [], source: 'own' });
@@ -951,6 +1047,7 @@ function openEdit(src, id = null) {
   if (!d.ingredients.length) d.ingredients.push({ name: '', qty: '' });
   if (!d.steps.length) d.steps.push('');
   const keep = () => {
+    S.dirty = true;
     d.title = $('#eTitle').value; d.creator = $('#eCreator').value; d.source_url = $('#eUrl').value; d.servings = $('#eServ').value;
     d.minutes = $('#eMin').value; d.tags = $('#eTags').value; d.tips = $('#eTips').value; d.memo = $('#eMemo').value;
     d.ingredients = $$('.ing-edit .r').map((row) => ({ name: row.querySelector('[data-n]').value, qty: row.querySelector('[data-q]').value, group: row.dataset.g || '' }));
@@ -1005,6 +1102,7 @@ function openEdit(src, id = null) {
     if ($('#eSaveMade')) $('#eSaveMade').onclick = () => save(true);
   };
   render();
+  if (!id && src.title) S.dirty = true;   // AI が書き出したばかりの まだ保存していないレシピも守る
 }
 async function saveDraft(x, quiet = false) {
   const row = {
@@ -1047,8 +1145,8 @@ function openCookForm(rid, existing = null) {
           <button class="btn ghost block" id="cNoScore">点数なしで保存</button>`}
         ${v.id ? '<button class="btn ghost block" id="cDel"><i class="ti ti-trash"></i>この記録を消す</button>' : ''}
       </div>`, { type: 'cook', id: rid });
-    const keep = () => { v.cooked_on = $('[data-dmode="none"]').classList.contains('on') ? null : ($('#cDate').value || today()); v.comment = $('#cComment').value; v.arrange = $('#cArrange').value; };
-    $$('[data-dmode]').forEach((b) => b.onclick = () => { const none = b.dataset.dmode === 'none'; $$('[data-dmode]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); const d = $('#cDate'); d.hidden = none; if (!none && !d.value) d.value = today(); const n = $('#cNoDateNote'); if (none && !n) d.insertAdjacentHTML('afterend', '<p class="small muted" id="cNoDateNote" style="margin:0">日付なしで残します（カレンダーには出ません）</p>'); if (!none && n) n.remove(); });
+    const keep = () => { S.dirty = true; v.cooked_on = $('[data-dmode="none"]').classList.contains('on') ? null : ($('#cDate').value || today()); v.comment = $('#cComment').value; v.arrange = $('#cArrange').value; };
+    $$('[data-dmode]').forEach((b) => b.onclick = () => { S.dirty = true; const none = b.dataset.dmode === 'none'; $$('[data-dmode]').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); const d = $('#cDate'); d.hidden = none; if (!none && !d.value) d.value = today(); const n = $('#cNoDateNote'); if (none && !n) d.insertAdjacentHTML('afterend', '<p class="small muted" id="cNoDateNote" style="margin:0">日付なしで残します（カレンダーには出ません）</p>'); if (!none && n) n.remove(); });
     if ($('#cScore')) $('#cScore').oninput = (e) => { v.score = Number(e.target.value); $('#cScoreVal').textContent = v.score; };
     if ($('#cKeep')) $('#cKeep').onclick = () => { keep(); saveCook(r, v, v.score ?? null, $('#cKeep')); };
     $('#cFile').onchange = (e) => { keep(); [...e.target.files].forEach((file) => v.files.push({ file, preview: URL.createObjectURL(file) })); render(); };
@@ -1233,7 +1331,7 @@ async function openRecipeChat(rid) {
     log.push({ role: 'user', text }); render(true);
     sb.from('recipe_chats').insert({ recipe_id: rid, role: 'user', text }).then(({ error }) => error && console.error(error));
     try {
-      const { reply } = await ai({ action: 'chat', message: text, history: hist, have: S.pantry.map((p) => p.name), recipe: r });
+      const { reply } = await ai({ action: 'chat', message: text, history: hist, have: S.pantry.map((p) => p.name), recipe: scaled(r) });
       const { data: saved } = await sb.from('recipe_chats').insert({ recipe_id: rid, role: 'ai', text: reply }).select().single();
       log.push(saved || { role: 'ai', text: reply });
     } catch (err) { log.push({ role: 'ai', text: '答えられませんでした：' + err.message }); }
@@ -1242,11 +1340,9 @@ async function openRecipeChat(rid) {
 }
 
 /* ---------- 料理モード（iPad の横向き・音声操作） ---------- */
-const K = { r: null, i: 0, done: new Set(), voice: false, rec: null, speaking: false, timer: null, wake: null, fold: true };
+const K = { r: null, i: 0, done: new Set(), voice: false, rec: null, speaking: false, wake: null, fold: true };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const KANJI = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-const kanjiNum = (s) => { if (/^\d+$/.test(s)) return Number(s); if (s === '十') return 10; const m = s.match(/^([一二三四五六七八九])?十([一二三四五六七八九])?$/); if (m) return (m[1] ? KANJI[m[1]] : 1) * 10 + (m[2] ? KANJI[m[2]] : 0); return KANJI[s] || 0; };
-const stepMinutes = (t) => { const m = String(t).match(/(\d+)\s*分/); return m ? Number(m[1]) : 0; };
+
 
 async function keepAwake() {
   try { if ('wakeLock' in navigator && !K.wake) { K.wake = await navigator.wakeLock.request('screen'); K.wake.addEventListener('release', () => { K.wake = null; }); } } catch { /* 使えない端末もある */ }
@@ -1260,8 +1356,8 @@ function openCook(rid) {
   $('#cook').hidden = false;
   // 画面のどこかを触ったときに まだ消音なら音を出す（iPhone は指で触った瞬間しか音を出させてくれない）
   $('#cook').onpointerdown = () => { if (K.yt && K.muted !== false) wantSound(); };
-  keepAwake();
-  renderCook();
+  keepAwake(); unlockAudio();
+  renderCook(); renderTimers();
   loadYomi(r);
 }
 // 読み上げ用の読みがな。レシピごとに AI に1回だけ作ってもらい、recipes.yomi に保存して ふたりで使い回す
@@ -1296,9 +1392,9 @@ function applyYomi(t) {
 }
 function renderCook() {
   const r = K.r, steps = r.steps || [], s = steps[K.i] || '';
-  const mins = stepMinutes(s);
+  const q = scaled(r), durs = durations(s).slice(0, 3);
   let grp = null;
-  const ings = (r.ingredients || []).map((it, k) => {
+  const ings = (q.ingredients || []).map((it, k) => {
     const head = it.group && it.group !== grp ? `<div class="ing-grp">${esc(it.group)}</div>` : ''; grp = it.group || null;
     return `${head}<button class="ing-row ${K.done.has(k) ? 'done' : ''}" data-ck="${k}" style="width:100%;text-align:left"><span class="mark ${K.done.has(k) ? 'have' : 'stap'}"><i class="ti ti-${K.done.has(k) ? 'check' : 'circle'}"></i></span><span class="nm">${esc(it.name)}</span><span class="qty">${esc(it.qty)}</span></button>`;
   }).join('');
@@ -1306,21 +1402,23 @@ function renderCook() {
     <div class="cook-top">
       <button class="icon-btn" id="kClose" aria-label="料理モードを終わる"><i class="ti ti-x"></i></button>
       <h2>${esc(r.title)}</h2>
-      <button id="kTimer" class="cook-timer" ${K.timer ? '' : 'hidden'} aria-label="タイマーを止める"></button>
+
       ${SR ? `<button class="btn ${K.voice ? 'primary' : 'line'} sm" id="kVoice" aria-pressed="${K.voice}"><i class="ti ti-microphone${K.voice ? '' : '-off'}"></i>${K.voice ? '音声オン' : '音声で操作'}</button>` : ''}
       <button class="btn line sm" id="kSpeak" aria-label="読み上げる"><i class="ti ti-volume"></i></button>
     </div>
+    <div class="timers" id="kTimers" hidden></div>
     ${K.voice ? '<p class="hint" style="margin:4px 0 0">「次」「戻って」「もう一回」「材料は？」「タイマー3分」「動画見せて」で操作。「みりんないけど何で代用できる？」のように聞けば答えます</p>' : ''}
     <div class="cook-body">
-      <div class="cook-ing ${K.fold ? 'fold' : ''}" id="kIng"><div class="section-h" style="margin-top:4px">材料 <span class="muted small">${esc(r.servings || '')}・使ったら押して印を</span></div>${ings}</div>
+      <div class="cook-ing ${K.fold ? 'fold' : ''}" id="kIng"><div class="section-h row gap8 wrap" style="margin-top:4px">材料 ${servHtml(r)}<span class="muted small">使ったら押して印を</span></div>${servNote(r)}${ings}</div>
       <div class="cook-step">
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
         ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button><button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
         <div class="txt" aria-live="polite">${esc(s)}</div>
+        ${q !== r && /\d\s*(g|ml|cc|個|本|枚)|大さじ|小さじ/i.test(digits(s)) ? `<p class="serv-note">この文の分量は${esc(r.servings)}のままです。${esc(q.servings)}の分量は材料を見てください。</p>` : ''}
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
-        ${mins || K.timer ? `<button class="btn ${K.timer ? 'line' : 'soft'}" id="kSetTimer" style="margin-bottom:10px">${K.timer ? '<i class="ti ti-alarm-off"></i>タイマーを止める' : `<i class="ti ti-alarm"></i>タイマー ${mins}分`}</button>` : ''}
+        ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === stepKey(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div>` : ''}
         <div class="cook-nav">
           <button class="btn line" id="kPrev" ${K.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
           ${K.i < steps.length - 1 ? '<button class="btn primary" id="kNext">次へ<i class="ti ti-chevron-right"></i></button>' : '<button class="btn honey" id="kDone"><i class="ti ti-check"></i>できた！記録する</button>'}
@@ -1336,8 +1434,11 @@ function renderCook() {
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
   $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
   renderTalkState();
-  if ($('#kSetTimer')) $('#kSetTimer').onclick = () => { if (K.timer) { stopTimer(); toast('タイマーを止めました'); } else startTimer(mins); renderCook(); };
-  $('#kTimer').onclick = () => { stopTimer(); toast('タイマーを止めました'); renderCook(); };
+  $$('[data-tset]', $('#cook')).forEach((b) => b.onclick = () => {
+    const d = Number(b.dataset.tset), run = T.list.find((x) => x.key === stepKey(d));
+    if (run) { stopTimer(run.id); toast('タイマーを止めました'); } else startTimer(d, `手順${K.i + 1}`, stepKey(d));
+  });
+  bindServ($('#cook'), r, renderCook);
   $('#kIngT').onclick = () => { K.fold = !K.fold; renderCook(); };
   $$('[data-ck]', $('#cook')).forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); K.done.has(k) ? K.done.delete(k) : K.done.add(k); renderCook(); });
   if ($('#kReplay')) $('#kReplay').onclick = () => { try { K.yt.seekTo(stepTime(K.r, K.i) ?? 0, true); K.yt.playVideo(); } catch { /* 準備中 */ } };
@@ -1349,7 +1450,7 @@ function renderCook() {
     toast(error ? '保存できませんでした' : `手順${K.i + 1}は ${Math.floor(now / 60)}:${String(now % 60).padStart(2, '0')} からにしました`);
   };
   if ($('#kUnmute')) $('#kUnmute').onclick = (e) => { e.stopPropagation(); localStorage.setItem('recipe-vsound', 'on'); try { K.yt?.unMute(); K.yt?.setVolume(100); if (!K.speaking) K.yt?.playVideo(); } catch { /* まだ準備中 */ } K.muted = false; renderCook(); };
-  tickTimer(); renderTalk(); placeVideo();
+  renderTimers(); renderTalk(); placeVideo();
 }
 function go(d) {
   const n = (K.r.steps || []).length;
@@ -1365,7 +1466,9 @@ async function showVideo() {
   if (!K.r?.video_id || K.r.source !== 'youtube') { if (K.voice) speak('このレシピには動画がありません'); return; }
   if (stepTime(K.r, K.i) == null) {
     const b = $('#kVideo'); if (b) { b.disabled = true; b.innerHTML = '<i class="ti ti-loader-2 spin"></i>動画の場面を探しています'; }
+    const r0 = K.r, i0 = K.i;
     await loadTimes(K.r);
+    if (K.r !== r0 || K.i !== i0) return;   // 探しているあいだに 次の手順へ進んだ・閉じたときは出さない
     if (stepTime(K.r, K.i) == null) { renderCook(); toast('動画の場面を見つけられませんでした'); if (K.voice) speak('動画の場面を見つけられませんでした'); return; }
   }
   hush(); K.video = true; K.vStep = null; renderCook();
@@ -1389,12 +1492,24 @@ async function placeVideo() {
   if (!K.vbox) {
     K.vbox = document.createElement('div'); K.vbox.className = 'vid-float';
     K.vbox.innerHTML = '<div id="kYT"></div>'; document.body.appendChild(K.vbox);
-    K.vStep = K.i; K.muted = true;
-    const YT = await loadYT();
+    const i1 = K.i; K.vStep = K.i; K.muted = true;
+    const box = K.vbox, YT = await loadYT();
+    if (K.vbox !== box || !K.r) return;     // 準備のあいだに閉じられた
     K.yt = new YT.Player('kYT', {
       videoId: K.r.video_id, host: 'https://www.youtube-nocookie.com',
       playerVars: { start: t, autoplay: 1, mute: 1, playsinline: 1, rel: 0, modestbranding: 1 },
-      events: { onReady: (e) => { e.target.mute(); if (K.speaking) { e.target.pauseVideo(); K.vHold = true; } else e.target.playVideo(); wantSound(); } },
+      events: {
+        onReady: (e) => {
+          e.target.mute();
+          if (!K.video || !K.r) { e.target.pauseVideo(); K.vStep = null; return; }   // 準備のあいだに次の手順へ進んだ
+          if (K.i !== i1) e.target.seekTo(stepTime(K.r, K.i) ?? 0, true);
+          K.vStep = K.i;
+          if (K.speaking) { e.target.pauseVideo(); K.vHold = true; } else e.target.playVideo();
+          wantSound();
+        },
+        // 画面に出ていないのに動き出したら すぐ止める
+        onStateChange: (e) => { if (e.data === 1 && !K.video) e.target.pauseVideo(); },
+      },
     });
   } else if (K.vStep !== K.i) {
     K.vStep = K.i;
@@ -1431,9 +1546,10 @@ function resumeVideo() {
 }
 // 動画の音：一度「音を出す」を押したら次からは自動で音あり。端末に止められたら消音のまま流して ボタンを出す
 function wantSound() {
-  if (localStorage.getItem('recipe-vsound') === 'off' || !K.yt || typeof K.yt.unMute !== 'function') return;
+  if (localStorage.getItem('recipe-vsound') === 'off' || !K.video || !K.yt || typeof K.yt.unMute !== 'function') return;
   try { K.yt.unMute(); K.yt.setVolume(100); } catch { return; }
   setTimeout(() => {
+    if (!K.video || !K.r) return;
     try {
       const st = K.yt.getPlayerState();
       if (K.yt.isMuted() || (st === 2 && !K.vHold && !sceneDone())) { K.yt.mute(); if (!K.vHold) K.yt.playVideo(); if (K.muted !== true) { K.muted = true; renderCook(); } return; }
@@ -1451,6 +1567,7 @@ function closeCook() {
   const id = K.r?.id; K.r = null;
   $('#cook').hidden = true; $('#cook').innerHTML = '';
   if (id) openRecipe(id);
+  renderTimers();
 }
 
 // 読み上げ（自分の声を聞き取らないよう、話している間は聞き取りを止める）
@@ -1502,7 +1619,7 @@ function listen() {
     if (!alts.length) return;
     if (K.speaking) {
       if (echo(alts[0], K.said)) return;                       // 自分の読み上げを拾っただけ
-      if (STOP_WORDS.test(alts[0])) { hush(); return; }        // 「ストップ」「待って」はすぐ止める
+      if (isStop(alts[0])) { hush(); return; }        // 「ストップ」「待って」はすぐ止める
       if (!res.isFinal) return;
       hush();                                                  // ほかの言葉は 言い終わってから割り込む
     } else if (!res.isFinal) return;
@@ -1516,7 +1633,6 @@ function listen() {
   try { rec.start(); } catch { /* すでに聞き取り中 */ }
 }
 // 読み上げ中の割り込み
-const STOP_WORDS = /^(ストップ|すとっぷ|止まって|とまって|止めて|とめて|待って|まって|ちょっと待って|静かに|しずかに|もういい|大丈夫)/;
 function hush() { K.said = ''; K.speaking = false; try { speechSynthesis.cancel(); } catch { /* なし */ } renderTalkState(); resumeVideo(); }
 function echo(heard, said) {
   const n = (x) => String(x || '').replace(/[\s、。，．,.！？!?「」（）()・]/g, '');
@@ -1533,31 +1649,40 @@ function renderTalkState() {
   b.hidden = !K.speaking;
 }
 function command(alts) {
-  if (STOP_WORDS.test(alts[0] || '') && !/タイマー/.test(alts[0])) { hush(); return; }
-  const t = alts.join(' ');
-  const steps = K.r.steps || [];
-  let m;
-  if ((m = t.match(/タイマー.*?(止め|ストップ|消して|やめ)/))) { stopTimer(); speak('タイマーを止めました'); return; }
-  if ((m = t.match(/(?:タイマー|たいまー)\s*([0-9０-９]+|[一二三四五六七八九十]+)\s*分/) || t.match(/([0-9０-９]+|[一二三四五六七八九十]+)\s*分.*(?:タイマー|計って|はかって)/))) {
-    const n = kanjiNum(m[1].replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)));
-    if (n > 0) { startTimer(n); speak(`${n}分のタイマーをセットしました`); return; }
+  if (!K.r) return;
+  // いちばん確からしい聞き取りを使い、意味がとれないときだけ ほかの候補の中の操作のことばを見る
+  const it = cookIntent(alts[0]) || alts.slice(1).map(cookIntent).find((x) => x && x.k !== 'ask'); if (!it) return;
+  const steps = K.r.steps || [], ringing = T.list.filter((x) => x.rang);
+  if (ringing.length && (it.k === 'stop' || it.k === 'timerStop')) { hush(); ringing.forEach((x) => stopTimer(x.id)); return; }
+  const named = it.name ? T.list.filter((x) => x.label.includes(it.name)) : [];
+  switch (it.k) {
+    case 'stop': hush(); return;
+    case 'timer': {
+      const sec = it.sec || durations(steps[K.i])[0];
+      if (!sec) { speak('何分のタイマーですか。タイマー3分、のように言ってください'); return; }
+      startTimer(sec, it.name || `手順${K.i + 1}`, it.sec ? null : stepKey(sec)); speak(`${it.name ? it.name + 'の' : ''}${durLabel(sec)}のタイマーをセットしました`); return;
+    }
+    case 'timerStop': {
+      const hit = it.all ? [...T.list] : named.length ? named : T.list.length === 1 ? [...T.list] : [];
+      if (!T.list.length) speak('動いているタイマーはありません');
+      else if (!hit.length) speak(`${T.list.map((x) => x.label).join('、')}が動いています。どれを止めますか。全部止めて、でも大丈夫です`);
+      else { hit.forEach((x) => stopTimer(x.id)); speak('タイマーを止めました'); }
+      return;
+    }
+    case 'timerLeft': {
+      const show = named.length ? named : T.list;
+      speak(show.length ? show.map((x) => `${show.length > 1 || named.length ? x.label + 'は、' : ''}あと${durLabel(timerLeft(x))}`).join('。') + 'です' : '動いているタイマーはありません'); return;
+    }
+    case 'video': showVideo(); return;
+    case 'videoOff': hideVideo(); return;
+    case 'ings': speak((scaled(K.r).ingredients || []).map((i) => `${i.name} ${i.qty}`).join('、')); return;
+    case 'first': K.i = 0; K.video = false; renderCook(); speak(steps[0]); return;
+    case 'next': go(1); return;
+    case 'back': go(-1); return;
+    case 'again': speak(steps[K.i]); return;
+    case 'end': speak('料理モードを終わります'); setTimeout(closeCook, 1200); return;
+    case 'ask': askVoice(alts[0]); return;      // 操作でなければ 会話として AI に聞く
   }
-  if (/タイマー/.test(t)) { const mins = stepMinutes(steps[K.i]); if (mins) { startTimer(mins); speak(`${mins}分のタイマーをセットしました`); } else speak('何分のタイマーですか。タイマー3分、のように言ってください'); return; }
-  if (/残り|あと何分/.test(t) && K.timer) { const left = Math.max(0, Math.round((K.timer.end - Date.now()) / 1000)); speak(`あと${Math.floor(left / 60)}分${left % 60}秒です`); return; }
-  if (/動画|ビデオ|映像/.test(t)) {
-    if (/止め|とめ|閉じ|とじ|消し|けし|いらない|もういい|終わり/.test(t)) { hideVideo(); return; }
-    showVideo(); return;                                      // 「動画見せて」「動画で見たい」「動画もう一回」
-  }
-  if (/見せて|みせて|見たい|みたい/.test(t) && !/材料/.test(t) && K.r.video_id && K.r.source === 'youtube') { showVideo(); return; }
-  if (/材料/.test(t)) { speak((K.r.ingredients || []).map((i) => `${i.name} ${i.qty}`).join('、')); return; }
-  if (/最初|はじめから|初めから/.test(t)) { K.i = 0; K.video = false; renderCook(); speak(steps[0]); return; }
-  if (/次|つぎ|ネクスト|進んで|進めて|オッケー|OK|できた/.test(t)) { go(1); return; }
-  if (/戻|もどって|前の|まえの|ひとつ前|一つ前/.test(t)) { go(-1); return; }
-  if (/もう一回|もう一度|もういっかい|読んで|なんて|聞こえ|繰り返/.test(t)) { speak(steps[K.i]); return; }
-  if (/^(終わり|おわり|閉じて|やめる)/.test(t)) { speak('料理モードを終わります'); setTimeout(closeCook, 1200); return; }
-  // 操作でなければ 会話として AI に聞く（まわりの話し声を拾いすぎないよう 質問らしいものだけ）
-  const q = alts[0] || '';
-  if (q.length >= 4 && /[？?]|ねえ|ねぇ|教えて|どう|大丈夫|いい[のか]?$|何|なに|なん|どれ|どの|いつ|くらい|ぐらい|代わり|代用|かな|[かの]$|って$|たら$|ない$/.test(q)) askVoice(q);
 }
 // 料理中の会話（ジャービス）
 async function askVoice(q) {
@@ -1565,7 +1690,7 @@ async function askVoice(q) {
   K.talk = K.talk || [];
   K.talk.push({ role: 'user', text: q }); renderTalk(true);
   try {
-    const { reply } = await ai({ action: 'chat', voice: true, step: K.i, message: q, history: K.talk.slice(-10, -1), have: S.pantry.map((p) => p.name), recipe: r });
+    const { reply } = await ai({ action: 'chat', voice: true, step: K.i, message: q, history: K.talk.slice(-10, -1), have: S.pantry.map((p) => p.name), recipe: scaled(r) });
     if (K.r !== r) return;
     K.talk.push({ role: 'ai', text: reply }); renderTalk();
     speak(reply);
@@ -1578,24 +1703,67 @@ function renderTalk(wait = false) {
   el.hidden = !last.length;
   el.innerHTML = last.map((m) => msgHtml(m)).join('') + (wait ? msgHtml({ role: 'ai', text: '考えています…', wait: true }) : '');
 }
-let timerTick = null;
-function startTimer(min) {
-  K.timer = { end: Date.now() + min * 60000, min };
-  clearInterval(timerTick); timerTick = setInterval(tickTimer, 1000); tickTimer();
+/* ---------- タイマー（いくつでも。料理モードを閉じても、開き直しても続く） ---------- */
+const T = { list: [], tick: null, ac: null, ring: null, seq: 0 };
+const stepKey = (sec) => `${K.r?.id}:${K.i}:${sec}`;
+const timerLeft = (x) => Math.max(0, Math.ceil((x.end - Date.now()) / 1000));
+function saveTimers() { try { localStorage.setItem('recipe-timers', JSON.stringify(T.list)); } catch { /* 保存できなくても動く */ } }
+function loadTimers() {
+  try { T.list = (JSON.parse(localStorage.getItem('recipe-timers')) || []).filter((x) => x.end > Date.now() - 3600000); } catch { T.list = []; }
+  runTimers();
 }
-function stopTimer() { K.timer = null; clearInterval(timerTick); const el = $('#kTimer'); if (el) el.hidden = true; const b = $('#kSetTimer'); if (b && b.textContent.includes('止める')) renderCook(); }
-function tickTimer() {
-  const el = $('#kTimer'); if (!el || !K.timer) return;
-  const left = Math.max(0, Math.round((K.timer.end - Date.now()) / 1000));
-  el.hidden = false;
-  el.innerHTML = `<i class="ti ti-alarm"></i><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b><span class="x"><i class="ti ti-x"></i>止める</span>`;
-  if (left <= 0) {
-    const min = K.timer.min; stopTimer();
+function runTimers() {
+  clearInterval(T.tick); T.tick = T.list.length ? setInterval(tickTimers, 500) : null;
+  renderTimers(); tickTimers();
+}
+function startTimer(sec, label, key = null) {
+  unlockAudio();
+  T.list.push({ id: `${Date.now()}-${++T.seq}`, end: Date.now() + sec * 1000, sec, label, key, rang: false });
+  T.list.sort((a, b) => a.end - b.end);
+  saveTimers(); runTimers(); if (K.r) renderCook();
+}
+function stopTimer(id) {
+  T.list = T.list.filter((x) => x.id !== id);
+  if (!T.list.some((x) => x.rang)) stopRing();
+  saveTimers(); runTimers(); if (K.r) renderCook();
+}
+function tickTimers() {
+  for (const x of T.list) if (!x.rang && x.end <= Date.now()) {
+    x.rang = true; saveTimers(); renderTimers();
     navigator.vibrate?.([300, 150, 300]);
-    speak(`${min}分のタイマーが終わりました`);
-    toast('タイマーが終わりました', null, null, 6000);
+    startRing(); setTimeout(() => { if (T.list.includes(x)) speak(`${x.label}、${durLabel(x.sec)}のタイマーが終わりました`); }, 1300);
   }
+  $$('[data-tleft]').forEach((b) => { const x = T.list.find((y) => y.id === b.dataset.tleft); if (x) b.textContent = x.rang ? '終わり！' : clock(timerLeft(x)); });
 }
+// 料理モードの中では上の列に、それ以外の画面では画面の上に出す
+function renderTimers() {
+  const inCook = !$('#cook').hidden, bar = $('#timerBar'), row = $('#kTimers');
+  const html = T.list.map((x) => `<button class="cook-timer${x.rang ? ' rang' : ''}" data-tstop="${x.id}" aria-label="${esc(x.label)}のタイマーを止める"><i class="ti ti-alarm"></i><span class="lb">${esc(x.label)}</span><b data-tleft="${x.id}">${x.rang ? '終わり！' : clock(timerLeft(x))}</b><span class="x"><i class="ti ti-x"></i><span class="w">止める</span></span></button>`).join('');
+  bar.innerHTML = inCook ? '' : html; bar.hidden = inCook || !T.list.length;
+  if (row) { row.innerHTML = html; row.hidden = !T.list.length; }
+  $$('[data-tstop]').forEach((b) => b.onclick = () => { const x = T.list.find((y) => y.id === b.dataset.tstop); if (x?.rang) hush(); stopTimer(b.dataset.tstop); });
+  fitVideo();
+}
+// 音：iPhone は一度画面を触ってからでないと鳴らせないので、触ったときに準備しておく
+function unlockAudio() {
+  try { T.ac = T.ac || new (window.AudioContext || window.webkitAudioContext)(); if (T.ac.state !== 'running') T.ac.resume().catch(() => {}); } catch { /* 音が出せない端末 */ }
+}
+document.addEventListener('pointerdown', () => { if (T.list.length) unlockAudio(); }, true);
+function beep() {
+  const ac = T.ac; if (!ac) return;
+  [0, 0.22, 0.44].forEach((d) => {
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + d;
+    o.type = 'triangle'; o.frequency.value = 1046; o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.start(t); o.stop(t + 0.2);
+  });
+}
+// 止めるまで1分間くり返す。しゃべっているあいだは鳴らさない
+function startRing() {
+  stopRing(); const until = Date.now() + 60000; beep();
+  T.ring = setInterval(() => { if (Date.now() > until) stopRing(); else if (!K.speaking) beep(); }, 2500);
+}
+function stopRing() { clearInterval(T.ring); T.ring = null; }
 
 /* ---------- 設定 ---------- */
 function openSettings() {
@@ -1608,6 +1776,8 @@ function openSettings() {
       <label class="field"><span>声</span><select id="sVoice"></select></label>
       <label class="field"><span>話す速さ</span><select id="sRate"><option value="0.95">ゆっくり</option><option value="1.05">ふつう</option><option value="1.15">はやめ</option></select></label>
       <button class="btn line block" id="sVoiceTest" type="button"><i class="ti ti-volume"></i>試しに聞く</button>
+      <button class="btn line block" id="sBeepTest" type="button"><i class="ti ti-alarm"></i>タイマーの音を試す</button>
+      <p class="hint">タイマーは、この画面を開いているあいだだけ鳴ります。画面を消したり別のアプリに移ったりすると、戻ってきたときに知らせます。</p>
       <p class="hint">iPhone・iPad は「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で、「Kyoko（拡張）」や「O-ren（拡張）」などをダウンロードすると、ぐっと自然な声になります。ダウンロードしたら、ここで選んでください。</p>
       <div class="section-h">共有ボタンから入れる（iPhone のショートカット）</div>
       <ol class="small" style="margin:0;padding-left:1.3em;line-height:1.8">
@@ -1635,7 +1805,9 @@ function openSettings() {
   $('#sVoice').onchange = () => localStorage.setItem('recipe-voice', $('#sVoice').value);
   $('#sRate').onchange = () => localStorage.setItem('recipe-voice-rate', $('#sRate').value);
   $('#sVoiceTest').onclick = () => speak('手順2。フライパンにごま油を熱して、豚バラを中火で3分焼きます。焼き色がついたら、長ネギを加えてください。');
+  $('#sBeepTest').onclick = () => { unlockAudio(); beep(); };
   $('#sOut').onclick = () => sb.auth.signOut();
 }
 
 init();
+loadTimers();
