@@ -1,4 +1,4 @@
-﻿:root{
+:root{
   --cream:#FFF8EC; --cream2:#FCEFD9; --card:#FFFFFF;
   --coral:#E8466A; --coral-soft:#FDE3E9;
   --honey:#FFB020; --honey-soft:#FFF0CC;
@@ -375,3 +375,8 @@ i.home{background:var(--green)} i.out{background:var(--coral)}
 .rank .pcard{flex:1;min-width:0}
 #memBody .month{padding:0}
 .hall-c{color:var(--gold)}
+/* 圏外のお知らせ・営業中・地図が出せないとき */
+.offline{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:6px 12px;background:var(--honey-soft);color:#6B4E00;font-size:13px;font-weight:700}
+.offline[hidden]{display:none}
+.badge.open{background:var(--green-soft);color:var(--green-ink)}
+.map-off{height:100%;margin:0;display:grid;place-items:center;color:var(--muted);font-size:14px}

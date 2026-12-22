@@ -10,6 +10,7 @@ const S = {
   me: null, photoUrls: {}, hidden: new Set(), sheetCtx: null,
   map: null, cluster: null, meMarker: null, miniMap: null, fitted: false,
   cooks: [], recipes: [], cookPhoto: {}, logTab: 'cal', calMonth: null, calDay: null,
+  badPhotos: new Set(), dirty: false,
 };
 
 const BUDGET = { 1: '〜1,500円', 2: '〜3,000円', 3: '〜5,000円', 4: '5,000円〜' };
@@ -53,13 +54,71 @@ const placeVisits = (pid) => S.visits.filter((v) => v.place_id === pid && !S.hid
   .sort((a, b) => (b.visited_on || '').localeCompare(a.visited_on || '') || b.created_at.localeCompare(a.created_at));
 const visitPhotos = (vid) => S.photos.filter((ph) => ph.visit_id === vid);
 const placePhotos = (pid) => S.photos.filter((ph) => ph.place_id === pid && !S.hidden.has(ph.visit_id));
+// 小さい版の写真：自分たちの写真は _s.jpg（photos.thumb）、Google の写真は大きさの指定を変える
+const smallOf = (ph) => (ph && (S.photoUrls[ph.thumb] || S.photoUrls[ph.path])) || '';
+const gSmall = (u, w = 240) => (/^https:\/\/[^/]*googleusercontent\.com\//.test(u || '') ? u.replace(/=[swh]\d[^/=]*$/, '') + '=w' + w : u);
 // 一覧の写真：選んだもの（p.cover = 'google' か 写真の path）→ いちばん新しい自分たちの写真 → Google の写真
-const coverUrl = (pid) => {
+function coverPick(pid) {
   const p = placeById(pid), phs = placePhotos(pid);
-  if (p?.cover === 'google' && p.photo_url) return p.photo_url;
-  if (p?.cover && S.photoUrls[p.cover] && phs.some((x) => x.path === p.cover)) return S.photoUrls[p.cover];
-  const ph = phs.slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || p?.photo_url || null;
-};
+  const g = p?.photo_url && !S.badPhotos.has(pid) ? { google: p.photo_url } : null;
+  if (p?.cover === 'google' && g) return g;
+  const own = (p?.cover && phs.find((x) => x.path === p.cover && S.photoUrls[x.path])) || phs.filter((x) => S.photoUrls[x.path]).slice(-1)[0];
+  return own ? { own } : g;
+}
+const coverUrl = (pid) => { const c = coverPick(pid); return !c ? null : c.google || S.photoUrls[c.own.path]; };
+const coverSmall = (pid) => { const c = coverPick(pid); return !c ? null : c.google ? gSmall(c.google) : smallOf(c.own); };
+
+/* ---------- 圏外でも見られるように ----------
+   最後に読んだ内容を端末に残しておき、ひらいた瞬間はそれを出す。ログアウトで消す */
+const SNAP = 'omise-snap', URLS = 'omise-urls';
+const SNAP_KEYS = ['places', 'visits', 'photos', 'recs', 'profiles', 'cooks', 'recipes', 'cookPhoto'];
+function readSnap() { try { const x = JSON.parse(localStorage.getItem(SNAP)); return x?.user?.id && Array.isArray(x.data?.places) ? x : null; } catch { return null; } }
+function saveSnap() {
+  try { localStorage.setItem(SNAP, JSON.stringify({ user: { id: S.user.id, email: S.user.email }, at: Date.now(), data: Object.fromEntries(SNAP_KEYS.map((k) => [k, S[k]])) })); } catch { /* 容量がないときは残さない */ }
+}
+function clearLocal() {
+  [SNAP, URLS].forEach((k) => localStorage.removeItem(k));
+  if (window.caches) caches.delete('omise-photo-v1').catch(() => {});
+}
+const isNetErr = (e) => !navigator.onLine || e?.name === 'AuthRetryableFetchError' || /fetch|load failed|network|timeout|connection/i.test(e?.message || String(e || ''));
+const errText = (e) => (isNetErr(e) ? '電波がないので保存できませんでした。つながってからもう一度どうぞ' : '保存できませんでした：' + (e?.message || ''));
+function setOffline(on) { $('#offline').hidden = !on; }
+
+/* ---------- いま開いてる？ ----------
+   営業時間メモ（例：月火水 11:30–14:00, 17:00–23:00 / 土 11:00–22:00）を読む。読めなければ null */
+function openState(p, now = new Date()) {
+  const h = (p.hours || '').normalize('NFKC').replace(/(\d{1,2})時半/g, '$1:30').replace(/(\d{1,2})時(\d{1,2})分/g, (_, a, b) => `${a}:${b.padStart(2, '0')}`).replace(/(\d{1,2})時(?!間)/g, '$1:00');
+  const closed = (p.closed_days || []).map(Number), dow = now.getDay(), prev = (dow + 6) % 7, t = now.getHours() * 60 + now.getMinutes();
+  if (/24時間/.test(h)) return closed.includes(dow) ? { open: false } : { open: true, until: '' };
+  const sched = [[], [], [], [], [], [], []]; let labelled = false, any = false, last = null;
+  for (const seg of h.split(/\s*[/\n]\s*/)) {
+    const times = [...seg.matchAll(/(\d{1,2}):(\d{2})\s*(?:[-–—−~〜]|から)\s*(?:翌日?)?\s*(\d{1,2}):(\d{2})/g)];
+    let head = (times.length ? seg.slice(0, times[0].index) : seg).replace(/祝前?日?|定休日|営業日|曜日?|毎日|全日/g, '');
+    const days = new Set();
+    if (/平日/.test(head)) { [1, 2, 3, 4, 5].forEach((d) => days.add(d)); head = head.replace(/平日/g, ''); }
+    head = head.replace(/([日月火水木金土])\s*[-–~〜]\s*([日月火水木金土])/g, (_, a, b) => { let i = DAYS.indexOf(a); const e = DAYS.indexOf(b); for (let n = 0; n < 7; n++) { days.add(i); if (i === e) break; i = (i + 1) % 7; } return ''; });
+    [...head].forEach((c) => { const i = DAYS.indexOf(c); if (i >= 0) days.add(i); });
+    if (days.size) { labelled = true; last = [...days]; }
+    if (!times.length) continue;
+    any = true;
+    (last || [0, 1, 2, 3, 4, 5, 6]).forEach((d) => times.forEach((m) => { const o = m[1] * 60 + +m[2]; let c = m[3] * 60 + +m[4]; if (c <= o) c += 1440; sched[d].push([o, c]); }));
+  }
+  if (closed.includes(dow)) sched[dow] = [];
+  if (closed.includes(prev)) sched[prev] = [];
+  if (!any) return closed.includes(dow) ? { open: false } : null;
+  const hm = (m) => `${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`;
+  const hit = sched[dow].find(([o, c]) => t >= o && t < c) || sched[prev].map(([o, c]) => [o - 1440, c - 1440]).find(([, c]) => t < c && c > 0);
+  if (hit) return { open: true, until: hm((hit[1] + 1440) % 1440) };
+  // メモが長くて途中で切れているときは 今日の分がないだけかもしれない
+  if (labelled && !sched[dow].length && !closed.includes(dow) && (p.hours || '').length >= 118) return null;
+  const nx = sched[dow].filter(([o]) => o > t).sort((a, b) => a[0] - b[0])[0];
+  return { open: false, next: nx ? hm(nx[0]) : '' };
+}
+function openBadge(p) {
+  const o = openState(p); if (!o) return '';
+  return o.open ? `<span class="badge open">営業中${o.until ? ` 〜${o.until}` : ''}</span>` : `<span class="badge plain">${o.next ? `${o.next}から` : 'いまは営業時間外'}</span>`;
+}
+
 // 行った日の欄：日付を入れる／覚えていない（レシピ帖の「作った日」と同じ）
 function dateField(id, value) {
   return `<div class="field"><span>行った日</span>
@@ -87,7 +146,7 @@ function personName(uid) {
 }
 
 function thumb(p, extra = '') {
-  const url = coverUrl(p.id);
+  const url = coverSmall(p.id);
   const icon = p.status === 'went' ? 'ti-tools-kitchen-2' : 'ti-bookmark';
   return url
     ? `<div class="thumb ${extra}" style="background-image:url('${esc(url)}')"></div>`
@@ -149,22 +208,43 @@ function toast(msg, actionLabel, onAction, ms = 3000, onExpire) {
 window.addEventListener('pagehide', () => { if (toastExpire) { const f = toastExpire; toastExpire = null; f(); } });
 
 /* ---------- シート ---------- */
+const INPUT_SHEETS = ['form', 'visit', 'compare'];   // 書きかけがありうる画面
+const inInput = () => INPUT_SHEETS.includes(S.sheetCtx?.type);
 function openSheet(html, ctx = null) {
   if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
   S.sheetCtx = ctx;
+  if (!inInput()) S.dirty = false;
   $('#sheetBody').innerHTML = html;
   $('#sheet').hidden = false; $('#sheetBackdrop').hidden = false;
   $('#sheetBody').scrollTop = 0;
 }
 function closeSheet() {
   if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
-  S.sheetCtx = null;
+  S.sheetCtx = null; S.dirty = false;
   $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true;
 }
+// 人が閉じようとしたとき：書きかけなら 先にたずねる
+function askClose() {
+  if (!(inInput() && S.dirty)) return closeSheet();
+  if ($('.pop-back')) return;
+  const el = document.createElement('div'); el.className = 'pop-back';
+  el.innerHTML = `<div class="pop" role="alertdialog" aria-modal="true"><div class="pop-title">まだ保存していません</div>
+    <div class="pop-text">閉じると書いた内容は消えます</div>
+    <button class="btn primary block" data-stay>続けて書く</button><button class="btn ghost block" data-leave style="margin-top:6px">消して閉じる</button></div>`;
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-leave]')) { el.remove(); closeSheet(); }
+    else if (e.target === el || e.target.closest('[data-stay]')) el.remove();
+  });
+  document.body.appendChild(el);
+}
 const closeBtn = '<button class="icon-btn" data-close aria-label="閉じる"><i class="ti ti-x"></i></button>';
-$('#sheetBackdrop').addEventListener('click', closeSheet);
-$('#sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+$('#sheetBackdrop').addEventListener('click', askClose);
+$('#sheetBody').addEventListener('click', (e) => {
+  if (e.target.closest('[data-close]')) return askClose();
+  if (inInput() && e.target.closest('[data-choice] button, #fGenreChips button, #fvBucket button, [data-dmode], #fResults button, #cNew, #cOld, #cTie')) S.dirty = true;
+});
+['input', 'change'].forEach((ev) => $('#sheetBody').addEventListener(ev, (e) => { if (inInput() && e.target.id !== 'fSearch') S.dirty = true; }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) askClose(); });
 
 /* ---------- ログイン ---------- */
 function showLogin() {
@@ -185,22 +265,48 @@ $('#loginForm').addEventListener('submit', async (e) => {
   start(data.user);
 });
 
+const getSession = (ms) => Promise.race([
+  sb.auth.getSession().then(({ data, error }) => ({ session: data?.session || null, error }), (error) => ({ session: null, error })),
+  new Promise((r) => setTimeout(() => r({ session: null, error: { message: 'timeout' } }), ms)),
+]);
 async function init() {
-  const { data: { session } } = await sb.auth.getSession();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
-  if (session) start(session.user); else showLogin();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { clearLocal(); location.reload(); } });
+  const snap = readSnap();
+  const { session, error } = await getSession(snap ? 3000 : 20000);
+  if (session) return start(session.user);
+  // 圏外でログインを確かめられないときは 前に見た内容だけ出す
+  if (snap && error && isNetErr(error)) { setOffline(true); return start(snap.user); }
+  if (!error) clearLocal();
+  showLogin();
 }
 
-let started = false;
+let started = false, connected = false;
+async function connect() {
+  if (connected) return loadAll();
+  const { session, error } = await getSession(8000);
+  if (!session) { if (error) setOffline(true); else showLogin(); return; }
+  if (connected) return; connected = true;
+  S.user = session.user;
+  sb.from('profiles').upsert({ id: S.user.id }, { onConflict: 'id', ignoreDuplicates: true }).then(() => {});
+  await loadAll();
+  subscribe();
+}
+window.addEventListener('online', () => { if (started) connect(); });
+document.addEventListener('visibilitychange', () => { if (started && !document.hidden) connect(); });
+setInterval(() => { if (started && !connected && !document.hidden && navigator.onLine) connect(); }, 30000);   // 弱い電波でひらいたとき
+window.addEventListener('offline', () => { if (started) setOffline(true); });
+
 async function start(user) {
   S.user = user;
   $('#login').hidden = true; $('#app').hidden = false;
-  if (started) return; started = true;
-  await MapKit.ready;
-  initMap();
-  await sb.from('profiles').upsert({ id: user.id }, { onConflict: 'id', ignoreDuplicates: true });
-  await loadAll();
-  subscribe();
+  if (started) { connect(); return; } started = true;
+  if (!navigator.onLine) setOffline(true);
+  S.map = MapKit.stub();
+  const snap = readSnap();
+  if (snap?.user.id === user.id) { Object.assign(S, snap.data); renderAll(); }
+  const mapReady = MapKit.ready.then(() => { initMap(); S.fitted = false; renderMap(); }).catch((e) => console.warn('map', e));
+  await connect();
+  await mapReady;
   const share = sessionStorage.getItem('gohan-share'), shot = sessionStorage.getItem('gohan-shot');
   sessionStorage.removeItem('gohan-share'); sessionStorage.removeItem('gohan-shot');
   if (shot) openPlaceForm(null, { shot });
@@ -236,41 +342,104 @@ async function loadAll() {
     sb.from('recipe_photos').select('cook_id,path').order('created_at', { ascending: true }),
   ]);
   const err = [p, v, ph, r, pr].find((x) => x.error);
-  if (err) { console.error(err.error); toast('データを読み込めませんでした。通信を確認してください。'); return; }
+  if (err) {
+    console.error(err.error);
+    if (isNetErr(err.error)) setOffline(true);
+    if (!S.places.length || !isNetErr(err.error)) toast('データを読み込めませんでした。通信を確認してください。');
+    return;
+  }
+  setOffline(false);
   S.places = p.data; S.visits = v.data; S.photos = ph.data; S.recs = r.data; S.profiles = pr.data;
   S.cooks = hc.error ? [] : hc.data; S.recipes = hr.error ? [] : hr.data;
   S.cookPhoto = {}; (hp.error ? [] : hp.data).forEach((x) => { if (x.cook_id && !S.cookPhoto[x.cook_id]) S.cookPhoto[x.cook_id] = x.path; });
   await signPhotos();
+  saveSnap();
   renderAll();
-  tbFill().finally(photoFill);
+  tbFill().finally(async () => { await checkGoogle(); await photoFill(); await thumbFill(); });
 }
 
-// お店のサムネ用に Google の写真から「料理の写真」を選んでもらう（まだ選んでいないお店だけ。ひらくたびに6軒まで）
-// photo_food：true＝料理の写真 / false＝料理の写真がなかった（外観など） / null＝まだ。見つからなかった店は覚えておいて もう聞かない
+// Google の写真のリンクは いつか切れる。ひらくたびに1回だけ確かめて 切れていたら取り直す
+let googleChecked = false;
+const imgOk = (u) => new Promise((r) => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = u; });
+async function checkGoogle() {
+  if (googleChecked || !navigator.onLine) return;
+  googleChecked = true;
+  const list = S.places.filter((p) => p.photo_url && coverPick(p.id)?.google);
+  const bad = [];
+  for (let i = 0; i < list.length; i += 6) {
+    const part = list.slice(i, i + 6), ok = await Promise.all(part.map((p) => imgOk(gSmall(p.photo_url))));
+    part.forEach((p, k) => { if (!ok[k]) bad.push(p); });
+  }
+  if (!bad.length) return;
+  // たまたまの失敗かもしれないので 少し待ってもう一度
+  await new Promise((r) => setTimeout(r, 3000));
+  if (!navigator.onLine) { googleChecked = false; return; }
+  for (const p of bad) if (!(await imgOk(gSmall(p.photo_url)))) S.badPhotos.add(p.id);
+  if (S.badPhotos.size) { renderList(); renderLog(); }
+}
+
+// お店のサムネ用に Google の写真から「料理の写真」を選んでもらう（1回8軒まで・10分以上あける）
+// photo_food：true＝料理の写真 / false＝料理の写真がなかった（外観など） / null＝まだ（AI が混んでいたときも null のまま次にまわす）
 let photoRunning = false;
+const readJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 async function photoFill() {
-  if (photoRunning || !S.user) return;
-  photoRunning = true; let changed = false;
+  if (photoRunning || !connected || !navigator.onLine || Date.now() < readJson('omise-photo-next', 0)) return;
+  const now = Date.now(), MONTH = 30 * 86400000;
+  const tried = readJson('omise-photo-none', {});   // 見つからなかったお店は 1か月は聞かない
+  const own = (p) => placePhotos(p.id).length > 0;
+  const rank = (p) => (S.badPhotos.has(p.id) ? 0 : own(p) ? 3 : p.photo_url ? 2 : 1);
+  const todo = S.places.filter((p) => (p.photo_food == null || S.badPhotos.has(p.id)) && !(now - (tried[p.id] || 0) < MONTH) && p.name && !S.hidden.has(p.id))
+    .sort((a, b) => rank(a) - rank(b)).slice(0, 8);
+  if (!todo.length) return;
+  photoRunning = true; let changed = false, wait = 10, fails = 0;
+  localStorage.setItem('omise-photo-next', String(now + wait * 60000));
   try {
-    const tried = new Set(JSON.parse(localStorage.getItem('omise-food-tried') || '[]'));
-    const todo = S.places.filter((p) => p.photo_food == null && !tried.has(p.id) && p.name && !S.hidden.has(p.id))
-      .sort((a, b) => (a.photo_url ? 1 : 0) - (b.photo_url ? 1 : 0)).slice(0, 6);
     for (const p of todo) {
-      try {
-        const r = await findPlace({ action: 'photo', name: p.name, lat: p.lat ?? undefined, lng: p.lng ?? undefined });
-        if (r?.url) {
-          const patch = { photo_url: r.url, photo_by: r.by || null, photo_food: !!r.food };
-          const { error } = await sb.from('places').update(patch).eq('id', p.id);
-          if (!error) { Object.assign(p, patch); changed = true; continue; }
-        }
-        tried.add(p.id);
-      } catch { /* 通信できないときは 次にひらいたときにまた */ break; }
+      let r;
+      try { r = await findPlace({ action: 'photo', name: p.name, lat: p.lat ?? undefined, lng: p.lng ?? undefined }); }
+      catch (e) { tried[p.id] = now - MONTH + 86400000; if (++fails > 1) throw e; continue; }   // このお店は あした もう一度
+      if (!r?.url) { tried[p.id] = now; continue; }
+      const patch = { photo_url: r.url, photo_by: r.by || null, photo_food: r.food ?? null };
+      // AI が答えられなかったとき：写真がないお店だけ仮の1枚を入れて きょうはここまで
+      if (r.food == null && p.photo_url && !S.badPhotos.has(p.id)) { wait = 180; break; }
+      const { error } = await sb.from('places').update(patch).eq('id', p.id);
+      if (error) break;
+      Object.assign(p, patch); S.badPhotos.delete(p.id); changed = true;
+      if (r.food == null) { wait = 180; break; }
     }
-    localStorage.setItem('omise-food-tried', JSON.stringify([...tried].slice(-500)));
-  } finally { photoRunning = false; }
-  if (changed) { renderMap(); renderList(); renderLog(); }
+  } catch (e) { console.warn('photo', e); wait = 30; }
+  finally {
+    photoRunning = false;
+    localStorage.setItem('omise-photo-none', JSON.stringify(tried));
+    localStorage.setItem('omise-photo-next', String(Date.now() + wait * 60000));
+  }
+  if (changed) { saveSnap(); renderMap(); renderList(); renderLog(); }
 }
 
+// 前に入れた写真にも 小さい版を作る（ひらくたびに8枚まで）
+let thumbRunning = false, thumbDone = false;
+async function thumbFill() {
+  if (thumbRunning || thumbDone || !connected || !navigator.onLine) return;
+  thumbRunning = true; let n = 0;
+  try {
+    for (const ph of S.photos.filter((x) => !x.thumb && S.photoUrls[x.path]).slice(0, 8)) {
+      const res = await fetch(S.photoUrls[ph.path]); if (!res.ok) continue;
+      const thumb = await uploadThumb(await res.blob(), ph.path); if (!thumb) continue;
+      const { error } = await sb.from('photos').update({ thumb }).eq('id', ph.id);
+      if (!error) { ph.thumb = thumb; n++; }
+    }
+  } catch (e) { console.warn('thumb', e); }
+  thumbRunning = false; thumbDone = true;
+  if (n) { await signPhotos(); saveSnap(); }
+}
+async function uploadThumb(file, path) {
+  try {
+    const { blob } = await compress(file, 480, 0.75);
+    const thumb = path.replace(/\.\w+$/, '') + '_s.jpg';
+    const { error } = await sb.storage.from('photos').upload(thumb, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: true });
+    return error ? null : thumb;
+  } catch { return null; }
+}
 /* ---------- 食べログ（スコア・予約可否・営業時間） ---------- */
 const tbCache = {}, tbTried = new Set();
 const isTb = (u) => /^https:\/\/(s\.)?tabelog\.com\//.test(u || '');
@@ -304,23 +473,30 @@ async function tbOne(table, o) {
 }
 // まだ食べログを見ていないお店を 少しずつ調べる（ひらくたびに12軒まで）
 let tbRunning = false;
+let tbLeft = 24;   // ひらいている間に自動で調べるのは 24軒まで
 async function tbFill() {
-  if (tbRunning || !S.user) return;
+  if (tbRunning || !connected || tbLeft <= 0) return;
   tbRunning = true; let changed = false;
   try {
     const todo = [...S.recs.map((r) => ['recommendations', r]), ...S.places.map((p) => ['places', p])]
-      .filter(([, o]) => o.tabelog_url == null && !tbTried.has(o.id)).slice(0, 12);
+      .filter(([, o]) => o.tabelog_url == null && !tbTried.has(o.id)).slice(0, Math.min(12, tbLeft));
+    tbLeft -= todo.length;
     for (const [table, o] of todo) if (await tbOne(table, o)) changed = true;
   } finally { tbRunning = false; }
   if (changed) renderAll();
 }
 
+// 写真のリンク（7日間有効）。同じリンクを使い回すと 端末に残った写真をそのまま使えて速い
+const urlExp = {};
+Object.entries(readJson(URLS, {})).forEach(([path, [u, e]]) => { S.photoUrls[path] = u; urlExp[path] = e; });
 async function signPhotos() {
-  const need = [...S.photos.map((x) => x.path), ...Object.values(S.cookPhoto || {})].filter((path) => !S.photoUrls[path]);
+  const all = [...S.photos.flatMap((x) => [x.path, x.thumb]), ...Object.values(S.cookPhoto || {})].filter(Boolean);
+  const need = all.filter((path) => !S.photoUrls[path] || !(urlExp[path] > Date.now() + 86400000));
   for (let i = 0; i < need.length; i += 100) {
     const { data } = await sb.storage.from('photos').createSignedUrls(need.slice(i, i + 100), 60 * 60 * 24 * 7);
-    (data || []).forEach((d) => { if (d.signedUrl) S.photoUrls[d.path] = d.signedUrl; });
+    (data || []).forEach((d) => { if (d.signedUrl) { S.photoUrls[d.path] = d.signedUrl; urlExp[d.path] = Date.now() + 7 * 86400000; } });
   }
+  if (need.length) try { localStorage.setItem(URLS, JSON.stringify(Object.fromEntries(all.filter((x) => S.photoUrls[x] && urlExp[x]).map((x) => [x, [S.photoUrls[x], urlExp[x]]])))); } catch { /* 容量がない */ }
 }
 
 let reloadTimer = null;
@@ -329,6 +505,11 @@ function subscribe() {
     if (payload.table === 'places' && payload.eventType === 'INSERT' && payload.new.created_by && payload.new.created_by !== S.user.id) {
       toast(`${personName(payload.new.created_by)}が「${payload.new.name}」を追加しました`);
     }
+    if (payload.eventType === 'UPDATE' && payload.table === 'places') {
+      const o = placeById(payload.new.id);
+      const same = (k) => (/_at$/.test(k) ? !!payload.new[k] === !!o[k] : JSON.stringify(payload.new[k] ?? null) === JSON.stringify(o[k] ?? null));
+      if (o && Object.keys(payload.new).every((k) => k === 'updated_at' || same(k))) return;
+    }
     clearTimeout(reloadTimer); reloadTimer = setTimeout(loadAll, 1200);
   };
   sb.channel('db')
@@ -336,7 +517,6 @@ function subscribe() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'visits' }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'recommendations' }, onChange)
     .subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
 }
 
 function renderAll() {
@@ -459,7 +639,7 @@ function openPlace(id) {
   const vs = placeVisits(id);
   const rows = [
     p.address && ['住所', esc(p.address)],
-    p.hours && ['営業時間', esc(p.hours)],
+    p.hours && ['営業時間', `${esc(p.hours)} ${openBadge(p)}`],
     p.closed_days?.length && ['定休日', p.closed_days.map((d) => DAYS[d]).join('・')],
     p.reservation && ['予約', RES[p.reservation]],
     p.tags?.length && ['タグ', p.tags.map(esc).join('、')],
@@ -475,7 +655,7 @@ function openPlace(id) {
       <div class="row gap8"><b class="grow">${v.visited_on ? fmtDate(v.visited_on) : '日付なし'}</b>${v.score != null ? `<span class="score" style="font-size:22px">${v.score}<small>点</small></span>` : ''}</div>
       ${v.dishes?.length ? `<div class="small muted">食べたもの：${v.dishes.map(esc).join('、')}</div>` : ''}
       ${v.comment ? `<div>${esc(v.comment).replace(/\n/g, '<br>')}</div>` : ''}
-      ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(S.photoUrls[ph.path] || '')}" alt="">`).join('')}</div>` : ''}
+      ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(smallOf(ph))}" alt="">`).join('')}</div>` : ''}
       <div class="row gap8" style="justify-content:flex-end"><button class="btn ghost small" data-delvisit="${v.id}" style="min-height:36px;font-size:13px">この記録を削除</button><button class="btn line small" data-editvisit="${v.id}" style="min-height:36px;font-size:13px"><i class="ti ti-pencil"></i>なおす</button></div>
     </div>`;
   }).join('');
@@ -523,7 +703,7 @@ function openPlace(id) {
     const old = Object.fromEntries(Object.keys(patch).map((k) => [k, p[k]]));
     Object.assign(p, patch); renderBehind(p);
     const { error } = await sb.from('places').update(patch).eq('id', id);
-    if (error) { Object.assign(p, old); renderBehind(p); toast('保存できませんでした：' + error.message); return false; }
+    if (error) { Object.assign(p, old); renderBehind(p); toast(errText(error)); return false; }
     if (msg) toast(msg); return true;
   };
   if ($('#dAgain')) $('#dAgain').onclick = (e) => { const on = !p.again; flip(e.currentTarget, on, 'また行きたい！', 'また行きたい'); quiet({ again: on }, on ? '「また行きたい」に入れました' : '「また行きたい」を外しました'); };
@@ -559,7 +739,7 @@ function renderBehind(p) {
 function pickCover(p) {
   const phs = placePhotos(p.id).slice().reverse();
   const cur = coverUrl(p.id);
-  const opt = (key, url, label) => `<button class="cover-opt${url === cur ? ' on' : ''}" data-cover="${esc(key)}"><img src="${esc(url)}" alt="">${label ? `<span>${esc(label)}</span>` : ''}</button>`;
+  const opt = (key, url, label) => `<button class="cover-opt${url === cur ? ' on' : ''}" data-cover="${esc(key)}"><img src="${esc(gSmall(url, 480))}" alt="">${label ? `<span>${esc(label)}</span>` : ''}</button>`;
   openSheet(`<div class="sheet-title"><h2>サムネを選ぶ</h2>${closeBtn}</div>
     <p class="hint" style="margin-top:0">リストや地図やカレンダーに出る写真です。選ばなければ いちばん新しい自分たちの写真 → Google の写真 の順で使います。</p>
     <div class="cover-grid">${phs.map((ph) => { const v = S.visits.find((x) => x.id === ph.visit_id); return S.photoUrls[ph.path] ? opt(ph.path, S.photoUrls[ph.path], v?.visited_on ? fmtDate(v.visited_on) : '自分の写真') : ''; }).join('')}
@@ -569,7 +749,7 @@ function pickCover(p) {
   $$('[data-cover]').forEach((b) => b.onclick = async () => {
     const key = b.dataset.cover;
     const { error } = await sb.from('places').update({ cover: key }).eq('id', p.id);
-    if (error) { toast('保存できませんでした：' + error.message); return; }
+    if (error) { toast(errText(error)); return; }
     p.cover = key; renderMap(); renderList(); renderLog(); openPlace(p.id); toast('サムネを変えました');
   });
 }
@@ -577,7 +757,7 @@ function pickCover(p) {
 function deletePlace(p) {
   S.hidden.add(p.id); closeSheet(); renderAll();
   toast(`「${p.name}」を削除しました`, '元に戻す', () => { S.hidden.delete(p.id); renderAll(); }, 5000, async () => {
-    const paths = S.photos.filter((ph) => ph.place_id === p.id).map((ph) => ph.path);
+    const paths = S.photos.filter((ph) => ph.place_id === p.id).flatMap((ph) => [ph.path, ph.thumb]).filter(Boolean);
     const { error } = await sb.from('places').delete().eq('id', p.id);
     if (error) { S.hidden.delete(p.id); toast('削除できませんでした'); }
     else if (paths.length) await sb.storage.from('photos').remove(paths);
@@ -589,7 +769,7 @@ function deleteVisit(vid) {
   const v = S.visits.find((x) => x.id === vid); if (!v) return;
   S.hidden.add(vid); renderAll();
   toast('記録を削除しました', '元に戻す', () => { S.hidden.delete(vid); renderAll(); }, 5000, async () => {
-    const paths = visitPhotos(vid).map((ph) => ph.path);
+    const paths = visitPhotos(vid).flatMap((ph) => [ph.path, ph.thumb]).filter(Boolean);
     const { error } = await sb.from('visits').delete().eq('id', vid);
     if (error) { S.hidden.delete(vid); toast('削除できませんでした'); await loadAll(); return; }
     if (paths.length) await sb.storage.from('photos').remove(paths);
@@ -1072,7 +1252,7 @@ function openPlaceForm(place = null, opts = {}) {
     if (editing) res = await sb.from('places').update(row).eq('id', place.id).select().single();
     else res = await sb.from('places').insert({ ...row, found_by: S.user.id }).select().single();
     $('#fSave').disabled = false;
-    if (res.error) { console.error(res.error); $('#fErr').textContent = '保存できませんでした：' + res.error.message; $('#fErr').hidden = false; return; }
+    if (res.error) { console.error(res.error); $('#fErr').textContent = errText(res.error); $('#fErr').hidden = false; return; }
     await loadAll();
     if (needScore()) {
       const p2 = placeById(res.data.id) || res.data;
@@ -1294,16 +1474,17 @@ async function saveVisit(p, v, score, btn) {
   const { data: visit, error } = v.id
     ? await sb.from('visits').update(fields).eq('id', v.id).select().single()
     : await sb.from('visits').insert({ place_id: p.id, ...fields }).select().single();
-  if (error) { console.error(error); btn.disabled = false; btn.innerHTML = label; toast('保存できませんでした：' + error.message, null, null, 5000); return; }
+  if (error) { console.error(error); btn.disabled = false; btn.innerHTML = label; toast(errText(error), null, null, 5000); return; }
   let failed = 0;
   for (let i = 0; i < v.files.length; i++) {
     set(`写真を保存中… ${i + 1}/${v.files.length}`);
     try {
       const { blob, w, h } = await compress(v.files[i].file);
       const path = `${p.id}/${visit.id}/${crypto.randomUUID()}.jpg`;
-      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
       if (up.error) throw up.error;
-      const ins = await sb.from('photos').insert({ visit_id: visit.id, place_id: p.id, path, width: w, height: h });
+      const thumb = await uploadThumb(blob, path);
+      const ins = await sb.from('photos').insert({ visit_id: visit.id, place_id: p.id, path, width: w, height: h, ...(thumb ? { thumb } : {}) });
       if (ins.error) throw ins.error;
     } catch (e) { console.error(e); failed++; }
   }
@@ -1323,7 +1504,7 @@ async function saveVisit(p, v, score, btn) {
 
 /* ---------- この辺で探す ---------- */
 // エリアで探す：現在地から / いま見ている地図の範囲 / 駅名から。保存したお店を近い順に
-const AREA = { src: 'me', radius: 3000, openToday: false, status: 'want', station: '' };
+const AREA = { src: 'me', radius: 3000, openToday: false, openNow: false, status: 'want', station: '' };
 async function openNearby() {
   const N = AREA;
   // 地図の範囲は 開いた瞬間のものを使う（シートの下の地図）
@@ -1367,7 +1548,7 @@ async function openNearby() {
       <button type="button" class="btn line" id="nStationGo" aria-label="探す"><i class="ti ti-search"></i></button></div>` : '';
     const filters = `<div class="row gap8 wrap" style="margin-bottom:8px">
         ${choiceHtml('nstatus', [['want', '行きたい'], ['went', '行った'], ['all', 'すべて']], N.status)}
-        <div class="choice honey"><button type="button" id="nOpen" class="${N.openToday ? 'on' : ''}">今日やってる</button></div></div>
+        <div class="choice honey"><button type="button" id="nNow" class="${N.openNow ? 'on' : ''}">いま開いてる</button><button type="button" id="nOpen" class="${N.openToday ? 'on' : ''}">今日やってる</button></div></div>
       ${N.src !== 'view' ? `<div class="row gap8 wrap" style="margin-bottom:12px">${choiceHtml('radius', [[500, '500m'], [1000, '1km'], [3000, '3km'], [10000, '10km']], N.radius)}</div>` : ''}`;
     if (!center) {
       $('#sheetBody').innerHTML = `${title}${srcHtml()}${stationBox}${msg ? `<p class="muted">${/…$/.test(msg) ? '<i class="ti ti-loader-2 spin"></i>' : ''}${esc(msg)}</p>` : ''}`;
@@ -1379,6 +1560,8 @@ async function openNearby() {
       .map((p) => ({ p, d: distM(center, p) }));
     if (N.openToday) items = items.filter(({ p }) => !(p.closed_days || []).includes(dow));
     items = items.filter((x) => (N.src === 'view' ? inView(x.p) : x.d <= N.radius));
+    let unknown = 0;
+    if (N.openNow) items = items.filter(({ p }) => { const o = openState(p); if (!o) unknown++; return o?.open; });
     items.sort((a, b) => a.d - b.d);
     const what = { want: '行きたいお店', went: '行ったお店', all: 'お店' }[N.status];
     const list = items.slice(0, 50).map(({ p, d }) => {
@@ -1386,14 +1569,14 @@ async function openNearby() {
       const route = d < 1500 ? g.walk : g.transit;
       const side = p.status === 'went' ? (p.score != null ? `<b class="score" style="font-size:16px">${p.score}<small>点</small></b>` : '') : hearts(p.want_level);
       return `<div class="near-item">
-        <button class="info" data-pid="${p.id}"><div class="dist">${fmtDist(d)}</div><div style="font-weight:700">${esc(p.name)}</div><div class="small muted">${esc([p.genre, p.budget ? BUDGET[p.budget] : ''].filter(Boolean).join(' · '))} ${side} ${tbBadge(p)}</div></button>
+        <button class="info" data-pid="${p.id}"><div class="dist">${fmtDist(d)}</div><div style="font-weight:700">${esc(p.name)}</div><div class="small muted">${esc([p.genre, p.budget ? BUDGET[p.budget] : ''].filter(Boolean).join(' · '))} ${side} ${tbBadge(p)} ${openBadge(p)}</div></button>
         <a class="btn line" href="${esc(route)}" target="_blank" rel="noopener" aria-label="経路"><i class="ti ${d < 1500 ? 'ti-walk' : 'ti-train'}"></i>経路</a>
       </div>`;
     }).join('');
     $('#sheetBody').innerHTML = `${title}${srcHtml()}${stationBox}
       <div class="minimap near-map" id="nMini"></div>
       ${filters}
-      <p class="small muted" style="margin:0 0 8px">${esc(centerName)}から近い順 · ${what} ${items.length}件</p>
+      <p class="small muted" style="margin:0 0 8px">${esc(centerName)}から近い順 · ${what} ${items.length}件${unknown ? `<br>営業時間がわからない${unknown}件は出していません` : ''}</p>
       ${list || `<div class="empty"><i class="ti ti-map-pin-off"></i>${N.src === 'view' ? `この地図の範囲には${what}がありません` : `この範囲には${what}がありません。範囲を広げてみてください`}</div>`}
       ${items.length ? '<button class="btn line block" id="nMap" style="margin-top:8px"><i class="ti ti-map-2"></i>大きい地図で見る</button>' : ''}`;
     bind();
@@ -1429,7 +1612,8 @@ async function openNearby() {
     }
     if ($('[data-choice="radius"]')) $('[data-choice="radius"]').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; N.radius = Number(b.dataset.v); render(); };
     if ($('[data-choice="nstatus"]')) $('[data-choice="nstatus"]').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; N.status = b.dataset.v; render(); };
-    if ($('#nOpen')) $('#nOpen').onclick = () => { N.openToday = !N.openToday; render(); };
+    if ($('#nOpen')) $('#nOpen').onclick = () => { N.openToday = !N.openToday; if (N.openToday) N.openNow = false; render(); };
+    if ($('#nNow')) $('#nNow').onclick = () => { N.openNow = !N.openNow; if (N.openNow) N.openToday = false; render(); };
   }
 
   openSheet(title, { type: 'nearby' });
@@ -1627,7 +1811,7 @@ function mealsByDay() {
     if (S.hidden.has(v.id)) continue;
     const p = placeById(v.place_id); if (!p || S.hidden.has(p.id)) continue;
     const ph = visitPhotos(v.id)[0];
-    add(v.visited_on, { type: 'out', title: p.name, pid: p.id, sub: [p.genre, (v.dishes || []).join('・')].filter(Boolean).join(' · '), score: v.score, photo: ph ? S.photoUrls[ph.path] : coverUrl(p.id) });
+    add(v.visited_on, { type: 'out', title: p.name, pid: p.id, sub: [p.genre, (v.dishes || []).join('・')].filter(Boolean).join(' · '), score: v.score, photo: ph ? smallOf(ph) : coverSmall(p.id) });
   }
   const rById = Object.fromEntries(S.recipes.map((r) => [r.id, r]));
   for (const c of S.cooks) {
@@ -1703,7 +1887,7 @@ function renderMemories() {
         <div class="row gap8"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${v.visited_on ? fmtDate(v.visited_on) : '日付なし'}${p.genre ? ' · ' + esc(p.genre) : ''}</div></div>
         ${v.score != null ? `<div class="score">${v.score}<small>点</small></div>` : ''}</div>
         ${v.comment ? `<div style="margin-top:4px">${esc(v.comment)}</div>` : ''}
-        ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(S.photoUrls[ph.path] || '')}" alt="">`).join('')}</div>` : ''}
+        ${phs.length ? `<div class="photos">${phs.map((ph) => `<img loading="lazy" src="${esc(smallOf(ph))}" alt="">`).join('')}</div>` : ''}
       </button>`;
     }).join('')}</div>`).join('');
 }
@@ -1718,6 +1902,8 @@ function openSettings() {
       <label class="field"><span>表示名（相手の画面に出る名前）</span><input id="sName" value="${esc(pr.display_name || '')}" placeholder="例：ひとちゃん"></label>
       <button class="btn primary block" id="sSave">保存</button>
       <div class="field"><span>通知</span><div id="sPush" class="push-box"><p class="small muted">確認しています…</p></div></div>
+      <div class="field"><span>バックアップ</span><div id="sBackup"><button class="btn line block" id="bMake"><i class="ti ti-archive"></i>バックアップを作る</button>
+        <p class="hint">お店・記録・写真とレシピ帖の内容を1つのファイルにまとめます。月に1回くらいがおすすめです${readJson('omise-backup-at', '') ? `<br>前回：${fmtDate(readJson('omise-backup-at', ''))}` : ''}</p></div></div>
       <p class="small muted">ログイン中：${esc(S.user.email)}</p>
       <button class="btn line block" id="sOut"><i class="ti ti-logout"></i>ログアウト</button>
       <p class="hint">おみせ帖 v0.1</p>
@@ -1728,14 +1914,88 @@ function openSettings() {
     await loadAll(); closeSheet(); toast('保存しました');
   };
   $('#sOut').onclick = async () => { await sb.auth.signOut(); };
+  $('#bMake').onclick = makeBackup;
   renderPushBox();
+}
+
+/* ---------- バックアップ ----------
+   表はぜんぶ data.json に、写真は photos/ に入れて zip にする（圧縮なしの zip。写真はもともと圧縮済み） */
+const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[i] = c; } return t; })();
+const crc32 = (u8) => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipBlob(files) {   // files: [{ name, data: Uint8Array }]
+  const enc = new TextEncoder(), parts = [], dir = []; let off = 0;
+  const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const common = (v, o, crc, size, nlen) => { v.setUint16(o, 20, true); v.setUint16(o + 2, 0x0800, true); v.setUint16(o + 4, 0, true); v.setUint16(o + 6, time, true); v.setUint16(o + 8, date, true); v.setUint32(o + 10, crc, true); v.setUint32(o + 14, size, true); v.setUint32(o + 18, size, true); v.setUint16(o + 22, nlen, true); };
+  for (const f of files) {
+    const n = enc.encode(f.name), crc = crc32(f.data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); common(h, 4, crc, f.data.length, n.length);
+    parts.push(h.buffer, n, f.data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); common(c, 6, crc, f.data.length, n.length); c.setUint32(42, off, true);
+    dir.push(c.buffer, n); off += 30 + n.length + f.data.length;
+  }
+  const size = dir.reduce((s, x) => s + x.byteLength, 0);
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, e.buffer], { type: 'application/zip' });
+}
+async function makeBackup() {
+  const box = $('#sBackup');
+  const say = (t) => { box.innerHTML = `<p class="small muted"><i class="ti ti-loader-2 spin"></i> ${t}</p>`; };
+  try {
+    say('お店と記録をまとめています…');
+    const data = {}, miss = [];
+    for (const t of ['places', 'visits', 'photos', 'recommendations', 'profiles', 'recipes', 'cooks', 'recipe_photos', 'recipe_chats', 'shopping', 'pantry']) {
+      const rows = []; let bad = false;
+      for (let i = 0; ; i += 1000) {
+        const { data: d, error } = await sb.from(t).select('*').range(i, i + 999);
+        if (error) { bad = true; if (isNetErr(error)) throw error; break; }
+        rows.push(...d); if (d.length < 1000) break;
+      }
+      if (bad) miss.push(t); else data[t] = rows;
+    }
+    if (!data.places || !data.visits || !data.photos) throw new Error('読み込めない表があります');
+    const enc = new TextEncoder();
+    const paths = [...new Set([...data.photos, ...(data.recipe_photos || [])].map((x) => x.path).filter(Boolean))];
+    const files = []; let lost = 0;
+    for (let i = 0; i < paths.length; i++) {
+      if (!box.isConnected) return;
+      say(`写真をまとめています… ${i + 1}/${paths.length}`);
+      const { data: b, error } = await sb.storage.from('photos').download(paths[i]);
+      if (error) { if (isNetErr(error)) throw error; lost++; continue; }
+      files.push({ name: 'photos/' + paths[i], data: new Uint8Array(await b.arrayBuffer()) });
+    }
+    files.unshift({ name: 'data.json', data: enc.encode(JSON.stringify({ app: 'omise-cho', made_at: new Date().toISOString(), tables: data }, null, 1)) });
+    const name = `omise-backup-${today()}.zip`, blob = zipBlob(files), file = new File([blob], name, { type: 'application/zip' });
+    if (!box.isConnected) return;
+    const note = [miss.length ? `入らなかった表：${miss.join(' ')}` : '', lost ? `読めなかった写真：${lost}枚` : ''].filter(Boolean).join('<br>');
+    box.innerHTML = `<button class="btn primary block" id="bSave"><i class="ti ti-download"></i>ファイルに保存する</button>
+      <p class="hint">お店${data.places.length}軒 · 記録${data.visits.length}件 · 写真${files.length - 1}枚（${(blob.size / 1048576).toFixed(1)}MB）${note ? '<br>' + note : ''}</p>`;
+    $('#bSave').onclick = async () => {
+      const done = () => { localStorage.setItem('omise-backup-at', JSON.stringify(today())); toast('バックアップを渡しました'); };
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); done(); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000); done();
+    };
+  } catch (e) {
+    console.error(e);
+    if (!box.isConnected) return;
+    box.innerHTML = `<p class="small err">${isNetErr(e) ? '電波がないので作れませんでした' : 'バックアップを作れませんでした'}</p><button class="btn line block" id="bMake">もう一度</button>`;
+    $('#bMake').onclick = makeBackup;
+  }
 }
 
 /* ---------- 通知 ----------
    iPhone はホーム画面に追加したおみせ帖からだけ通知を受け取れる。
    相手がお店や思い出を追加したときと おすすめが届いたときに知らせる（送るのはサーバーの notify 関数）。 */
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const swReady = pushOK() ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : Promise.resolve(null);
+const swReady = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : Promise.resolve(null);
+// 圏外でもひらけるように いま使っているファイルを残してもらう
+window.addEventListener('load', () => setTimeout(async () => {
+  const reg = await swReady; if (!reg?.active) return;
+  const urls = performance.getEntriesByType('resource').map((x) => x.name).filter((u) => /^https?:/.test(u));
+  reg.active.postMessage({ type: 'warm', urls: [...new Set(urls)] });
+}, 4000));
 
 function b64ToBytes(s) {
   const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));

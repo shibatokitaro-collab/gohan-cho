@@ -359,7 +359,7 @@ Deno.serve(async (req) => {
         headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'places.displayName,places.photos' },
         body: JSON.stringify(body),
       });
-      if (!r.ok) return json({});
+      if (!r.ok) return json({ error: 'places ' + r.status }, 502);   // 混雑など：お店が無いのとは区別する
       const p = (await r.json()).places?.[0];
       const phs = (p?.photos ?? []).slice(0, 6);
       if (!p || !phs.length || !sameName(p.displayName?.text ?? '', name)) return json({});
@@ -377,7 +377,7 @@ Deno.serve(async (req) => {
         } catch { /* この写真はとばす */ }
       }
       if (!got.length) return json({});
-      let pick = -1;
+      let pick = -1, asked = false;   // asked：AI がちゃんと答えたか
       const seen = got.map((g, i) => ({ ...g, i })).filter((g) => g.data);
       if (GEMINI_KEY && seen.length) {
         const parts: unknown[] = [];
@@ -393,12 +393,12 @@ Deno.serve(async (req) => {
             if (!g.ok) continue;
             const d = await g.json();
             const k = JSON.parse(d.candidates?.[0]?.content?.parts?.map((x: any) => x.text ?? '').join('') || '{}').index;
-            if (typeof k === 'number') { pick = k >= 0 && k < seen.length ? seen[k].i : -1; break; }
+            if (typeof k === 'number') { asked = true; pick = k >= 0 && k < seen.length ? seen[k].i : -1; break; }
           } catch { /* 次のモデル */ }
         }
       }
       const c = got[pick >= 0 ? pick : 0];
-      return json({ url: c.url, by: c.by, food: pick >= 0 });
+      return json({ url: c.url, by: c.by, food: asked ? pick >= 0 : null });
     }
     if (b.action === 'about') {
       // おすすめのカードを開いたときだけ：評価・営業時間・紹介文・口コミ・写真を数枚

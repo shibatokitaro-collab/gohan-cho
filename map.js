@@ -168,9 +168,18 @@ const MapKit = (() => {
     return `<div class="cluster" style="background:${bg}">${n}</div>`;
   }
 
+  // 地図を出せないとき（圏外など）の空の地図。ほかの画面がそのまま動くように 同じ形にしておく
+  function stubMap(el, o = {}) {
+    if (el) el.innerHTML = '<p class="map-off">地図は電波があるときに出ます</p>';
+    const c = ll(o.center || [35.6749, 139.7628]), no = () => {};
+    return { kind: 'none', setView: no, getCenter: () => c, getZoom: () => o.zoom || 14, getBounds: () => null, fit: no, fitCircle: no,
+      pin: () => ({ move: no, setHtml: no, remove: no }), circle: no, me: no, setPins: no, onClick: no, resize: no, remove() { if (el) el.innerHTML = ''; } };
+  }
+
   return {
     ready,
+    stub: stubMap,
     get kind() { return kind; },
-    create(el, o) { return kind === 'google' ? googleMap(el, o) : leafletMap(el, o); },
+    create(el, o) { return kind === 'google' ? googleMap(el, o) : window.L ? leafletMap(el, o) : stubMap(el, o); },
   };
 })();
