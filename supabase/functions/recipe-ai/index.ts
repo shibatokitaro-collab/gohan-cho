@@ -58,12 +58,20 @@ async function gemini(parts: unknown[], opt: { schema?: unknown; temp?: number; 
   if (opt.schema) { payload.generationConfig.responseMimeType = 'application/json'; payload.generationConfig.responseSchema = opt.schema; }
   if (opt.video) payload.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
   let last = '';
+  // サーバーは150秒で強制終了されるので、その前に自分であきらめて エラーとして返す
+  const until = Date.now() + 125000;
   for (const model of GEMINI_MODELS) {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-      body: JSON.stringify(payload),
-    });
+    const left = until - Date.now();
+    if (left < 10000) break;
+    let r: Response;
+    try {
+      r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(left),
+      });
+    } catch (e) { last = model + ' 時間切れか通信エラー'; console.error(last, e); continue; }
     if (!r.ok) { last = model + ' ' + r.status + ': ' + (await r.text()).slice(0, 300); console.error(last); continue; }
     const d = await r.json();
     const text = d.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('') ?? '';
@@ -535,12 +543,13 @@ async function creators(pickId = '') {
   }
 
   const known = new Set((await db('recipes?select=title')).map((x: any) => norm(x.title)));
+  // 先に error として記録しておく（途中で強制終了されても、次の回が同じ動画でつまずき続けないように）
+  await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title.slice(0, 200), status: 'error' }]) });
   const info = await videoInfo(v.id);
   let res: any;
   try { res = await watchVideo(v.id, v.title, info.desc || v.desc || ''); }
   catch (e) {
     console.error(e);
-    await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator: v.creator, title: v.title.slice(0, 200), status: 'error' }]) });
     return { watched: 0, made: 0, error: String((e as Error).message ?? e) };
   }
   const creator = String(v.creator || info.author || '').replace(/【[^】]*】/g, '').trim();
@@ -556,7 +565,7 @@ async function creators(pickId = '') {
       };
     });
   if (rows.length) await db('recipes', { method: 'POST', body: JSON.stringify(rows) });
-  await db('recipe_videos', { method: 'POST', body: JSON.stringify([{ video_id: v.id, creator, title: v.title.slice(0, 200), status: 'done', found: rows.length }]) });
+  await db('recipe_videos?video_id=eq.' + encodeURIComponent(v.id), { method: 'PATCH', body: JSON.stringify({ creator, status: 'done', found: rows.length }) });
   return { watched: 1, made: rows.length, video: v.title.slice(0, 50), by: creator, kind: res.kind, words, recipes: rows.map((r: any) => r.title), waitingMust: Math.max(0, must.length - 1) };
 }
 
