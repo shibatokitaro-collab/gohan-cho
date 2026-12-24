@@ -288,6 +288,7 @@ function renderHome() {
     ? S.pantry.map((p) => `<span class="pchip">${esc(p.name)}<button data-rmp="${p.id}" aria-label="${esc(p.name)}を外す"><i class="ti ti-x"></i></button></span>`).join('')
     : '<span class="muted small">入れておくと、いま作れるレシピが出ます。調味料は入れなくて大丈夫です。</span>';
   $$('[data-rmp]').forEach((b) => b.onclick = () => removePantry(b.dataset.rmp));
+  $('#pantrySum').textContent = S.pantry.length ? S.pantry.map((p) => p.name).join('・') : '入れると、作れる料理が出ます';
 
   const buy = S.shop.filter((x) => !x.done).length;
   $('#shopCount').textContent = buy ? `あと${buy}つ` : S.shop.length ? '全部買いました' : '空です';
@@ -315,9 +316,14 @@ function renderHome() {
 }
 function rcard(r, right = '', note = '') {
   const n = recipeCooks(r.id).length, st = wantAvg(r);
-  const meta = [n ? `作った ${n}回` : r.status === 'inbox' ? 'おすすめ' : 'まだ作ってない',  !n && st ? `食べたい★${Math.round(st)}` : "", r.score != null ? `${r.score}点` : '', r.creator, r.minutes ? `${r.minutes}分` : ''].filter(Boolean).join(' · ');
+  // 知りたい順（時間が先）。点数を右に大きく出しているときは くり返さない
+  const meta = [r.minutes ? durLabel(r.minutes * 60) : '', r.score != null && !right.includes('class="score"') ? `${r.score}点` : '', !n && st ? `食べたい★${Math.round(st)}` : '', n > 1 ? `${n}回作った` : '', r.creator].filter(Boolean).join(' · ');
   return `<button class="rcard" data-open="${r.id}">${thumb(r)}<div class="info"><div class="name">${r.hall_at ? '<i class="ti ti-crown" style="color:var(--gold)"></i> ' : ''}${esc(r.title)}</div><div class="meta">${esc(meta)}</div>${note ? `<div class="note">${esc(note)}</div>` : ''}</div>${right}</button>`;
 }
+// スマホでは「家にあるもの」を1行にたたむ（開いたままにしたら次も開いておく）
+function setPantryOpen(on) { $('#pantryCard').classList.toggle('open', on); $('#pantryToggle').setAttribute('aria-expanded', on); }
+$('#pantryToggle').onclick = () => { const on = !$('#pantryCard').classList.contains('open'); setPantryOpen(on); try { localStorage.setItem('recipe-pantry-open', on ? '1' : ''); } catch { /* 保存できなくても動く */ } };
+try { setPantryOpen(!!localStorage.getItem('recipe-pantry-open')); } catch { /* なし */ }
 function bindOpen(root) { $$('[data-open]', root).forEach((b) => b.onclick = () => openRecipe(b.dataset.open)); }
 
 $('#pantryForm').addEventListener('submit', (e) => { e.preventDefault(); addPantry($('#pantryInput').value); $('#pantryInput').value = ''; });
@@ -494,7 +500,7 @@ $('#q').addEventListener('input', (e) => { S.q = e.target.value.trim(); renderLi
 $$('#listFilter button').forEach((b) => b.addEventListener('click', () => {
   S.listFilter = b.dataset.v; $$('#listFilter button').forEach((x) => x.classList.toggle('on', x === b)); renderList();
 }));
-$('#listSort').addEventListener('change', (e) => { S.listSort = e.target.value; renderList(); });
+const SORTS = [['new', '新しい順'], ['stars', '食べたい順'], ['score', '点数が高い順'], ['quick', '早く作れる順'], ['cooked', '最近作った順']];
 function renderList() {
   const q = nk(S.q);
   let list = visibleRecipes().filter((r) => S.listFilter === 'all' ? r.status !== 'inbox' : r.status === S.listFilter);
@@ -507,8 +513,13 @@ function renderList() {
     stars: (a, b) => wantAvg(b) - wantAvg(a) || b.created_at.localeCompare(a.created_at),
   }[S.listSort];
   list.sort(by);
-  $('#listBody').innerHTML = list.length ? list.map((r) => rcard(r, r.score != null ? `<span class="score">${r.score}<small>点</small></span>` : '')).join('')
+  // 「すべて」のときは 作った・作りたい を見出しで分ける（食べたい順なら 作りたいを先に）
+  const made = ['作った料理', list.filter((r) => r.status === 'made')], want = ['作りたい料理', list.filter((r) => r.status === 'want')];
+  const groups = (S.listSort === 'stars' ? [want, made] : [made, want]).concat([['おすすめ', list.filter((r) => r.status === 'inbox')]]).filter((g) => g[1].length);
+  const picker = `<select id="listSort" aria-label="並び順">${SORTS.map(([v, t]) => `<option value="${v}"${v === S.listSort ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  $('#listBody').innerHTML = list.length ? groups.map(([name, rs], i) => `<div class="list-group"><h2>${name}<small>${rs.length}品</small></h2>${i ? '' : picker}</div>${rs.map((r) => rcard(r, r.score != null ? `<span class="score">${r.score}<small>点</small></span>` : '')).join('')}`).join('')
     : `<div class="empty" style="grid-column:1/-1"><i class="ti ti-book-2"></i>${S.q ? '見つかりませんでした' : 'まだありません'}</div>`;
+  if ($('#listSort')) $('#listSort').onchange = (e) => { S.listSort = e.target.value; renderList(); };
   bindOpen($('#listBody'));
 }
 
@@ -610,12 +621,19 @@ function openRecipe(id) {
   const cover = coverUrl(r);
   const srcIcon = r.source === 'youtube' ? 'brand-youtube' : r.source === 'instagram' ? 'brand-instagram' : 'link';
   openSheet(`
-    <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? 'おすすめ' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span>${closeBtn}</div>
-    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}<button class="hero-pick" id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button></div>
+    <div class="sheet-title"><span class="muted small">${r.status === 'inbox' ? 'おすすめ' : r.status === 'made' ? '作ったレシピ' : '作りたいレシピ'}</span><span class="row"><button class="icon-btn" id="dMore" aria-label="そのほかの操作" aria-haspopup="true" aria-expanded="false"><i class="ti ti-dots"></i></button>${closeBtn}</span>
+      <div class="more-menu" id="dMenu" hidden>
+        <button id="dEdit"><i class="ti ti-edit"></i>レシピをなおす</button>
+        <button id="dCover"><i class="ti ti-photo-edit"></i>サムネを選ぶ</button>
+        ${(r.steps || []).length ? `<button id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を作り直す' : 'ChatGPTで絵を作る'}</button>` : ''}
+        <button id="dDel" class="danger"><i class="ti ti-trash"></i>このレシピを消す</button>
+      </div></div>
+    <div class="d-cols"><div>
+    <div class="hero" style="${cover ? `background-image:url('${esc(cover)}')` : ''}">${cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}${recipePhotos(id).length ? `<span class="tag">写真 ${recipePhotos(id).length}枚</span>` : ''}</div>
     <div class="d-head">
       <div class="grow"><h2>${esc(r.title)}</h2>
         <div class="muted small">${esc([r.creator && `${r.creator}${r.source === 'youtube' ? '（YouTube）' : r.source === 'instagram' ? '（インスタ）' : ''}`, r.minutes && `${r.minutes}分`, r.servings].filter(Boolean).join(' · '))}</div></div>
-      ${r.status !== 'inbox' ? `<button class="d-score" id="dScore">${r.score != null ? `<div class="score">${r.score}</div><div class="lbl">ふたりの点数</div>` : `<div class="score" style="font-size:22px;color:var(--muted)">－</div><div class="lbl">まだ点数なし</div>`}</button>` : ''}
+      ${cooks.length || r.score != null ? `<button class="d-score" id="dScore">${r.score != null ? `<div class="score">${r.score}</div><div class="lbl">ふたりの点数</div>` : `<div class="score" style="font-size:22px;color:var(--muted)">－</div><div class="lbl">まだ点数なし</div>`}</button>` : ''}
     </div>
     <div class="d-meta d-badges">${badgesHtml(r)}</div>
     ${cooks.length ? '' : `<div class="want-stars" id="dStars">${starsHtml(r)}</div>`}
@@ -625,7 +643,8 @@ function openRecipe(id) {
     ${servNote(r)}
     <div class="ing">${ingHtml(q, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:8px"><i class="ti ti-shopping-cart"></i>足りない${missing.length}つを買い物リストに入れる</button>` : ''}
-    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length ? `<button class="btn ghost sm" id="dDraw"><i class="ti ti-brush"></i>${stepImgs(r).some(Boolean) ? '絵を作り直す' : 'ChatGPTで絵を作る'}</button>` : ''}</div>
+    </div><div>
+    <div class="section-h">作り方</div>
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
@@ -638,22 +657,22 @@ function openRecipe(id) {
         ${cookPhotos(c.id).length ? `<div class="photos">${cookPhotos(c.id).map((p) => `<img src="${esc(S.photoUrls[p.path] || '')}" alt="" loading="lazy">`).join('')}</div>` : ''}
         <div class="small muted" style="margin-top:4px">${esc(personName(c.created_by))}</div>
       </div>`).join('') || '<p class="muted small">まだありません。作ったら「作った！」から写真と感想を残してください。</p>'}`}
-    <div class="more-row">
-      <button class="btn line sm" id="dEdit"><i class="ti ti-edit"></i>なおす</button>
-      ${r.status !== 'inbox' ? `<button class="btn line sm tog again${r.again ? ' on' : ''}" id="dAgain" aria-pressed="${!!r.again}"><i class="ti ti-repeat"></i><span>${r.again ? 'また作りたい！' : 'また作りたい'}</span></button>
-      <button class="btn line sm tog hall${r.hall_at ? ' on' : ''}" id="dHall" aria-pressed="${!!r.hall_at}"><i class="ti ti-crown"></i><span>${r.hall_at ? '殿堂入り中' : '殿堂入りにする'}</span></button>` : ''}
-      <button class="btn ghost sm" id="dDel"><i class="ti ti-trash"></i>消す</button>
-    </div>
-    <div class="d-actions">
+    ${r.status !== 'inbox' ? `<div class="more-row"><button class="btn line sm tog again${r.again ? ' on' : ''}" id="dAgain" aria-pressed="${!!r.again}"><i class="ti ti-repeat"></i><span>${r.again ? 'また作りたい！' : 'また作りたい'}</span></button>
+      <button class="btn line sm tog hall${r.hall_at ? ' on' : ''}" id="dHall" aria-pressed="${!!r.hall_at}"><i class="ti ti-crown"></i><span>${r.hall_at ? '殿堂入り中' : '殿堂入りにする'}</span></button></div>` : ''}
+    </div></div>
+    <div class="d-actions${cooks.length ? '' : ' first'}">
       <button class="btn line" id="dChat"><i class="ti ti-message-chatbot"></i>相談</button>
-      <button class="btn soft" id="dCook"><i class="ti ti-chef-hat"></i>作る</button>
-      <button class="btn primary" id="dMade"><i class="ti ti-check"></i>作った！</button>
+      <button class="btn ${cooks.length ? 'soft' : 'primary'}" id="dCook"><i class="ti ti-chef-hat"></i>作る</button>
+      <button class="btn ${cooks.length ? 'primary' : 'soft'}" id="dMade"><i class="ti ti-check"></i>作った！</button>
     </div>`, { type: 'recipe', id });
 
   if ($('#dScore')) $('#dScore').onclick = () => { const c = cooks.find((x) => x.score != null) || cooks[0]; c ? editCook(c) : openCookForm(id); };
   $('#dChat').onclick = () => openRecipeChat(id);
   $('#dCook').onclick = () => openCook(id);
   $('#dMade').onclick = () => openCookForm(id);
+  const menu = (on) => { const m = $('#dMenu'); if (!m) return; m.hidden = !on; $('#dMore').setAttribute('aria-expanded', on); };
+  $('#dMore').onclick = (e) => { e.stopPropagation(); menu($('#dMenu').hidden); };
+  $('#sheetBody').onclick = () => menu(false);   // どこを押しても閉じる
   $('#dEdit').onclick = () => openEdit(r, id);
   $('#dDel').onclick = () => deleteRecipe(r);
   if ($('#dShop')) $('#dShop').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; if (await addShop(missing, id)) toast('買い物リストに入れました', 'リストを見る', openShop, 5000); b.disabled = false; };
@@ -1413,12 +1432,13 @@ function renderCook() {
       <div class="cook-step">
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
-        ${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button><button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}
+        <div class="k-stage"><div class="k-media">${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button><button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}</div><div class="k-side">
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${q !== r && /\d\s*(g|ml|cc|個|本|枚)|大さじ|小さじ/i.test(digits(s)) ? `<p class="serv-note">この文の分量は${esc(r.servings)}のままです。${esc(q.servings)}の分量は材料を見てください。</p>` : ''}
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
         ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === stepKey(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div>` : ''}
+        </div></div>
         <div class="cook-nav">
           <button class="btn line" id="kPrev" ${K.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
           ${K.i < steps.length - 1 ? '<button class="btn primary" id="kNext">次へ<i class="ti ti-chevron-right"></i></button>' : '<button class="btn honey" id="kDone"><i class="ti ti-check"></i>できた！記録する</button>'}

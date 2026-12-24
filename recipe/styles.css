@@ -435,3 +435,111 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .shop .ing-row.done .shop-check{opacity:.5;text-decoration:line-through}
 @media (max-width:600px){.timers .cook-timer:not(:only-child) .w{display:none}.timers .cook-timer:not(:only-child){padding:6px 8px 6px 10px}.timers .cook-timer:not(:only-child) .lb{max-width:4.5em}}
 .shop{margin-top:12px}
+
+/* ---------- 2026-12 見直し：料理を先に・長い文を切らない・スマホの横向き ---------- */
+/* ホーム：スマホは おすすめ → 献立 → 食材、iPad は これまでどおり左右 */
+.home-grid>.decide{margin:10px 0 0}
+.pantry-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:12px 14px;text-align:left}
+.pantry-toggle>.ti:first-child{font-size:20px;color:var(--green);flex:none}
+.pantry-toggle b{white-space:nowrap}
+.pantry-toggle #pantrySum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pantry-toggle>.ti:last-child{flex:none;transition:transform .2s}
+.pantry.open .pantry-toggle>.ti:last-child{transform:rotate(180deg)}
+@media (max-width:819px){
+  .pantry{padding:0;margin-top:10px}
+  #pantryBody{display:none;padding:0 14px 14px}
+  .pantry.open #pantryBody{display:block}
+  #pantryBody h3{display:none}
+  .h-inbox .section-h{margin-top:16px}
+  .inbox>*{flex-basis:210px}
+}
+@media (min-width:820px){
+  .pantry-toggle{display:none}
+  .home-grid{grid-template-areas:"d d" "m i"}
+  .home-grid>.decide{grid-area:d}.h-main{grid-area:m}.h-inbox{grid-area:i}
+}
+
+/* 一覧 */
+.rcard .meta{white-space:normal;line-height:1.45}
+#listFilter{display:flex;width:100%;max-width:520px}
+#listFilter button{flex:1;padding-left:4px;padding-right:4px;min-height:42px}
+.list-group{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin-top:6px}
+.list-group h2{font-size:18px;white-space:nowrap}
+.list-group h2 small{font-family:var(--body);font-size:13px;font-weight:500;color:var(--muted);margin-left:6px}
+#listBody .thumb{width:84px;height:84px;border-radius:14px}
+#listBody .rcard .name{font-size:16px}
+
+/* レシピの「…」 */
+.sheet-title{position:relative}
+.more-menu{position:absolute;right:0;top:48px;z-index:6;min-width:220px;padding:6px;border-radius:18px;background:var(--card);box-shadow:var(--shadow-lg);display:grid}
+.more-menu button{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 14px;border-radius:12px;font-size:15px;font-weight:700;text-align:left;white-space:nowrap}
+.more-menu button:active{background:var(--cream2)}
+.more-menu .danger{color:var(--err)}
+.more-menu i{font-size:20px;flex:none}
+.d-actions.first{grid-template-columns:1fr 1.3fr 1fr}
+
+/* 料理モードの入れ物。ふだんは無いのと同じ */
+.k-stage,.k-side,.k-media{display:contents}
+
+/* スマホの横向き：高さが足りないので 上下を詰めて左右に並べる */
+@media (orientation:landscape) and (max-height:500px){
+  :root{--tabh:46px;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+  .topbar{padding-top:2px;padding-bottom:0;padding-left:calc(18px + var(--sl));padding-right:calc(12px + var(--sr))}
+  .brand{font-size:18px}
+  .icon-btn{height:40px}
+  .view{padding-left:var(--sl);padding-right:var(--sr)}
+  .tabbar{bottom:calc(4px + var(--safe-b));border-radius:18px;max-width:480px}
+  .tab{flex-direction:row;gap:5px;font-size:12px}
+  .tab i{font-size:20px}
+  .tab.add .plus{width:40px;height:40px;border-radius:14px;font-size:24px;transform:none}
+  #homeDate{margin-top:0}
+  .hello{font-size:20px;margin-bottom:6px}
+  .list-head{position:static;grid-template-columns:1fr 1.2fr;padding-bottom:4px}
+
+  .sheet{top:0;bottom:0;left:0;right:0;width:auto;max-width:none;max-height:none;border-radius:0}
+  .sheet-grip{display:none}
+  .sheet-body{flex:1;padding-top:2px;padding-left:max(calc(18px + var(--sl)),calc((100vw - 680px)/2));padding-right:max(calc(18px + var(--sr)),calc((100vw - 680px)/2))}
+  .sheet-body:has(.d-cols){padding-left:calc(18px + var(--sl));padding-right:calc(18px + var(--sr))}
+  .sheet-title{margin-bottom:2px}
+  .more-menu{top:42px}
+  .d-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 24px;align-items:start}
+  .d-cols .hero{margin:0 0 12px;border-radius:16px}
+  .d-cols>div:last-child>.section-h:first-child{margin-top:0}
+  .d-actions{padding-top:6px;padding-bottom:calc(6px + var(--safe-b))}
+
+  .cook{padding:2px calc(16px + var(--sr)) calc(var(--safe-b) + 6px) calc(16px + var(--sl))}
+  .cook-body{margin-top:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .cook-body:has(.cook-ing:not(.fold)){grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+  .cook-body:has(.cook-ing:not(.fold)) .cook-img{display:none}
+  .cook-ing{max-height:none}
+  .cook-ing.fold,.cook-dots{display:none}
+  .cook-ing-toggle{display:inline-flex}
+  .k-stage{display:flex;gap:18px;flex:1;min-height:0}
+  .k-media{display:block;flex:0 0 42%}
+  .k-media:empty,.cook-body:has(.cook-ing:not(.fold)) .k-media:not(:has(.cook-video)){display:none}
+  .k-media .cook-img,.k-media .cook-video{width:100%;margin:2px 0 6px}
+  .k-media .row{margin:0!important;flex-wrap:wrap}
+  .k-side{display:block;flex:1;overflow-y:auto}
+  .cook-step .txt{font-size:22px;line-height:1.5;overflow:visible;padding-top:0}
+  .cook-nav{padding-top:6px}
+  .cook-nav .btn{min-height:48px}
+  .cook-hush{bottom:calc(var(--safe-b) + 66px)}
+}
+
+/* ボタンの文字は割らない。「次へ」はスマホの縦でも いつも画面の下 */
+.d-actions.first{grid-template-columns:auto minmax(0,1fr) auto}
+.d-actions .btn{white-space:nowrap}
+.inbox{scroll-padding-inline:16px}
+@media (orientation:portrait),(max-width:699px){.cook-body:has(.cook-ing.fold){grid-template-rows:minmax(0,1fr)}}
+@media (orientation:landscape) and (max-height:500px){
+  .inbox>*{flex-basis:170px}
+  .inbox .why,.inbox .via{display:none}
+  .icard b{padding-bottom:8px}
+  .icard .ph{aspect-ratio:2/1}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .k-media .row{flex-wrap:nowrap;gap:6px}
+  .k-media .row .btn{flex:1 1 auto;min-height:38px;padding:4px 6px;gap:3px;font-size:12px;white-space:nowrap}
+  .k-media .row .btn i{font-size:16px}
+  .k-media .cook-video{width:min(100%,calc((100vh - 190px)*16/9))}
+}
