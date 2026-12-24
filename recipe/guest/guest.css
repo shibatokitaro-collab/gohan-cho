@@ -1,0 +1,11 @@
+/* ゲスト用：親世代にも読みやすいよう、文字を少し大きくする */
+.guest .view{padding-bottom:calc(var(--safe-b) + 28px)}
+.guest .rcard .name{font-size:17px}
+.guest .rcard .meta{font-size:14px;white-space:normal}
+.guest .thumb{width:76px;height:76px}
+.guest .ing-row,.guest .steps li,.guest .tips{font-size:17px}
+.guest .ing-row .qty{white-space:normal;text-align:right;max-width:50%}
+.guest .d-actions{grid-template-columns:1fr}
+.guest .d-actions .btn{min-height:56px;font-size:18px}
+.guest .cook-ing .ing-row{font-size:18px}
+.guest .cook-top h2{padding-left:4px}

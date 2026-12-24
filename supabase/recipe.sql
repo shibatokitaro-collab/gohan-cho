@@ -155,6 +155,20 @@ insert into public.app_secrets (name, value)
   values ('recipe-cron', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
   on conflict (name) do nothing;
 
+-- ゲスト用リンクの鍵（いつも1つだけ。作り直すと古いリンクは使えなくなり、消すと誰も見られなくなる）
+-- 中身を渡すのは サーバーの関数 recipe-ai の guest だけ。ゲストは この表もレシピの表も 直接は読めない
+create table if not exists public.guest_link (
+  id smallint primary key default 1 check (id = 1),
+  token text not null check (token ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default now()
+);
+alter table public.guest_link enable row level security;
+drop policy if exists "two of us" on public.guest_link;
+create policy "two of us" on public.guest_link for all to authenticated using (true) with check (true);
+grant select, insert, update, delete on public.guest_link to authenticated;
+revoke all on public.guest_link from anon;
+grant select on public.guest_link, public.recipe_photos to service_role;
+
 -- おすすめ探し：3時間おきに1本だけ動画を見てレシピにする（だれウマの新着は必ず、ほかは好みで選ぶ）
 do $$ begin perform cron.unschedule('recipe-creators'); exception when others then null; end $$;
 select cron.schedule(

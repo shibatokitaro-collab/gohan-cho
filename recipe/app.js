@@ -1779,6 +1779,8 @@ function openSettings() {
       <button class="btn line block" id="sBeepTest" type="button"><i class="ti ti-alarm"></i>タイマーの音を試す</button>
       <p class="hint">タイマーは、この画面を開いているあいだだけ鳴ります。画面を消したり別のアプリに移ったりすると、戻ってきたときに知らせます。</p>
       <p class="hint">iPhone・iPad は「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で、「Kyoko（拡張）」や「O-ren（拡張）」などをダウンロードすると、ぐっと自然な声になります。ダウンロードしたら、ここで選んでください。</p>
+      <div class="section-h">ゲスト用リンク（見るだけ）</div>
+      <div id="sGuest" class="form"><p class="hint">確認しています…</p></div>
       <div class="section-h">共有ボタンから入れる（iPhone のショートカット）</div>
       <ol class="small" style="margin:0;padding-left:1.3em;line-height:1.8">
         <li>ショートカット アプリで「＋」→ 名前を「レシピ帖に追加」にする</li>
@@ -1791,6 +1793,7 @@ function openSettings() {
       <button class="btn ghost block" id="sOut"><i class="ti ti-logout"></i>ログアウト</button>
       <p class="hint" style="text-align:center">レシピ帖 v0.1</p>
     </div>`, { type: 'settings' });
+  renderGuest();
   $('#sSave').onclick = async () => {
     const { error } = await sb.from('profiles').upsert({ id: S.user.id, display_name: $('#sName').value.trim() });
     if (error) { toast('保存できませんでした'); return; }
@@ -1807,6 +1810,40 @@ function openSettings() {
   $('#sVoiceTest').onclick = () => speak('手順2。フライパンにごま油を熱して、豚バラを中火で3分焼きます。焼き色がついたら、長ネギを加えてください。');
   $('#sBeepTest').onclick = () => { unlockAudio(); beep(); };
   $('#sOut').onclick = () => sb.auth.signOut();
+}
+
+/* ---------- ゲスト用リンク（家族などに見せる。レシピと点数だけ・変更はできない） ---------- */
+const guestUrl = (token) => new URL('guest/', location.origin + location.pathname.replace(/[^/]*$/, '')).href + '#k=' + token;
+async function renderGuest() {
+  const { data, error } = await sb.from('guest_link').select('token').maybeSingle();
+  const box = $('#sGuest'); if (!box) return;
+  if (error) { console.error(error); box.innerHTML = '<p class="hint">確認できませんでした。通信を確認して、設定を開き直してください。</p>'; return; }
+  const about = '<p class="hint">作ったレシピと作りたいレシピ、ふたりの点数だけが見られます。感想・メモ・食べた日・星は見えません。追加や評価もできません。</p>';
+  box.innerHTML = data ? `${about}
+      <button class="btn primary block" id="gSend" type="button"><i class="ti ti-share"></i>リンクを送る</button>
+      <a class="btn line block" href="${esc(guestUrl(data.token))}" target="_blank" rel="noopener"><i class="ti ti-eye"></i>ゲストの画面を見てみる</a>
+      <div class="btn-pair"><button class="btn line sm" id="gRenew" type="button"><i class="ti ti-refresh"></i>作り直す</button><button class="btn line sm" id="gStop" type="button"><i class="ti ti-link-off"></i>共有をやめる</button></div>
+      <p class="hint">リンクを知っている人は誰でも見られます。広まってしまったら「作り直す」で、前のリンクを使えなくできます。</p>`
+    : `${about}<button class="btn soft block" id="gMake" type="button"><i class="ti ti-link-plus"></i>リンクを作る</button>`;
+  const make = async (msg) => {
+    const token = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const { error: e } = await sb.from('guest_link').upsert({ id: 1, token, created_at: new Date().toISOString() });
+    if (e) { console.error(e); toast('リンクを作れませんでした'); return; }
+    toast(msg); renderGuest();
+  };
+  if (!data) { $('#gMake').onclick = (e) => { e.currentTarget.disabled = true; make('リンクを作りました').finally(() => { if ($('#gMake')) $('#gMake').disabled = false; }); }; return; }
+  const url = guestUrl(data.token);
+  $('#gSend').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: 'ふたりのレシピ帖', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); toast('リンクをコピーしました'); } catch { prompt('このリンクをコピーしてください', url); }
+  };
+  $('#gRenew').onclick = () => { if (confirm('リンクを作り直しますか？前に送ったリンクは使えなくなります。')) make('作り直しました。新しいリンクを送ってください'); };
+  $('#gStop').onclick = async () => {
+    if (!confirm('共有をやめますか？送ったリンクは使えなくなります。')) return;
+    const { error: e } = await sb.from('guest_link').delete().eq('id', 1);
+    if (e) { console.error(e); toast('やめられませんでした'); return; }
+    toast('共有をやめました'); renderGuest();
+  };
 }
 
 init();

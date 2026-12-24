@@ -4,6 +4,7 @@
 // ・fridge   ：冷蔵庫の写真から 食材を読み取る
 // ・suggest  ：家にあるものから 保存したレシピを選び 新しい案も出す
 // ・chat     ：レシピを見ながらの相談
+// ・guest    ：ゲスト用リンクの人に見せる分だけを渡す（見るだけ。リンクの鍵が合っているときだけ）
 // ・creators ：おすすめ探し。だれウマの新着は必ず、ほかは目安の人の新着と YouTube 検索から好みで1本選ぶ（予約実行から。合言葉 x-cron-key か ログインが必要。1日の本数でも止める）
 // 鍵は Supabase の Secrets：GEMINI_API_KEY（おみせ帖と共通）
 
@@ -592,6 +593,51 @@ async function isCron(req: Request) {
   return rows?.[0]?.value === key;
 }
 
+// ---------- ゲスト用リンク ----------
+// 渡すのは ここに書いた項目だけ。感想・メモ・食べた日・星・おすすめ などは渡さない
+async function guest(b: any) {
+  const key = String(b.key ?? '');
+  if (!/^[0-9a-f]{64}$/.test(key)) return null;
+  if (!(await db('guest_link?select=id&token=eq.' + key))?.length) return null;
+  const [recipes, photos] = await Promise.all([
+    db('recipes?select=id,title,status,source,source_url,creator,video_id,thumb_url,servings,minutes,ingredients,steps,tips,tags,score,hall_at,cover,art_cover,step_images&status=in.(want,made)&order=created_at.desc'),
+    db('recipe_photos?select=recipe_id,path&order=created_at.asc'),
+  ]);
+  const art = (r: any): string[] => { const x = r.step_images; return x && x.h === stepsHash((r.steps ?? []).map(String)) ? x.p ?? [] : []; };
+  // 表紙の選び方は アプリの coverUrl と同じ。写真置き場のものは path、外のものは url
+  const cover = (r: any): { path?: string; url?: string } => {
+    const mine = photos.filter((p: any) => p.recipe_id === r.id).map((p: any) => p.path);
+    if (r.cover === 'video' && r.thumb_url) return { url: r.thumb_url };
+    if (r.cover === 'art' && r.art_cover) return { path: r.art_cover };
+    if (r.cover?.startsWith('yt:') && r.video_id) return { url: 'https://i.ytimg.com/vi/' + r.video_id + '/' + r.cover.slice(3) + '.jpg' };
+    if (r.cover && mine.includes(r.cover)) return { path: r.cover };
+    const path = mine[mine.length - 1] ?? r.art_cover;
+    return path ? { path } : { url: r.thumb_url ?? '' };
+  };
+  const paths = [...new Set(recipes.flatMap((r: any) => [cover(r).path, ...art(r)]).filter(Boolean))];
+  const urls: Record<string, string> = {};
+  for (let i = 0; i < paths.length; i += 100) {
+    const s = await fetch(SB_URL + '/storage/v1/object/sign/photos', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 86400, paths: paths.slice(i, i + 100) }),
+    });
+    if (!s.ok) { console.error('sign', s.status, (await s.text()).slice(0, 200)); continue; }
+    for (const x of await s.json()) if (x.signedURL) urls[x.path] = SB_URL + '/storage/v1' + x.signedURL;
+  }
+  return recipes.map((r: any) => {
+    const c = cover(r);
+    return {
+      id: r.id, title: r.title, made: r.status === 'made', source: r.source, source_url: r.source_url, creator: r.creator,
+      servings: r.servings, minutes: r.minutes, tips: r.tips, tags: r.tags ?? [], score: r.score, hall: !!r.hall_at,
+      ingredients: (r.ingredients ?? []).map((i: any) => ({ name: i.name, qty: i.qty, group: i.group })),
+      steps: (r.steps ?? []).map(String),
+      cover: (c.path ? urls[c.path] : c.url) || r.thumb_url || '',
+      step_images: art(r).map((p) => urls[p] ?? ''),
+    };
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -599,6 +645,7 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { /* 空 */ }
   try {
     if (b.action === 'creators' && await isCron(req)) return json(await creators());
+    if (b.action === 'guest') { const recipes = await guest(b); return recipes ? json({ recipes }) : json({ error: 'リンクが使えません' }, 403); }
     // ここから先はログイン中のふたりだけ
     const who = await fetch(SB_URL + '/auth/v1/user', {
       headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '' },
