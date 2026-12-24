@@ -52,14 +52,19 @@ function renderList() {
   // サーバーからは新しい順で届く（sort は順番を保つ）
   if (G.sort === 'score') list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   if (G.sort === 'quick') list.sort((a, b) => (a.minutes || 9999) - (b.minutes || 9999));
-  $('#list').innerHTML = list.map((r) => `<button class="rcard" data-open="${esc(r.id)}">${thumb(r)}<div class="info">
+  const card = (r) => `<button class="rcard" data-open="${esc(r.id)}">${thumb(r)}<div class="info">
       <div class="name">${r.hall ? '<i class="ti ti-crown" style="color:var(--gold)" aria-label="殿堂入り"></i> ' : ''}${esc(r.title)}</div>
-      <div class="meta">${esc([r.made ? '' : 'これから作る', r.minutes ? `${r.minutes}分` : '', r.creator].filter(Boolean).join(' · '))}</div></div>${scoreHtml(r)}</button>`).join('')
+      ${r.minutes ? `<div class="meta">${esc(durLabel(r.minutes * 60))}</div>` : ''}${scoreHtml(r)}</div></button>`;
+  const sorts = [['score', '点数が高い順'], ['new', '新しい順'], ['quick', '早く作れる順']];
+  const picker = `<select id="listSort" aria-label="並び順">${sorts.map(([v, t]) => `<option value="${v}"${v === G.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  // 「作った」と「これから作る」は混ぜずに分けて見せる
+  const groups = [['作った料理', list.filter((r) => r.made)], ['これから作る', list.filter((r) => !r.made)]].filter((g) => g[1].length);
+  $('#list').innerHTML = groups.map(([name, rs], i) => `<div class="g-group"><h2>${name}<small>${rs.length}品</small></h2>${i ? '' : picker}</div>${rs.map(card).join('')}`).join('')
     || `<div class="empty" style="grid-column:1/-1"><i class="ti ti-search"></i>${G.list.length ? '見つかりませんでした。' : 'まだレシピがありません。'}</div>`;
   $$('[data-open]').forEach((b) => b.onclick = () => open({ id: b.dataset.open }));
+  if ($('#listSort')) $('#listSort').onchange = (e) => { G.sort = e.target.value; renderList(); };
 }
 $('#q').oninput = (e) => { G.q = e.target.value; renderList(); };
-$('#listSort').onchange = (e) => { G.sort = e.target.value; renderList(); };
 $$('#filter button').forEach((b) => b.onclick = () => { G.filter = b.dataset.v; $$('#filter button').forEach((x) => x.classList.toggle('on', x === b)); renderList(); });
 
 /* ---------- 画面の行き来（端末の「戻る」でも閉じられるように 履歴を使う） ---------- */
@@ -113,17 +118,20 @@ function renderDetail(r) {
   const q = scaled(r), url = webUrl(r.source_url);
   const src = r.source === 'youtube' ? ['brand-youtube', '元の動画'] : r.source === 'instagram' ? ['brand-instagram', '元の投稿'] : ['link', '元のページ'];
   $('#sheetBody').innerHTML = `
-    <div class="sheet-title"><span class="muted small">${r.made ? 'ふたりが作ったレシピ' : 'これから作るレシピ'}</span><button class="icon-btn" id="dClose" aria-label="閉じる"><i class="ti ti-x"></i></button></div>
+    <div class="g-back"><button class="btn ghost" id="dClose"><i class="ti ti-chevron-left"></i>一覧に戻る</button></div>
+    <div class="g-cols"><div>
     <div class="hero" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ''}">${r.cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}</div>
     <div class="d-head"><div class="grow"><h2>${r.hall ? '<i class="ti ti-crown" style="color:var(--gold)" aria-label="殿堂入り"></i> ' : ''}${esc(r.title)}</h2>
-      <div class="muted small">${esc([r.creator, r.minutes && `${r.minutes}分`].filter(Boolean).join(' · '))}</div></div>
+      <div class="muted small">${esc([r.minutes && durLabel(r.minutes * 60), r.creator].filter(Boolean).join(' · '))}</div></div>
       ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">ふたりの点数</div></div>` : ''}</div>
     ${url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
     <div class="section-h row gap8">材料 ${servHtml(r)}</div>${servNote(r)}
     <div class="ing">${ingRows(q, (i) => `<div class="ing-row"><span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
+    </div><div>
     <div class="section-h">作り方</div>
     <ol class="steps">${r.steps.map((s, i) => `<li>${r.step_images[i] ? `<img class="step-img" src="${esc(r.step_images[i])}" alt="" loading="lazy">` : ''}<div>${esc(s)}</div></li>`).join('') || '<p class="muted small">手順が入っていません</p>'}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
+    </div></div>
     ${r.steps.length ? '<div class="d-actions"><button class="btn primary" id="dCook"><i class="ti ti-chef-hat"></i>大きい文字で作る</button></div>' : ''}`;
   $('#dClose').onclick = back;
   if ($('#dCook')) $('#dCook').onclick = () => open({ id: r.id, cook: true });
@@ -145,10 +153,11 @@ function renderCook() {
       <div class="cook-step">
         <div class="row between"><span class="count">手順 ${C.i + 1} / ${n}</span><button class="btn ghost sm cook-ing-toggle" id="gFold"><i class="ti ti-list"></i>${C.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${r.steps.map((_, k) => `<span class="${k <= C.i ? 'on' : ''}"></span>`).join('')}</div>
-        ${img ? `<img class="cook-img" src="${esc(img)}" alt="">` : ''}
+        <div class="g-stage">${img ? `<img class="cook-img" src="${esc(img)}" alt="">` : ''}<div class="g-side">
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${q !== r && /\d\s*(g|ml|cc|個|本|枚)|大さじ|小さじ/i.test(digits(s)) ? `<p class="serv-note">この文の分量は${esc(r.servings)}のままです。${esc(q.servings)}の分量は材料を見てください。</p>` : ''}
         ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === key(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div><p class="hint" style="margin:0 0 8px">タイマーは、この画面を開いているあいだだけ鳴ります</p>` : ''}
+        </div></div>
         <div class="cook-nav"><button class="btn line" id="gPrev" ${C.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
           ${C.i < n - 1 ? '<button class="btn primary" id="gNext">次へ<i class="ti ti-chevron-right"></i></button>' : '<button class="btn honey" id="gEnd"><i class="ti ti-check"></i>できあがり</button>'}</div>
       </div>

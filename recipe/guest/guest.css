@@ -1,11 +1,97 @@
-/* ゲスト用：親世代にも読みやすいよう、文字を少し大きくする */
-.guest .view{padding-bottom:calc(var(--safe-b) + 28px)}
-.guest .rcard .name{font-size:17px}
-.guest .rcard .meta{font-size:14px;white-space:normal}
-.guest .thumb{width:76px;height:76px}
-.guest .ing-row,.guest .steps li,.guest .tips{font-size:17px}
-.guest .ing-row .qty{white-space:normal;text-align:right;max-width:50%}
-.guest .d-actions{grid-template-columns:1fr}
-.guest .d-actions .btn{min-height:56px;font-size:18px}
-.guest .cook-ing .ing-row{font-size:18px}
-.guest .cook-top h2{padding-left:4px}
+/* ゲスト用：親世代にも読みやすく。文字を大きく・濃く、1画面に1つのことだけ
+   スマホの縦・横、iPad の縦・横のどれでも使えるようにする */
+.guest{--muted:#4E473B;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);font-size:18px}
+.guest .small{font-size:16px}
+.guest .hint{font-size:14px}
+.guest .topbar{padding-left:calc(18px + var(--sl))}
+.guest .view{padding:0 var(--sr) calc(var(--safe-b) + 28px) var(--sl)}
+
+/* 一覧 */
+.guest .search input{min-height:52px;font-size:18px}
+.guest .seg{display:flex;width:100%;max-width:520px}
+.guest .seg button{flex:1;min-height:46px;padding:6px 4px;font-size:16px}
+.g-group{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0;min-height:44px}
+.g-group h2{font-size:21px;white-space:nowrap}
+.g-group h2 small{font-size:15px;font-weight:500;color:var(--muted);margin-left:6px}
+.guest #listSort{width:auto;min-height:44px;font-size:16px;flex:none}
+.guest .cards{gap:12px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.guest .rcard{align-items:stretch;gap:14px;padding:10px;border-radius:20px}
+.guest .thumb{width:112px;height:112px;border-radius:14px;font-size:44px}
+.guest .rcard .info{display:flex;flex-direction:column;justify-content:center;gap:4px}
+.guest .rcard .name{font-size:19px;line-height:1.4;-webkit-line-clamp:3}
+.guest .rcard .meta{font-size:16px;white-space:normal}
+.guest .rcard .score{font-size:26px}
+.guest .rcard .score small{font-size:15px}
+
+/* レシピ：重ねずに画面いっぱいに開く */
+.guest .sheet{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;max-height:none;border-radius:0;animation:none}
+.guest .sheet-grip,.guest .sheet-backdrop{display:none}
+.guest .sheet-body{flex:1;padding:0 calc(18px + var(--sr)) calc(24px + var(--safe-b)) calc(18px + var(--sl))}
+.g-back,.g-cols{max-width:760px;margin:0 auto}
+.g-back{position:sticky;top:0;z-index:3;padding:calc(var(--safe-t) + 6px) 0 6px;background:var(--cream)}
+.g-back .btn{font-size:17px;min-height:46px;color:var(--green-ink);padding-left:4px}
+.guest .hero{margin:0 0 14px;border-radius:18px}
+.guest .d-head h2{font-size:25px}
+.guest .d-score .lbl{font-size:13px}
+.guest .section-h{font-size:21px;margin:28px 0 10px}
+.guest .serv{font-size:17px}
+.guest .serv button{width:44px;height:44px;font-size:20px}
+.guest .serv-note{font-size:15px}
+.guest .ing-row{font-size:18px;min-height:50px}
+.guest .ing-row .qty{white-space:normal;text-align:right;max-width:50%;font-weight:700;color:var(--ink)}
+.guest .ing-grp{font-size:16px;color:var(--green-ink);padding-top:12px}
+.guest .steps{gap:14px}
+.guest .steps li{padding:12px;font-size:18px;line-height:1.75}
+.guest .steps li::before{content:none}
+.guest .steps li>div{padding-left:42px;position:relative}
+.guest .steps li>div::before{content:counter(s);position:absolute;left:0;top:1px;width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;font:900 16px/30px var(--head);text-align:center}
+.guest .steps li .step-img{margin-bottom:12px}
+.guest .tips{font-size:18px;line-height:1.7;margin-top:14px;padding:14px 16px}
+.guest .d-actions{grid-template-columns:minmax(0,520px);justify-content:center}
+.guest .d-actions .btn{min-height:58px;font-size:19px}
+
+/* 料理の画面：「次へ」はいつも画面のいちばん下。長い文は絵ごとスクロールする */
+.guest .cook{padding-left:calc(16px + var(--sl));padding-right:calc(16px + var(--sr))}
+.guest .cook-ing .ing-row{font-size:19px;min-height:52px}
+.guest .cook-step .count{font-size:19px}
+.guest .cook-step .txt{flex:none;overflow:visible;font-size:clamp(25px,3.4vw,36px)}
+.guest .cook-step .btn.sm,.guest .cook-timer{font-size:17px}
+.guest .cook-nav{padding-top:8px}
+.guest .cook-nav .btn{min-height:66px;font-size:21px}
+.g-stage{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+@media (orientation:portrait),(max-width:699px){
+  .guest .cook-body:has(.cook-ing.fold){grid-template-rows:minmax(0,1fr)}
+  .guest .cook-ing{max-height:38vh}
+}
+
+/* 横向き（スマホも iPad も）：左に写真と材料、右に作り方 */
+@media (orientation:landscape) and (min-width:640px){
+  .g-back,.g-cols{max-width:1100px}
+  .g-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:0 28px;align-items:start}
+  .g-cols>div:last-child>.section-h{margin-top:0}
+}
+/* スマホの横向き：高さがないので、上の列を詰めて 絵と文を左右に並べる */
+@media (orientation:landscape) and (max-height:500px){
+  .guest .topbar{padding-top:4px;padding-bottom:0}
+  .guest .brand{font-size:18px}
+  .guest .list-head{position:static;grid-template-columns:1fr 1.2fr;padding-bottom:4px}
+  .guest .search input{min-height:46px}
+  .guest .cards{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+  .guest .thumb{width:92px;height:92px}
+  .guest .rcard .name{font-size:17px}
+  .g-back{padding:2px 0}
+  .guest .d-actions{padding-top:6px;padding-bottom:calc(6px + var(--safe-b))}
+  .guest .d-actions .btn{min-height:48px}
+  .guest .cook{padding-top:4px;padding-bottom:calc(var(--safe-b) + 6px)}
+  .guest .cook-body{margin-top:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .guest .cook-body:has(.cook-ing:not(.fold)){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+  .guest .cook-body:has(.cook-ing:not(.fold)) .cook-img{display:none}
+  .guest .cook-ing{max-height:none}
+  .guest .cook-ing.fold,.guest .cook-dots{display:none}
+  .guest .cook-ing-toggle{display:inline-flex}
+  .g-stage{display:flex;gap:18px;align-items:flex-start}
+  .g-stage .cook-img{flex:0 1 42%;width:42%;margin:4px 0;position:sticky;top:0}
+  .g-side{flex:1}
+  .guest .cook-step .txt{font-size:22px;line-height:1.5;padding-top:0}
+  .guest .cook-nav .btn{min-height:50px;font-size:19px}
+}

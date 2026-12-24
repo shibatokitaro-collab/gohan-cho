@@ -11,14 +11,14 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="レシピ帖">
 <!-- manifest は付けない：付けるとホーム画面に置いたとき リンクの鍵（#k=）が消えてしまう -->
-<link rel="apple-touch-icon" href="../icons/icon-180.png?v=202612241127">
-<link rel="icon" href="../icons/icon-192.png?v=202612241127">
+<link rel="apple-touch-icon" href="../icons/icon-180.png?v=202612241146">
+<link rel="icon" href="../icons/icon-192.png?v=202612241146">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="../styles.css?v=202612241127">
-<link rel="stylesheet" href="guest.css?v=202612241127">
+<link rel="stylesheet" href="../styles.css?v=202612241146">
+<link rel="stylesheet" href="guest.css?v=202612241146">
 </head>
 <body class="guest">
 <div id="app">
@@ -27,17 +27,10 @@
     <section class="view" id="view">
       <div class="list-head" id="head" hidden>
         <div class="search"><i class="ti ti-search"></i><input id="q" type="search" placeholder="料理名・材料で探す" aria-label="レシピを探す"></div>
-        <div class="row gap8 wrap">
-          <div class="seg" id="filter">
-            <button class="on" data-v="all">すべて</button>
-            <button data-v="made">作った</button>
-            <button data-v="want">これから作る</button>
-          </div>
-          <select id="listSort" aria-label="並び順">
-            <option value="score">点数が高い順</option>
-            <option value="new">新しい順</option>
-            <option value="quick">早く作れる順</option>
-          </select>
+        <div class="seg" id="filter">
+          <button class="on" data-v="all">すべて</button>
+          <button data-v="made">作った</button>
+          <button data-v="want">これから作る</button>
         </div>
       </div>
       <div id="list" class="cards"><div class="empty">読み込んでいます…</div></div>
@@ -48,8 +41,8 @@
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="レシピ"><div class="sheet-grip"></div><div class="sheet-body" id="sheetBody"></div></div>
 <div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="料理の画面"></div>
 <div class="timers timer-bar" id="timerBar" hidden></div>
-<script src="../../config.js?v=202612241127"></script>
-<script src="../tools.js?v=202612241127"></script>
-<script src="guest.js?v=202612241127"></script>
+<script src="../../config.js?v=202612241146"></script>
+<script src="../tools.js?v=202612241146"></script>
+<script src="guest.js?v=202612241146"></script>
 </body>
 </html>
