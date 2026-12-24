@@ -10,17 +10,17 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="昼めし帖">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=1">
-<link rel="icon" href="icons/icon-192.png?v=1">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=2">
+<link rel="icon" href="icons/icon-192.png?v=2">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="styles.css?v=202612242105">
+<link rel="stylesheet" href="styles.css?v=20261225005448">
 </head>
 <body>
 <section id="login" class="login" hidden>
   <div class="login-card">
-    <img src="icons/icon-192.png?v=1" alt="" width="84" height="84">
+    <img src="icons/icon-192.png?v=2" alt="" width="84" height="84">
     <h1>丸の内昼めし帖</h1>
     <p class="muted small">おみせ帖と同じメールアドレスとパスワードで入れます</p>
     <form id="loginForm">
@@ -36,24 +36,26 @@
   <main>
     <section class="view" id="view-home"></section>
     <section class="view" id="view-list" hidden></section>
-    <section class="view map-view" id="view-map" hidden><div id="map"></div></section>
+    <section class="view map-view" id="view-map" hidden><div id="map"></div><div class="map-chips" id="mapChips"><button data-mf="all">すべて</button><button data-mf="done">行った</button><button data-mf="new">まだ</button></div><button class="fab-loc" id="locBtn" aria-label="現在地"><i class="ti ti-current-location"></i></button></section>
     <section class="view" id="view-log" hidden></section>
   </main>
   <nav class="tabbar">
     <button class="tab on" data-view="home"><i class="ti ti-home"></i>ホーム</button>
     <button class="tab" data-view="list"><i class="ti ti-tools-kitchen-2"></i>お店</button>
-    <button class="tab add" id="addBtn" aria-label="お店を追加"><span class="plus"><i class="ti ti-plus"></i></span></button>
+    <button class="tab add" id="addBtn" aria-label="記録する"><span class="plus"><i class="ti ti-plus"></i></span></button>
     <button class="tab" data-view="map"><i class="ti ti-map-pin"></i>地図</button>
     <button class="tab" data-view="log"><i class="ti ti-calendar"></i>きろく</button>
   </nav>
 </div>
 <div class="sheet-backdrop" id="backdrop" hidden></div>
-<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" tabindex="-1"><div class="sheet-body" id="sheetBody"></div></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" tabindex="-1"><div class="sheet-grip" id="grip"></div><div class="sheet-body" id="sheetBody"></div></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../config.js?v=202612241212"></script>
-<script src="pick.js?v=202612242105"></script>
-<script src="seed.js?v=202612242105"></script>
-<script src="app.js?v=202612242105"></script>
+<script src="pick.js?v=20261225005448"></script>
+<script src="seed.js?v=20261225005448"></script>
+<script src="record.js?v=20261225005448"></script>
+<script src="batch.js?v=20261225005448"></script>
+<script src="app.js?v=20261225005448"></script>
 </body>
 </html>

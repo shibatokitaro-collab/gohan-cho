@@ -47,9 +47,12 @@ function openRanges(s, wd) {
   return any;
 }
 const slotOf = (m) => Math.max(660, Math.min(810, Math.floor(m / 30) * 30));     // 11:00〜13:30 の30分刻み
+const wentAt = (l) => l.left_at ?? l.ate_at ?? null;
+// お店の点数＝点数のある いちばん新しい記録
+const scoreIn = (logs, id) => logs.filter((l) => l.shop_id === id && l.score != null).sort((a, b) => b.ate_on.localeCompare(a.ate_on) || String(b.created_at).localeCompare(String(a.created_at)))[0]?.score ?? null;
 function waitMin(s, arrive, logs) {
-  const mine = logs.filter((l) => l.shop_id === s.id && l.wait_min != null && l.left_at != null);
-  const near = mine.filter((l) => Math.abs(slotOf(l.left_at) - slotOf(arrive)) <= 30);
+  const mine = logs.filter((l) => l.shop_id === s.id && l.wait_min != null && wentAt(l) != null);
+  const near = mine.filter((l) => Math.abs(slotOf(wentAt(l)) - slotOf(arrive)) <= 30);
   if (near.length) return { min: Math.round(near.reduce((a, l) => a + l.wait_min, 0) / near.length), known: true };
   return { min: s.takeout === "only" ? 4 : arrive >= 700 && arrive < 770 ? 10 : 3, known: false };
 }
@@ -97,6 +100,8 @@ function rate(s, shops, o) {
   if (mn >= 2 && s.kind !== mk) { score += 6; why.push([30 + mn, `最近は${mk}が${mn}回。${s.kind === 'その他' ? '違うもの' : s.kind}の日に`, "k"]); }
   if (run >= 2) { if (s.area === runArea) score -= 9 * run; else { score += 8; why.push([31 + run, `${runArea}が${run}回続いたので、${s.area}へ`, "a"]); } }
   if (mine.length && mine[0].verdict === 'again') { score += 12; if (since > 14) why.push([25, `「また行く」の店。前回は${since}日前`]); }
+  const pt = scoreIn(o.logs, s.id);
+  if (pt != null) { score += pt >= 70 ? 12 + (pt - 70) / 3 : pt >= 40 ? 2 : -40; if (pt >= 70 && since > 7) why.push([26, `${pt}点の店。前回は${since}日前`]); }
   if (!mine.length) {
     score += 4; why.push([12, 'まだ行っていない店']);
     const last = past.slice(0, 3);

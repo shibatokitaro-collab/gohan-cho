@@ -47,3 +47,11 @@ do $$ declare t text; begin
 end $$;
 revoke all on public.lunch_shops, public.lunch_logs from anon;
 grant select, insert, update, delete on public.lunch_shops, public.lunch_logs to authenticated;
+
+-- v0.2：点数・写真を何枚でも・食べた時刻・食べたもの・ひとこと
+alter table public.lunch_logs add column if not exists score smallint check (score between 0 and 100);
+alter table public.lunch_logs add column if not exists ate_at smallint;                       -- 食べた時刻（0時からの分。写真の撮影時刻など）
+alter table public.lunch_logs add column if not exists photos text[] not null default '{}';   -- photos バケットの lunch/ の下。小さい版は 名前-s.jpg
+alter table public.lunch_logs add column if not exists dishes text[];
+alter table public.lunch_logs add column if not exists comment text;
+update public.lunch_logs set photos = array[photo] where photo is not null and photos = '{}';
