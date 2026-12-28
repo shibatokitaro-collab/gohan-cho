@@ -387,6 +387,26 @@ async function db(path: string, init: RequestInit = {}) {
 const GUEST_ADDS = 30, GUEST_SEARCHES = 150;   // 1日の上限（リンクが広まったときの歯止め）
 const line = (s: unknown, n: number) => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, n);
 
+// 料理の写真がまだのお店を うしろで少しずつ埋める（家族が一覧をひらいたとき）。写真のないお店・新しいお店から
+let filling = false;
+async function fillPhotos() {
+  if (filling) return; filling = true;
+  try {
+    const rows = await db('places?select=id,name,lat,lng,photo_url&photo_food=is.null&order=photo_url.asc.nullsfirst,created_at.desc&limit=4');
+    for (const p of rows) {
+      let f: any;
+      try { f = await foodPhoto(p.name, p.lat ?? undefined, p.lng ?? undefined); } catch (e) { console.error('fill', p.name, errOf(e)); continue; }
+      console.log('fill', p.name, f.food ?? '-', f.why ?? f.error ?? '');
+      if (f.error) continue;
+      if (f.url && f.food == null) { if (!p.photo_url) await save(p.id, f); break; }   // AI が混んでいる：仮の1枚だけ入れて また今度
+      await save(p.id, f.url ? f : { food: false });
+    }
+  } catch (e) { console.error('fill', errOf(e)); } finally { filling = false; }
+}
+const save = (id: string, f: any) => db('places?id=eq.' + id, { method: 'PATCH', body: JSON.stringify({ ...(f.url ? { photo_url: f.url, photo_by: f.by || null } : {}), photo_food: f.food ?? null }) });
+// deno-lint-ignore no-explicit-any
+const later = (job: Promise<unknown>) => (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+
 async function guest(b: any): Promise<Response> {
   const key = String(b.key ?? '');
   const link = /^[0-9a-f]{64}$/.test(key) ? (await db('omise_guest?select=day,uses&token=eq.' + key))?.[0] : null;
@@ -395,6 +415,7 @@ async function guest(b: any): Promise<Response> {
   if (b.action === 'guest-list') {
     // 渡すのは お店の情報と点数だけ。感想・メモ・行った日・行きたい度・自分たちの写真・タグは渡さない
     const rows = await db('places?select=id,name,lat,lng,address,genre,budget,hours,closed_days,reservation,gmaps_url,tabelog_url,tabelog_score,status,score,hall_at,photo_url,photo_by,guest_by&order=created_at.desc');
+    later(fillPhotos());
     return json({ places: rows.map(({ hall_at, ...p }: any) => ({ ...p, hall: !!hall_at })) });
   }
   if (b.action === 'guest-search') {
@@ -424,10 +445,9 @@ async function guest(b: any): Promise<Response> {
       status: 'want', want_level: 2, memo: line(b.comment, 200) || null, guest_by: by,
     }) }))[0];
     // 写真は時間がかかるので 返事のあとに探す
-    const job = foodPhoto(name, s.lat, s.lng).then((f: any) => f.url && db('places?id=eq.' + row.id, { method: 'PATCH', body: JSON.stringify({ photo_url: f.url, photo_by: f.by || null, photo_food: f.food ?? null }) }))
+    const job = foodPhoto(name, s.lat, s.lng).then((f: any) => f.url && save(row.id, f))
       .catch((e) => console.error('guest photo', name, errOf(e)));
-    // deno-lint-ignore no-explicit-any
-    (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+    later(job);
     return json({ id: row.id });
   }
   if (b.action === 'guest-undo') {
