@@ -10,7 +10,7 @@ const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 保存できなくても動く */ } };
 const linkKey = () => (location.hash.match(/k=([0-9a-f]{64})/) || [])[1] || '';
 
-const G = { list: [], at: 0, filter: 'all', sort: 'score', q: '', scale: stored('guest-scale', {}) };
+const G = { list: [], at: 0, sort: 'score', q: '', scale: stored('guest-scale', {}) };
 const C = { id: null, i: 0, done: new Set(), fold: true, wake: null, yomi: null };
 // 家にあるもの・買い物リストは この端末の中だけに置く（ふたりのリストとは別）
 const P = { have: stored('guest-pantry', []), shop: stored('guest-shop', []), seq: 0 };
@@ -41,14 +41,13 @@ async function load() {
 
 /* ---------- 一覧 ---------- */
 const byId = (id) => G.list.find((r) => r.id === id);
-const scoreHtml = (r) => (r.score != null ? `<span class="score">${r.score}<small>点</small></span>` : '');
+const scoreHtml = (r) => (r.score != null ? `<span class="score">${r.score}<small>点</small></span>` : r.made ? '' : '<span class="g-yet">まだ作っていません</span>');
 function thumb(r) {
   return r.cover ? `<div class="thumb" style="background-image:url('${esc(r.cover)}')"></div>` : '<div class="thumb"><i class="ti ti-bowl-chopsticks"></i></div>';
 }
 function renderList() {
   const words = G.q.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
   const list = G.list.filter((r) => {
-    if (G.filter !== 'all' && r.made !== (G.filter === 'made')) return false;
     const t = [r.title, r.creator, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name)].join(' ').normalize('NFKC').toLowerCase();
     return words.every((w) => t.includes(w));
   });
@@ -60,9 +59,8 @@ function renderList() {
       ${r.minutes ? `<div class="meta">${esc(durLabel(r.minutes * 60))}</div>` : ''}${badge}${scoreHtml(r)}</div></button>`;
   const sorts = [['score', '点数が高い順'], ['new', '新しい順'], ['quick', '早く作れる順']];
   const picker = `<select id="listSort" aria-label="並び順">${sorts.map(([v, t]) => `<option value="${v}"${v === G.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-  // 「作った」と「これから作る」は混ぜずに分けて見せる
-  const groups = [['作った料理', list.filter((r) => r.made)], ['これから作る', list.filter((r) => !r.made)]].filter((g) => g[1].length);
-  const top = G.filter === 'all' && !words.length && G.list.length;
+  // 作ったものも まだのものも ひとつの一覧に。まだのものは 点数のところに そう書く
+  const top = !words.length && G.list.length;
   const buy = P.shop.filter((x) => !x.done).length;
   const tools = top ? `<div class="g-tools"><button class="btn line" data-panel="pantry"><i class="ti ti-fridge"></i>家にあるもの${P.have.length ? `<small>${P.have.length}</small>` : ''}</button><button class="btn line" data-panel="shop"><i class="ti ti-shopping-cart"></i>買い物リスト${buy ? `<small>${buy}</small>` : ''}</button></div>` : '';
   const keys = pantryKeys();
@@ -70,14 +68,13 @@ function renderList() {
     .filter((x) => x.main.length && x.missing.length <= 2 && x.main.length > x.missing.length)
     .sort((a, b) => a.missing.length - b.missing.length || (b.r.score ?? -1) - (a.r.score ?? -1)).slice(0, 6) : [];
   const canHtml = can.length ? `<div class="g-group"><h2>いま作れる料理</h2></div>${can.map(({ r, missing }) => card(r, `<div class="g-need${missing.length ? '' : ' ok'}">${missing.length ? `買うもの：${esc(missing.map((i) => i.name).join('・'))}` : '材料は全部あります'}</div>`)).join('')}` : '';
-  $('#list').innerHTML = tools + canHtml + groups.map(([name, rs], i) => `<div class="g-group"><h2>${name}<small>${rs.length}品</small></h2>${i ? '' : picker}</div>${rs.map((r) => card(r)).join('')}`).join('')
-    || `<div class="empty" style="grid-column:1/-1"><i class="ti ti-search"></i>${G.list.length ? '見つかりませんでした。' : 'まだレシピがありません。'}</div>`;
+  $('#list').innerHTML = list.length ? `${tools}${canHtml}<div class="g-group"><h2>${words.length ? '見つかった料理' : 'すべての料理'}<small>${list.length}品</small></h2>${picker}</div>${list.map((r) => card(r)).join('')}`
+    : `<div class="empty" style="grid-column:1/-1"><i class="ti ti-search"></i>${G.list.length ? '見つかりませんでした。' : 'まだレシピがありません。'}</div>`;
   $$('[data-open]').forEach((b) => b.onclick = () => open({ id: b.dataset.open }));
   $$('[data-panel]').forEach((b) => b.onclick = () => open({ panel: b.dataset.panel }));
   if ($('#listSort')) $('#listSort').onchange = (e) => { G.sort = e.target.value; renderList(); };
 }
 $('#q').oninput = (e) => { G.q = e.target.value; renderList(); };
-$$('#filter button').forEach((b) => b.onclick = () => { G.filter = b.dataset.v; $$('#filter button').forEach((x) => x.classList.toggle('on', x === b)); renderList(); });
 
 /* ---------- 画面の行き来（端末の「戻る」でも閉じられるように 履歴を使う） ---------- */
 function open(st) { history.pushState(st, ''); render(); }
@@ -158,7 +155,7 @@ function renderDetail(r) {
     <div class="hero" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ''}">${r.cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}</div>
     <div class="d-head"><div class="grow"><h2>${r.hall ? '<i class="ti ti-crown" style="color:var(--gold)" aria-label="殿堂入り"></i> ' : ''}${esc(r.title)}</h2>
       <div class="muted small">${esc([r.minutes && durLabel(r.minutes * 60), r.creator].filter(Boolean).join(' · '))}</div></div>
-      ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">点数</div></div>` : ''}</div>
+      ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">点数</div></div>` : r.made ? '' : '<span class="g-yet">まだ作って<br>いません</span>'}</div>
     ${videoId(r) ? '<button class="btn soft" id="dVideo" style="margin-top:12px"><i class="ti ti-player-play"></i>動画を見る</button>' : url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
     <div class="section-h row gap8">材料 ${servHtml(r)}</div>${servNote(r)}
     <div class="ing">${ingRows(q, (i) => `<div class="ing-row">${mark(i)}<span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
