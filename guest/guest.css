@@ -9,3 +9,4 @@
 .g-pick .grow{min-width:0}
 .g-pick b{display:block;font-size:18px}
 .g-pick .btn{flex:none;width:auto;background:var(--card);border-radius:999px;text-align:center;font-size:14px}
+.guest .topbar .btn{flex:none;font-size:14px}

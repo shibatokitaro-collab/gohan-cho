@@ -416,10 +416,12 @@ const save = (id: string, f: any) => db('places?id=eq.' + id, { method: 'PATCH',
 // deno-lint-ignore no-explicit-any
 const later = (job: Promise<unknown>) => (globalThis as any).EdgeRuntime?.waitUntil?.(job);
 
-async function guest(b: any): Promise<Response> {
+async function guest(b: any, req: Request): Promise<Response> {
   const key = String(b.key ?? '');
   const link = /^[0-9a-f]{64}$/.test(key) ? (await db('omise_guest?select=day,uses&token=eq.' + key))?.[0] : null;
-  if (!link) return json({ error: 'リンクが使えません' }, 403);
+  // 鍵がないとき：ログイン中の ふたりが 家族の画面を見ている
+  const owner = !link && !key && (await fetch(SB_URL + '/auth/v1/user', { headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '' } })).ok;
+  if (!link && !owner) return json({ error: 'リンクが使えません' }, 403);
 
   if (b.action === 'guest-list') {
     // 渡すのは お店の情報と点数だけ。感想・メモ・行った日・行きたい度・自分たちの写真・タグは渡さない
@@ -429,9 +431,9 @@ async function guest(b: any): Promise<Response> {
   }
   if (b.action === 'guest-search') {
     const q = line(b.q, 80); if (!q) return json({ places: [] });
-    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), uses = link.day === today ? link.uses : 0;
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), uses = link?.day === today ? link.uses : 0;
     if (uses >= GUEST_SEARCHES) return json({ error: '今日はたくさん探したので、また明日お願いします' }, 429);
-    await db('omise_guest?id=eq.1', { method: 'PATCH', body: JSON.stringify({ day: today, uses: uses + 1 }) });
+    if (link) await db('omise_guest?id=eq.1', { method: 'PATCH', body: JSON.stringify({ day: today, uses: uses + 1 }) });
     const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
     const places = await searchPlaces(q, num(b.lat), num(b.lng));
     const alt = places.length ? null : await notOnGoogle({ name: q }, places);
@@ -475,7 +477,7 @@ Deno.serve(async (req) => {
   // 家族用のゲストリンク：ログインの代わりに リンクの鍵を確かめる（できるのは guest() の中のことだけ）
   const gb = await req.clone().json().catch(() => null);
   if (String(gb?.action ?? '').startsWith('guest-')) {
-    try { return await guest(gb); }
+    try { return await guest(gb, req); }
     catch (e) { console.error('guest', errOf(e)); return json({ error: 'うまくいきませんでした。少し待ってもう一度お願いします' }, 502); }
   }
   // ログイン中のユーザーか確認（ふたり以外は使えない）

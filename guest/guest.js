@@ -11,12 +11,18 @@ const G = { list: [], at: 0, filter: 'all', sort: 'new', q: '', me: null, map: n
 const A = { shop: null, hits: [] };   // 追加の画面で選んだお店
 const closeBtn = '<button class="icon-btn" data-close aria-label="閉じる"><i class="ti ti-x"></i></button>';
 
+// ログインしている本人（ふたり）の端末か。ログインの控えは同じサイトの中にだけ残るので 家族の端末では見つからない
+function ownerToken() {
+  try { const k = Object.keys(localStorage).find((x) => /^sb-[a-z0-9]+-auth-token$/.test(x)); return (k && JSON.parse(localStorage.getItem(k))?.access_token) || ''; } catch { return ''; }
+}
+if (ownerToken()) document.querySelector('.topbar').insertAdjacentHTML('beforeend', '<a class="btn soft sm" id="toApp" href="../"><i class="ti ti-arrow-back-up"></i>ふたりのアプリに戻る</a>');
+
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 async function api(action, body = {}) {
   let r;
   try {
     r = await fetch(cfg.supabaseUrl + '/functions/v1/find-place', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ ...body, action, key: linkKey() }),
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey, ...(linkKey() ? {} : { authorization: 'Bearer ' + ownerToken() }) }, body: JSON.stringify({ ...body, action, key: linkKey() }),
     });
   } catch { throw new ApiError(0, '通信できませんでした。電波を確認してください'); }
   const d = await r.json().catch(() => ({}));
@@ -31,9 +37,9 @@ function message(icon, text, retry) {
   $('#list').innerHTML = `<div class="empty" style="grid-column:1/-1"><i class="ti ti-${icon}"></i>${esc(text)}${retry ? '<br><button class="btn line" id="retry" style="margin-top:14px">もう一度読み込む</button>' : ''}</div>`;
   if (retry) $('#retry').onclick = load;
 }
-function dead() { G.list = []; G.at = 0; hideSheet(); message('link-off', 'このリンクは使えなくなりました。新しいリンクを送ってもらってください。'); }
+function dead() { G.list = []; G.at = 0; hideSheet(); message('link-off', linkKey() ? 'このリンクは使えなくなりました。新しいリンクを送ってもらってください。' : '時間がたったので 右上のボタンで戻って 開き直してください。'); }
 async function load() {
-  if (!linkKey()) { message('link-off', 'このページは送られてきたリンクから開いてください。'); return; }
+  if (!linkKey() && !ownerToken()) { message('link-off', 'このページは送られてきたリンクから開いてください。'); return; }
   try {
     G.list = (await api('guest-list')).places || []; G.at = Date.now();
     $('#head').hidden = $('#tabs').hidden = false; render();

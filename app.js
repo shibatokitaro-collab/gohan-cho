@@ -1861,10 +1861,9 @@ async function renderGuest() {
   const { data, error } = await sb.from('omise_guest').select('token').maybeSingle();
   const box = $('#sGuest'); if (!box) return;
   if (error) { console.error(error); box.innerHTML = '<p class="hint">確認できませんでした。通信を確認して設定を開き直してください</p>'; return; }
-  const about = '<p class="hint">家族がログインなしで お店と点数を見たり 行きたいお店を追加したりできます。感想・メモ・行った日・自分たちの写真は見えません。</p>';
+  const about = `<p class="hint">家族がログインなしで お店と点数を見たり 行きたいお店を追加したりできます。感想・メモ・行った日・自分たちの写真は見えません。</p><a class="btn line block" href="guest/"><i class="ti ti-eye"></i>家族の画面を見る</a>`;
   box.innerHTML = data ? `${about}
       <button class="btn primary block" id="gSend" type="button"><i class="ti ti-share"></i>リンクを送る</button>
-      <a class="btn line block" href="${esc(guestUrl(data.token))}" target="_blank" rel="noopener"><i class="ti ti-eye"></i>家族の画面を見てみる</a>
       <div class="btn-pair"><button class="btn line" id="gRenew" type="button"><i class="ti ti-refresh"></i>作り直す</button><button class="btn line" id="gStop" type="button"><i class="ti ti-link-off"></i>やめる</button></div>
       <p class="hint">リンクを知っている人は誰でも使えます。広まってしまったら「作り直す」で前のリンクを使えなくできます。</p>`
     : `${about}<button class="btn line block" id="gMake" type="button"><i class="ti ti-link-plus"></i>リンクを作る</button>`;
