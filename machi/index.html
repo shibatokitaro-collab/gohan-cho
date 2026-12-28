@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>丸の内を歩く</title>
+<meta name="claude:search" content="東京駅・丸の内の街を3Dで再現した、歩いて探索できるページ。地図データから起こした建物や道、堀のあいだを一人称で歩いたり、空を飛んだりできる。朝・昼・夕・夜の切り替え、動く電車と車、地図からの移動、10か所の名所スタンプつき。3D city walk of Tokyo Station and Marunouchi, like a street-view game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#8f3a2c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="intro">
+<canvas id="view" aria-label="丸の内の3Dの街"></canvas>
+<div id="tags" aria-hidden="true"></div>
+
+<section id="intro">
+  <h1>丸の内を歩く</h1>
+  <p>東京駅から皇居のお堀まで、1.6km四方。本物の地図から起こした街です。</p>
+  <button id="start" disabled>街を組み立てています</button>
+  <div id="bar"><i></i></div>
+  <p class="how" id="how"></p>
+</section>
+
+<div id="hud">
+  <button id="stamps" aria-label="名所のスタンプを見る"><b id="count">0</b><span>/10 名所</span></button>
+  <button id="mini" aria-label="地図をひらく"><canvas width="264" height="264"></canvas></button>
+  <p id="look" role="status"></p>
+  <div id="dock">
+    <div class="seg" id="times" role="group" aria-label="時間帯"><button data-t="7.2">朝</button><button data-t="11.5">昼</button><button data-t="17.35">夕</button><button data-t="20">夜</button></div>
+    <div class="seg" id="modes" role="group" aria-label="動きかた"><button data-m="walk">歩く</button><button data-m="fly">飛ぶ</button></div>
+  </div>
+  <div id="stick"><i></i></div>
+  <div id="lift"><button data-d="1" aria-label="上がる">上</button><button data-d="-1" aria-label="下がる">下</button></div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<dialog id="map">
+  <header><h2>地図</h2><button id="close" aria-label="地図をとじる">とじる</button></header>
+  <div class="cols">
+    <div class="plan"><canvas id="plan" width="1040" height="1028"></canvas></div>
+    <ol id="spots"></ol>
+  </div>
+  <p class="src">建物・道・鉄道：Overture Maps Foundation、© OpenStreetMap contributors（ODbL）。高さの記録がない建物は推定で、外壁・街灯・並木の一部・人・車は想像で補っています。</p>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="world.js"></script>
+<script src="life.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
