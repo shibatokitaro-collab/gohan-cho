@@ -75,7 +75,11 @@ async function send(filter: string, msg: { title: string; body: string; tag?: st
 
 async function onEvent(b: { type?: string; id?: string }) {
   if (b.type === 'places') {
-    const p = (await db('places?select=name,status,created_by,created_at&id=eq.' + b.id))[0];
+    const p = (await db('places?select=name,status,created_by,created_at,guest_by&id=eq.' + b.id))[0];
+    if (p?.guest_by && fresh(p.created_at)) {
+      const by = p.guest_by + (/(さん|ちゃん|くん|君|様)$/.test(p.guest_by) ? '' : 'さん');
+      return send('all', { title: by + 'がお店を追加', body: '行きたいに「' + p.name + '」', tag: 'place-' + b.id });
+    }
     if (!p || !p.created_by || !fresh(p.created_at)) return { skipped: true };
     const who = await nameOf(p.created_by);
     const what = p.status === 'went' ? '行ったお店' : '行きたいお店';
