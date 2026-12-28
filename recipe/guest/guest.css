@@ -119,3 +119,5 @@
 /* まだ作っていない料理の印（点数のかわり） */
 .g-yet{align-self:flex-start;flex:none;padding:4px 12px;border-radius:99px;background:var(--cream2);color:var(--muted);font-size:15px;font-weight:700;line-height:1.5;white-space:nowrap}
 .d-head .g-yet{border-radius:14px;text-align:center;padding:8px 12px}
+
+.guest .topbar .btn{font-size:14px;white-space:nowrap;text-decoration:none}

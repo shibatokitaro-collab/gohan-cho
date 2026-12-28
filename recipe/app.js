@@ -1725,7 +1725,7 @@ async function renderGuest() {
   const about = '<p class="hint">作ったレシピと作りたいレシピ、ふたりの点数だけが見られます。感想・メモ・食べた日・星は見えません。追加や評価もできません。</p>';
   box.innerHTML = data ? `${about}
       <button class="btn primary block" id="gSend" type="button"><i class="ti ti-share"></i>リンクを送る</button>
-      <a class="btn line block" href="${esc(guestUrl(data.token))}" target="_blank" rel="noopener"><i class="ti ti-eye"></i>ゲストの画面を見てみる</a>
+      <a class="btn line block" href="${esc(guestUrl(data.token))}"><i class="ti ti-eye"></i>ゲストの画面を見てみる</a>
       <div class="btn-pair"><button class="btn line sm" id="gRenew" type="button"><i class="ti ti-refresh"></i>作り直す</button><button class="btn line sm" id="gStop" type="button"><i class="ti ti-link-off"></i>共有をやめる</button></div>
       <p class="hint">リンクを知っている人は誰でも見られます。広まってしまったら「作り直す」で、前のリンクを使えなくできます。</p>`
     : `${about}<button class="btn soft block" id="gMake" type="button"><i class="ti ti-link-plus"></i>リンクを作る</button>`;

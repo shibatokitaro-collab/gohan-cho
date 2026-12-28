@@ -16,6 +16,15 @@ const C = { id: null, i: 0, done: new Set(), fold: true, wake: null, yomi: null 
 const P = { have: stored('guest-pantry', []), shop: stored('guest-shop', []), seq: 0 };
 const pantryKeys = () => P.have.map(nk).filter(Boolean);
 
+// ふたりのアプリにログインしている端末にだけ「戻る」を出す（家族の端末には出ない）
+try { $('#toApp').hidden = !Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { /* 出さないだけ */ }
+
+// ログインしている本人（ふたり）の端末か。ログインの控えは同じサイトの中にだけ残るので 家族の端末では見つからない
+function ownerToken() {
+  try { const k = Object.keys(localStorage).find((x) => /^sb-[a-z0-9]+-auth-token$/.test(x)); return (k && JSON.parse(localStorage.getItem(k))?.access_token) || ''; } catch { return ''; }
+}
+if (ownerToken()) document.querySelector('.topbar').insertAdjacentHTML('beforeend', '<a class="btn line sm" id="toMain" href="../"><i class="ti ti-arrow-back-up"></i>元の画面に戻る</a>');
+
 /* ---------- 読み込み ---------- */
 function message(icon, text, retry) {
   $('#head').hidden = true;

@@ -11,18 +11,18 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="レシピ帖">
 <!-- manifest は付けない：付けるとホーム画面に置いたとき リンクの鍵（#k=）が消えてしまう -->
-<link rel="apple-touch-icon" href="../icons/icon-180.png?v=202612282141">
-<link rel="icon" href="../icons/icon-192.png?v=202612282141">
+<link rel="apple-touch-icon" href="../icons/icon-180.png?v=202612282158">
+<link rel="icon" href="../icons/icon-192.png?v=202612282158">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="../styles.css?v=202612282141">
-<link rel="stylesheet" href="guest.css?v=202612282141">
+<link rel="stylesheet" href="../styles.css?v=202612282158">
+<link rel="stylesheet" href="guest.css?v=202612282158">
 </head>
 <body class="guest">
 <div id="app">
-  <header class="topbar"><h1 class="brand">レシピ帖</h1></header>
+  <header class="topbar"><h1 class="brand">レシピ帖</h1><a class="btn soft sm" id="toApp" href="../" hidden><i class="ti ti-arrow-back-up"></i>ふたりのアプリに戻る</a></header>
   <main>
     <section class="view" id="view">
       <div class="list-head" id="head" hidden>
@@ -36,8 +36,8 @@
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="レシピ"><div class="sheet-grip"></div><div class="sheet-body" id="sheetBody"></div></div>
 <div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="料理の画面"></div>
 <div class="timers timer-bar" id="timerBar" hidden></div>
-<script src="../../config.js?v=202612282141"></script>
-<script src="../tools.js?v=202612282141"></script>
-<script src="guest.js?v=202612282141"></script>
+<script src="../../config.js?v=202612282158"></script>
+<script src="../tools.js?v=202612282158"></script>
+<script src="guest.js?v=202612282158"></script>
 </body>
 </html>
