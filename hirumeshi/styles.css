@@ -109,3 +109,9 @@ main{flex:1;position:relative;overflow:hidden}
 .gpin{width:38px;height:46px;position:relative;cursor:pointer}.gpin .pin{position:absolute;top:0;left:0}.gme{transform:translateY(50%)}.gclu{transform:translateY(50%);cursor:pointer}
 /* まとめて登録 */
 .bt.off{opacity:.62}.bt.off .strip img{height:56px}.bt-head{display:flex;align-items:center;gap:10px;min-height:44px;text-align:left;width:100%}.bt-head>i{font-size:26px;color:var(--navy)}.bt-head .meta{display:block}.bt-shop{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:64px}.bt .strip img{cursor:pointer}.bt .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis}#btLack:empty{display:none}.unscored{width:100%;margin-top:12px}
+/* 候補の写真 */
+.ph.wait::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.65) 50%,transparent 70%);background-size:250% 100%;animation:phw 1.3s linear infinite}
+@keyframes phw{from{background-position:120% 0}to{background-position:-60% 0}}
+@media (prefers-reduced-motion:reduce){.ph.wait::after{animation:none}}
+.alts{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.alts button{flex:none;width:116px;text-align:left}.alts .ph{height:86px;border-radius:12px;margin-bottom:5px}.alts b{font:700 13px/1.35 var(--head);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.alts span{font-size:12px;color:var(--ink2)}
+.srow[data-i] .ph,.bt-shop .ph{width:84px;height:84px;border-radius:14px;flex:none}

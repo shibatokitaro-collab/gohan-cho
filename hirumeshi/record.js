@@ -141,7 +141,7 @@ function openPlaces(R, from = null) {
     $('#plLead').innerHTML = lead || '';
     box.innerHTML = all.map((x, i) => (x.s
       ? `<button class="card srow" data-i="${i}">${ph(x.s)}<span class="grow"><b>${esc(x.s.name)}</b><span class="meta">${esc(x.s.area)}・${esc(x.s.kind)}${logsOf(x.s.id).length ? `・${logsOf(x.s.id).length}回` : ''}</span></span>${x.d != null ? `<span class="dist">${distText(x.d)}</span>` : ''}</button>`
-      : `<button class="card srow" data-i="${i}"><div class="ph"><i class="ti ti-map-pin"></i></div><span class="grow"><b>${esc(x.p.name)}</b><span class="meta">${esc([x.p.type, x.p.address].filter(Boolean).join('・'))}</span></span>${x.d != null ? `<span class="dist">${distText(x.d)}</span>` : ''}</button>`)).join('')
+      : `<button class="card srow" data-i="${i}">${ph({ name: x.p.name, kind: guessKind(x.p.type + x.p.name), lat: x.p.lat, lng: x.p.lng })}<span class="grow"><b>${esc(x.p.name)}</b><span class="meta">${esc([x.p.type, x.p.address].filter(Boolean).join('・'))}</span></span>${x.d != null ? `<span class="dist">${distText(x.d)}</span>` : ''}</button>`)).join('')
       || (lead && /探しています/.test(lead) ? '' : '<p class="empty">見つかりませんでした。店名を入れて「検索」を押してください</p>');
     $$('[data-i]', box).forEach((b) => b.onclick = () => { const x = all[+b.dataset.i]; choose(x.s || fromPlace(x.p)); });
   };
@@ -174,7 +174,7 @@ function openRecord(R) {
   const s = R.shop_id ? shop(R.shop_id) : R.newShop;
   const pic = (style, attr) => `<div class="pg" style="background-image:url('${style}')"><button type="button" ${attr} aria-label="写真を外す"><i class="ti ti-x"></i></button></div>`;
   openSheet(title(R.id ? '記録をなおす' : '記録する') + `
-    <button class="card srow" id="rcShop">${R.shop_id ? ph(s) : '<div class="ph"><i class="ti ti-map-pin"></i></div>'}<span class="grow"><b>${esc(s.name)}</b><span class="meta">${R.shop_id ? esc(s.area + '・' + s.kind) : '新しいお店として足します'}</span></span><span class="change">変える</span></button>
+    <button class="card srow" id="rcShop">${ph(s)}<span class="grow"><b>${esc(s.name)}</b><span class="meta">${R.shop_id ? esc(s.area + '・' + s.kind) : '新しいお店として足します'}</span></span><span class="change">変える</span></button>
     <div class="pick-grid">${R.keep.map((p, i) => pic(esc(smallUrl(p)), `data-rmk="${i}"`)).join('')}${R.files.map((x, i) => pic(x.preview, `data-rmf="${i}"`)).join('')}<label class="pick-add"><i class="ti ti-camera-plus"></i><span>写真</span>${photoInput}</label></div>
     <div><div class="two"><label class="field"><span>日付</span><input type="date" id="rcD" max="${today()}" value="${R.ate_on}"></label><label class="field"><span>食べた時刻</span><input type="time" id="rcT" value="${R.ate_at != null ? hhmm(R.ate_at).padStart(5, '0') : ''}"></label></div>${R.note ? `<p class="hint"><i class="ti ti-camera"></i> ${esc(R.note)}</p>` : ''}</div>
     ${R.score != null ? `<div class="field"><span>点数</span><div class="row"><input type="range" min="0" max="100" value="${R.score}" id="rcS" class="grow" aria-label="点数"><b class="score"><span id="rcSV">${R.score}</span><small>点</small></b></div></div>` : ''}

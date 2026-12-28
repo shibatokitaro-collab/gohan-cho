@@ -48,13 +48,13 @@ async function openBatch(xs) {
   const card = (it, i) => {
     const R = it.R, s = chosen(it), c = it.cands, d = it.hit?.d, sure = d != null && d <= 40 && (R.geo?.acc ?? 0) <= 65;
     const line = it.join ? 'この日の記録に写真を足す' : it.state === 'wait' ? 'お店を探しています…' : s ? (it.hit ? `${sure ? 'たぶんここ' : '近くのお店。確かめてください'}${d != null ? '・' + distText(d) : ''}` : '自分で選びました') : R.geo ? '近くに見つかりません。押して探す' : '撮影場所なし。押して選ぶ';
-    const alt = it.on && !it.join && c ? c.filter((x) => nameOf(x) !== s?.name).slice(0, 3) : [];
+    const alt = it.on && !it.join && c ? c.filter((x) => nameOf(x) !== s?.name).slice(0, 6) : [];
     return `<div class="card pad stack bt ${it.on ? '' : 'off'}" data-bi="${i}">
       <button class="bt-head" data-on aria-pressed="${it.on}"><i class="ti ti-${it.on ? 'circle-check-filled' : 'circle'}"></i><span class="grow"><b>${R.ate_on ? whenText(R) : '日付がわからない写真'}</b>${it.why ? `<span class="meta">${it.why}</span>` : ''}</span><span class="small muted">${R.files.length}枚</span></button>
       <div class="strip">${R.files.map((f) => `<img src="${f.preview}" alt="">`).join('')}</div>
       ${it.on ? `${R.ate_on && R.fromPhoto ? '' : `<label class="field"><span>日付</span><input type="date" data-date max="${today()}" value="${R.ate_on || ''}"></label>`}
-      <button class="srow bt-shop" data-shop-pick>${s?.id ? ph(s) : '<div class="ph"><i class="ti ti-map-pin"></i></div>'}<span class="grow"><b>${s ? esc(s.name) : 'お店を選ぶ'}</b><span class="meta">${line}</span></span><span class="change">${s ? '変える' : '選ぶ'}</span></button>
-      ${alt.length ? `<div class="chips">${alt.map((x) => `<button class="chip" data-alt="${c.indexOf(x)}">${esc(nameOf(x))}</button>`).join('')}</div>` : ''}` : ''}</div>`;
+      <button class="srow bt-shop" data-shop-pick>${s ? ph(s) : '<div class="ph"><i class="ti ti-map-pin"></i></div>'}<span class="grow"><b>${s ? esc(s.name) : 'お店を選ぶ'}</b><span class="meta">${line}</span></span><span class="change">${s ? '変える' : '選ぶ'}</span></button>
+      ${alt.length ? `<p class="small muted">ほかの候補</p><div class="alts">${alt.map((x) => `<button data-alt="${c.indexOf(x)}">${ph(x.s || fromPlace(x.p))}<b>${esc(nameOf(x))}</b><span>${distText(x.d)}</span></button>`).join('')}</div>` : ''}` : ''}</div>`;
   };
   const alive = () => shown && !!$('#btSave');
   const foot = () => { const n = items.filter(ready).length, lack = items.filter((it) => it.on && !ready(it)).length; $('#btSave span').textContent = n ? `${n}回分を記録する` : 'お店を選ぶと記録できます'; $('#btSave').disabled = !n; $('#btLack').textContent = lack ? `あと${lack}回分は、お店か日付がまだです` : ''; };

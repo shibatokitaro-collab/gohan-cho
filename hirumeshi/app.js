@@ -107,10 +107,15 @@ const gSize = (u, w) => (isG(u) ? u.replace(/=[swh]\d[^/=]*$/, '') + `=w${w}` : 
 const ownPhoto = (s, f) => { for (const l of logsOf(s.id)) for (const p of pics(l)) if (f(p)) return f(p); return ''; };
 const photoOf = (s, big) => ownPhoto(s, big ? bigUrl : smallUrl) || gSize(s.photo_url, big ? 1000 : 480);
 const logPhoto = (l, s) => pics(l).map(smallUrl).find(Boolean) || photoOf(s);
-function ph(s, url = s.id ? photoOf(s) : '', cls = '') { return `<div class="ph ${cls}"><i class="ti ti-${ICON[s.kind] || 'tools-kitchen-2'}"></i>${url ? `<img src="${esc(url)}" alt="${esc(s.name)}の料理" loading="lazy" ${isG(url) ? `data-shop="${s.id}"` : ''}>` : ''}</div>`; }
+// 写真がない店は、見えたときに Google から料理の写真を探して入れる（photos.js）
+function ph(s, url = s.id ? photoOf(s) : '', cls = '') {
+  const saved = s.id && !String(s.id).startsWith('seed:'), own = !!url; url ||= gSize(picOf(s.name), 480);
+  const from = isG(url) ? (own && saved ? `data-shop="${s.id}"` : `data-pic="${esc(s.name)}"`) : '';
+  return `<div class="ph ${cls}" ${url ? '' : `data-want="${esc(s.name)}" data-lat="${s.lat ?? ''}" data-lng="${s.lng ?? ''}" data-id="${saved ? s.id : ''}"`}><i class="ti ti-${ICON[s.kind] || 'tools-kitchen-2'}"></i>${url ? `<img src="${esc(url)}" alt="${esc(s.name)}の料理" loading="lazy" ${from}>` : ''}</div>`;
+}
 // Google の写真リンクは期限が切れる。切れていたら1回だけ取り直す
 document.addEventListener('error', async (e) => {
-  const im = e.target; if (im.tagName !== 'IMG' || im.closest('.viewer')) return; im.remove(); if (!im.dataset.shop) return;
+  const im = e.target; if (im.tagName !== 'IMG' || im.closest('.viewer')) return; const box = im.parentElement; im.remove(); picRetry(im.dataset.pic, box); if (!im.dataset.shop) return;
   const s = shop(im.dataset.shop); if (!s || !s.photo_url || DEMO || S.retried.has(s.id) || S.retried.size >= 8) return; S.retried.add(s.id);
   try { const p = await fn({ action: 'photo', name: s.name, lat: s.lat, lng: s.lng }); await db.update('shops', s.id, { photo_url: p?.url || null }); if (p?.url && $('#sheet').hidden) render(); } catch { /* 絵のまま */ }
 }, true);
@@ -139,27 +144,15 @@ const gmaps = (s) => s.gmaps_url || `https://www.google.com/maps/search/?api=1&q
 
 /* ---------- 下調べした候補 ---------- */
 // まだ登録していない下調べの店も、おすすめと一覧に出す。開いたときに登録する
-const seedPic = ls.get('seedpic', {});
 function cands() {
   const hide = new Set(ls.get('hide', []));
-  return SEED.filter((s) => !hide.has(s.name) && !S.shops.some((x) => nameEq(x.name, s.name))).map((s) => { const p = seedPic[s.name]; return { ...s, id: 'seed:' + s.name, photo_url: p?.url || null }; });
+  return SEED.filter((s) => !hide.has(s.name) && !S.shops.some((x) => nameEq(x.name, s.name))).map((s) => ({ ...s, id: 'seed:' + s.name }));
 }
 async function openSeed(id) {
   if (S.adding) return; S.adding = true; const s = SEED.find((x) => 'seed:' + x.name === id);
-  const rows = s && await guard(() => db.insert('shops', [{ ...s, photo_url: seedPic[s.name]?.url || null }]), 'お店を開けませんでした。電波を確かめてください'); S.adding = false; if (!rows) return;
+  const rows = s && await guard(() => db.insert('shops', [{ ...s, photo_url: picOf(s.name) || null }]), 'お店を開けませんでした。電波を確かめてください'); S.adding = false; if (!rows) return;
   const n = rows[0]; if (S.reasons?.[id]) S.reasons[n.id] = S.reasons[id]; render(); openShop(n.id);
   if (!DEMO) lookUp(n).then(() => { if ($('#sheet').hidden) render(); else if (S.open === n.id && !S.input) openShop(n.id); }).catch(() => {});
-}
-// ホームに出ている候補の写真だけ取りに行く（30日おぼえておく）
-async function seedPhotos(list) {
-  let got = false;
-  for (const s of list) {
-    if (!String(s.id).startsWith('seed:') || Date.now() - (seedPic[s.name]?.at || 0) < 30 * 864e5) continue;
-    seedPic[s.name] = { url: null, at: Date.now() };
-    try { const q = await fn({ action: 'photo', name: s.name, lat: STATION.lat, lng: STATION.lng }); seedPic[s.name].url = q?.url || null; got ||= !!q?.url; } catch { delete seedPic[s.name]; continue; }
-    ls.set('seedpic', seedPic);
-  }
-  if (got && S.view === 'home' && $('#sheet').hidden) renderHome();
 }
 
 /* ---------- ホーム ---------- */
@@ -183,7 +176,6 @@ function renderHome() {
       <div class="sec"><h3 class="section-h">きょうの${out.length || ''}${out.length ? '軒' : 'お店'}</h3>${out.length || S.skip.size ? `<button class="btn ghost" id="moreBtn">${out.length ? 'ほかの3軒' : '最初から見る'}</button>` : ''}</div>` +
       (out.length ? pickCard(out[0]) + (out.length > 1 ? `<div class="two" style="margin-top:10px">${out.slice(1).map((x) => pickCard(x, true)).join('')}</div>` : '')
         : `<div class="card empty"><p>${S.skip.size ? '条件に合うお店は、これで全部です。' : `${hhmm(o.back)}までに戻れて、条件に合うお店がありません。`}</p><button class="btn soft" id="time2">戻る時間を変える</button></div>`) + '<button class="card pad row recbtn" id="recBtn"><i class="ti ti-camera-plus"></i><span class="grow"><b>食べたら、写真から記録</b><span class="small muted">日時と近くのお店を読み取ります</span></span><i class="ti ti-chevron-right"></i></button>' + look;
-    seedPhotos(out.map((x) => x.shop));
     S.shown = out.map((x) => x.shop.id); S.reasons = Object.fromEntries(out.map((x) => [x.shop.id, x.reason]));
   }
   el.innerHTML = head + body;
@@ -341,7 +333,7 @@ async function lookUp(s) {
   }
   if (!s.hours) { try { const t = await fn({ action: 'tabelog', url: s.url || '', name: s.name, lat, lng }); if (t?.hours) v.hours = t.hours; if (t?.closed_days && !s.closed_days) v.closed_days = t.closed_days; if (t?.url && !s.url) v.url = t.url; } catch { /* 未確認のまま */ } }
   if (!s.hours && !v.hours && gid) { try { const t = await fn({ action: "hours", id: gid }); if (t?.hours) { v.hours = t.hours; if (!s.closed_days) v.closed_days = t.closed_days; } } catch { /* 未確認のまま */ } }
-  if (!s.photo_url) { try { const q = await fn({ action: 'photo', name: s.name, lat, lng }); if (q?.url) v.photo_url = q.url; } catch { /* 絵のまま */ } }
+  if (!s.photo_url) { const u = await getPic(s.name, lat, lng); if (u) v.photo_url = u; }
   await db.update('shops', s.id, v);
 }
 async function lookUpAll() {
