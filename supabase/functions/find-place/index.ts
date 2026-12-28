@@ -227,8 +227,14 @@ async function googleHours(id: string) {
   return { closed_days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !byDay[d]), hours: hoursMemo(byDay) };
 }
 
-const normName = (s: string) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\s・･\-‐–—－()「」『』【】''’".,、。&＆!?]/g, '');
+const normName = (s: string) => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFKC').toLowerCase().replace(/[\s・･\-‐–—－()「」『』【】''’".,、。&＆!?]/g, '');
 const sameName = (a: string, b: string) => { const x = normName(a), y = normName(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+// 名前が少し違っても（丸の内店／東京丸の内店 など）、120m 以内で 2文字ずつの重なりが6割以上なら同じお店
+const alike = (a: string, b: string) => {
+  const two = (s: string) => { const n = normName(s); return new Set([...n].slice(1).map((c, i) => [...n][i] + c)); };
+  const x = two(a), y = two(b), hit = [...x].filter((g) => y.has(g)).length;
+  return Math.min(x.size, y.size) > 1 && hit / Math.min(x.size, y.size) >= 0.6;
+};
 
 // 食べログを店名で検索して 名前が合うお店のページを読む
 async function tabelogFind(name: string, lat?: number, lng?: number) {
@@ -336,12 +342,13 @@ async function foodPhoto(name: string, lat?: number, lng?: number) {
   if (typeof lat === 'number' && typeof lng === 'number') body.locationBias = { circle: { center: { latitude: lat, longitude: lng }, radius: 300 } };
   const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'places.displayName,places.photos' },
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'places.displayName,places.location,places.photos' },
     body: JSON.stringify(body),
   });
   if (!r.ok) throw new Error('places ' + r.status + ' ' + (await r.text()).replace(/\s+/g, ' ').slice(0, 160));   // 混雑など：お店が無いのとは区別する
   const found = (await r.json()).places ?? [];
-  const p = found.find((x: any) => sameName(x.displayName?.text ?? '', name));
+  const p = found.find((x: any) => sameName(x.displayName?.text ?? '', name))
+    ?? (typeof lat === 'number' && typeof lng === 'number' ? found.find((x: any) => x.location && dist(lat, lng, x.location.latitude, x.location.longitude) < 120 && alike(x.displayName?.text ?? '', name)) : null);
   if (!p) return { why: '名前の合うお店がない：' + found.map((x: any) => x.displayName?.text).join(' / ').slice(0, 100) };
   if (!p.photos?.length) return { why: 'Google に写真がない' };
   const load = async (ph: any) => {
