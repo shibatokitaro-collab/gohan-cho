@@ -600,10 +600,12 @@ async function guest(b: any) {
   if (!/^[0-9a-f]{64}$/.test(key)) return null;
   if (!(await db('guest_link?select=id&token=eq.' + key))?.length) return null;
   const [recipes, photos] = await Promise.all([
-    db('recipes?select=id,title,status,source,source_url,creator,video_id,thumb_url,servings,minutes,ingredients,steps,tips,tags,score,hall_at,cover,art_cover,step_images&status=in.(want,made)&order=created_at.desc'),
+    db('recipes?select=id,title,status,source,source_url,creator,video_id,thumb_url,servings,minutes,ingredients,steps,tips,tags,score,hall_at,cover,art_cover,step_images,step_times&status=in.(want,made)&order=created_at.desc'),
     db('recipe_photos?select=recipe_id,path&order=created_at.asc'),
   ]);
   const art = (r: any): string[] => { const x = r.step_images; return x && x.h === stepsHash((r.steps ?? []).map(String)) ? x.p ?? [] : []; };
+  // 手順ごとの動画の場面（秒）。アプリの stepTime と同じ条件で、手順を書き換えたあとの古いものは渡さない
+  const times = (r: any) => { const x = r.step_times; return x && x.v >= 2 && x.h === stepsHash((r.steps ?? []).map(String)) ? (x.t ?? []).map((t: any) => Number.isFinite(t) ? t : null) : []; };
   // 表紙の選び方は アプリの coverUrl と同じ。写真置き場のものは path、外のものは url
   const cover = (r: any): { path?: string; url?: string } => {
     const mine = photos.filter((p: any) => p.recipe_id === r.id).map((p: any) => p.path);
@@ -634,6 +636,7 @@ async function guest(b: any) {
       steps: (r.steps ?? []).map(String),
       cover: (c.path ? urls[c.path] : c.url) || r.thumb_url || '',
       step_images: art(r).map((p) => urls[p] ?? ''),
+      step_times: times(r),
     };
   });
 }

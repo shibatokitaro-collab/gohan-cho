@@ -81,7 +81,24 @@ function render() {
   $('#cook').hidden = !cook;
   if (cook) { if (C.id !== r.id) Object.assign(C, { id: r.id, i: 0, done: new Set(), fold: true }); renderCook(); keepAwake(); }
   else { C.id = null; C.wake?.release().catch(() => {}); C.wake = null; }
+  renderVideo(st.video != null && r ? videoId(r) : '', st.video);
   renderTimers();
+}
+// 動画：YouTube に移らず、ページの上に重ねて流す。閉じれば 見ていた手順にそのまま戻る
+function videoId(r) {
+  if (r.source !== 'youtube') return '';
+  return (String(r.source_url || '').match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/) || [])[1] || '';
+}
+function renderVideo(id, t) {
+  const old = $('#gVideo');
+  if (!id) { old?.remove(); return; }
+  if (old) return;
+  const d = document.createElement('div');
+  d.id = 'gVideo'; d.className = 'g-video'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '動画');
+  d.innerHTML = `<div class="g-video-box"><iframe src="https://www.youtube-nocookie.com/embed/${id}?start=${t | 0}&autoplay=1&playsinline=1&rel=0" title="料理の動画" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+    <div class="row gap8"><button class="btn primary" id="gVideoX"><i class="ti ti-x"></i>動画を閉じる</button><a class="btn line" href="https://www.youtube.com/watch?v=${id}&t=${t | 0}s" target="_blank" rel="noopener noreferrer"><i class="ti ti-brand-youtube"></i>YouTubeで開く</a></div>`;
+  document.body.appendChild(d);
+  $('#gVideoX').onclick = back;
 }
 window.addEventListener('popstate', render);
 window.addEventListener('hashchange', () => location.reload());
@@ -123,8 +140,8 @@ function renderDetail(r) {
     <div class="hero" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ''}">${r.cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}</div>
     <div class="d-head"><div class="grow"><h2>${r.hall ? '<i class="ti ti-crown" style="color:var(--gold)" aria-label="殿堂入り"></i> ' : ''}${esc(r.title)}</h2>
       <div class="muted small">${esc([r.minutes && durLabel(r.minutes * 60), r.creator].filter(Boolean).join(' · '))}</div></div>
-      ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">ふたりの点数</div></div>` : ''}</div>
-    ${url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
+      ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">点数</div></div>` : ''}</div>
+    ${videoId(r) ? '<button class="btn soft" id="dVideo" style="margin-top:12px"><i class="ti ti-player-play"></i>動画を見る</button>' : url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
     <div class="section-h row gap8">材料 ${servHtml(r)}</div>${servNote(r)}
     <div class="ing">${ingRows(q, (i) => `<div class="ing-row"><span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
     </div><div>
@@ -134,6 +151,7 @@ function renderDetail(r) {
     </div></div>
     ${r.steps.length ? '<div class="d-actions"><button class="btn primary" id="dCook"><i class="ti ti-chef-hat"></i>大きい文字で作る</button></div>' : ''}`;
   $('#dClose').onclick = back;
+  if ($('#dVideo')) $('#dVideo').onclick = () => open({ id: r.id, video: 0 });
   if ($('#dCook')) $('#dCook').onclick = () => open({ id: r.id, cook: true });
   bindServ($('#sheetBody'), r, () => { const y = $('#sheetBody').scrollTop; renderDetail(r); $('#sheetBody').scrollTop = y; });
 }
@@ -143,6 +161,7 @@ function renderCook() {
   const r = byId(C.id); if (!r) return;
   const n = r.steps.length; C.i = Math.min(C.i, Math.max(0, n - 1));
   const q = scaled(r), s = r.steps[C.i] || '', img = r.step_images[C.i], durs = durations(s).slice(0, 3);
+  const at = r.step_times?.[C.i];   // この手順の場面が始まる秒。わからなければ 動画のはじめから
   const key = (d) => `${r.id}:${C.i}:${d}`, y = $('#gIng')?.scrollTop || 0;
   $('#cook').innerHTML = `
     <div class="cook-top"><button class="icon-btn" id="gClose" aria-label="料理の画面を閉じる"><i class="ti ti-x"></i></button><h2>${esc(r.title)}</h2></div>
@@ -156,6 +175,7 @@ function renderCook() {
         <div class="g-stage">${img ? `<img class="cook-img" src="${esc(img)}" alt="">` : ''}<div class="g-side">
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${q !== r && /\d\s*(g|ml|cc|個|本|枚)|大さじ|小さじ/i.test(digits(s)) ? `<p class="serv-note">この文の分量は${esc(r.servings)}のままです。${esc(q.servings)}の分量は材料を見てください。</p>` : ''}
+        ${videoId(r) ? `<button class="btn line sm" id="gPlay" style="margin:0 0 10px"><i class="ti ti-player-play"></i>${at != null ? 'この場面を動画で見る' : '動画を見る'}</button>` : ''}
         ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === key(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div><p class="hint" style="margin:0 0 8px">タイマーは、この画面を開いているあいだだけ鳴ります</p>` : ''}
         </div></div>
         <div class="cook-nav"><button class="btn line" id="gPrev" ${C.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
@@ -167,6 +187,7 @@ function renderCook() {
   $('#gPrev').onclick = () => { C.i--; renderCook(); };
   if ($('#gNext')) $('#gNext').onclick = () => { C.i++; renderCook(); };
   if ($('#gEnd')) $('#gEnd').onclick = back;
+  if ($('#gPlay')) $('#gPlay').onclick = () => open({ id: r.id, cook: true, video: at ?? 0 });
   $('#gFold').onclick = () => { C.fold = !C.fold; renderCook(); };
   $$('[data-ck]').forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); C.done.has(k) ? C.done.delete(k) : C.done.add(k); renderCook(); });
   $$('[data-tset]').forEach((b) => b.onclick = () => {

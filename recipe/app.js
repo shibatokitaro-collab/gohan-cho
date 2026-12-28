@@ -1854,7 +1854,7 @@ async function renderGuest() {
   if (!data) { $('#gMake').onclick = (e) => { e.currentTarget.disabled = true; make('リンクを作りました').finally(() => { if ($('#gMake')) $('#gMake').disabled = false; }); }; return; }
   const url = guestUrl(data.token);
   $('#gSend').onclick = async () => {
-    if (navigator.share) { try { await navigator.share({ title: 'ふたりのレシピ帖', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    if (navigator.share) { try { await navigator.share({ title: 'レシピ帖', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(url); toast('リンクをコピーしました'); } catch { prompt('このリンクをコピーしてください', url); }
   };
   $('#gRenew').onclick = () => { if (confirm('リンクを作り直しますか？前に送ったリンクは使えなくなります。')) make('作り直しました。新しいリンクを送ってください'); };
