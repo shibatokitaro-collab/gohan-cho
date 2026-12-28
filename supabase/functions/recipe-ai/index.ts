@@ -1,6 +1,7 @@
 // レシピ帖：AI の係（Gemini）
 // ・import   ：YouTube・インスタ・レシピサイトのリンクや スクショから レシピを書き出す
 //              レシピ動画でなければ（食べ歩きなど）動画で食べていたものを「家で作るなら」のレシピにする
+// ・thumb    ：元の投稿の画像を 写真置き場に写す（インスタの画像のリンクは切れるため）
 // ・fridge   ：冷蔵庫の写真から 食材を読み取る
 // ・suggest  ：家にあるものから 保存したレシピを選び 新しい案も出す
 // ・chat     ：レシピを見ながらの相談
@@ -184,6 +185,36 @@ async function readPage(url: string) {
       .join('\n').slice(0, 20000);
   }
   return { text: unesc(text), image, title: unesc(title) };
+}
+
+// 元の投稿の画像を 写真置き場に写しておく（インスタの画像のリンクは数日で切れる）
+// recipes.thumb_url には 'photos:' + path と入れる。YouTube のサムネは切れないので写さない
+async function fetchImage(url: string) {
+  if (!/^https:\/\//.test(url)) return null;
+  const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  const mime = (r.headers.get('content-type') ?? '').split(';')[0].trim();
+  if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(mime) || Number(r.headers.get('content-length') ?? 0) > 8_000_000) { await r.body?.cancel(); return null; }
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  return bytes.length > 500 && bytes.length <= 8_000_000 ? { bytes, mime } : null;
+}
+async function keepThumb(b: any) {
+  const id = String(b.id ?? '');
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return { error: 'no id' };
+  const r = (await db('recipes?select=id,thumb_url,source_url&id=eq.' + id))?.[0];
+  if (!r?.thumb_url) return { error: 'no thumb' };
+  if (!/^https?:/.test(r.thumb_url) || /ytimg\.com/.test(r.thumb_url)) return { thumb_url: r.thumb_url };
+  let img = await fetchImage(r.thumb_url).catch(() => null);
+  // もう切れていたら、元の投稿を開き直して 新しい画像のリンクをもらう
+  if (!img && /^https?:\/\//.test(r.source_url ?? '')) img = await readPage(r.source_url).then((p) => fetchImage(p.image)).catch(() => null);
+  if (!img) return { error: '画像を取れませんでした' };
+  const path = 'recipes/' + id + '/thumb';
+  const up = await fetch(SB_URL + '/storage/v1/object/photos/' + path, {
+    method: 'POST', headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY, 'Content-Type': img.mime, 'x-upsert': 'true' }, body: img.bytes,
+  });
+  if (!up.ok) throw new Error('画像を保存できませんでした（' + up.status + '）');
+  const thumb_url = 'photos:' + path;
+  await db('recipes?id=eq.' + id, { method: 'PATCH', body: JSON.stringify({ thumb_url }) });
+  return { thumb_url };
 }
 
 // 手順ごとの動画の場面（秒）。手順の中身が変わったら使わないよう 手順のハッシュ h を一緒に持つ（アプリ側と同じ計算）
@@ -609,14 +640,15 @@ async function guest(b: any) {
   // 読み上げ用の読みがな（手順、材料名の順）。文が変わったあとの古いものは渡さない
   const yomiOf = (r: any): string[] => { const x = r.yomi, src = [...(r.steps ?? []), ...(r.ingredients ?? []).map((i: any) => i.name)].map(String); return x && x.h === stepsHash(src) ? x.texts ?? [] : []; };
   // 表紙の選び方は アプリの coverUrl と同じ。写真置き場のものは path、外のものは url
+  const own = (u: string | null): { path?: string; url?: string } => u?.startsWith('photos:') ? { path: u.slice(7) } : { url: u ?? '' };
   const cover = (r: any): { path?: string; url?: string } => {
     const mine = photos.filter((p: any) => p.recipe_id === r.id).map((p: any) => p.path);
-    if (r.cover === 'video' && r.thumb_url) return { url: r.thumb_url };
+    if (r.cover === 'video' && r.thumb_url) return own(r.thumb_url);
     if (r.cover === 'art' && r.art_cover) return { path: r.art_cover };
     if (r.cover?.startsWith('yt:') && r.video_id) return { url: 'https://i.ytimg.com/vi/' + r.video_id + '/' + r.cover.slice(3) + '.jpg' };
     if (r.cover && mine.includes(r.cover)) return { path: r.cover };
     const path = mine[mine.length - 1] ?? r.art_cover;
-    return path ? { path } : { url: r.thumb_url ?? '' };
+    return path ? { path } : own(r.thumb_url);
   };
   const paths = [...new Set(recipes.flatMap((r: any) => [cover(r).path, ...art(r)]).filter(Boolean))];
   const urls: Record<string, string> = {};
@@ -636,7 +668,7 @@ async function guest(b: any) {
       servings: r.servings, minutes: r.minutes, tips: r.tips, tags: r.tags ?? [], score: r.score, hall: !!r.hall_at,
       ingredients: (r.ingredients ?? []).map((i: any) => ({ name: i.name, qty: i.qty, group: i.group })),
       steps: (r.steps ?? []).map(String),
-      cover: (c.path ? urls[c.path] : c.url) || r.thumb_url || '',
+      cover: (c.path ? urls[c.path] : c.url) || own(r.thumb_url).url || '',
       step_images: art(r).map((p) => urls[p] ?? ''),
       step_times: times(r),
       yomi: yomiOf(r),
@@ -659,6 +691,7 @@ Deno.serve(async (req) => {
     if (!who.ok) return json({ error: 'ログインが必要です' }, 401);
     if (b.action === 'creators') return json(await creators(String(b.pick ?? '')));
     if (b.action === 'import') return json(await importRecipe(b));
+    if (b.action === 'thumb') return json(await keepThumb(b));
     if (b.action === 'fridge') return json(await fridge(b));
     if (b.action === 'suggest') return json(await suggest(b));
     if (b.action === 'chat') return json(await chat(b));

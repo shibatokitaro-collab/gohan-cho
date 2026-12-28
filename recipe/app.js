@@ -34,13 +34,16 @@ const recipeCooks = (rid) => S.cooks.filter((c) => c.recipe_id === rid && !S.hid
 const cookPhotos = (cid) => S.photos.filter((p) => p.cook_id === cid);
 const recipePhotos = (rid) => S.photos.filter((p) => p.recipe_id === rid && !S.hidden.has(p.cook_id));
 // サムネ：選んだもの（r.cover = 'video' / 'art' / 写真の path）→ いちばん新しい完成写真 → 描いた絵 → 動画のサムネ
+// 元の動画・投稿の画像。写真置き場に写したものは 'photos:' + path で入っている
+const thumbPath = (r) => (r.thumb_url?.startsWith('photos:') ? r.thumb_url.slice(7) : '');
+const thumbUrl = (r) => (thumbPath(r) ? S.photoUrls[thumbPath(r)] || '' : r.thumb_url || '');
 const coverUrl = (r) => {
-  if (r.cover === 'video' && r.thumb_url) return r.thumb_url;
+  if (r.cover === 'video' && thumbUrl(r)) return thumbUrl(r);
   if (r.cover === 'art' && r.art_cover && S.photoUrls[r.art_cover]) return S.photoUrls[r.art_cover];
   if (r.cover?.startsWith('yt:') && r.video_id) return `https://i.ytimg.com/vi/${r.video_id}/${r.cover.slice(3)}.jpg`;
   if (r.cover && S.photoUrls[r.cover] && recipePhotos(r.id).some((p) => p.path === r.cover)) return S.photoUrls[r.cover];
   // 写真がなければ、ChatGPT で描いたサムネの絵 → 動画のサムネ
-  const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || (r.art_cover && S.photoUrls[r.art_cover]) || r.thumb_url || '';
+  const ph = recipePhotos(r.id).slice(-1)[0]; return (ph && S.photoUrls[ph.path]) || (r.art_cover && S.photoUrls[r.art_cover]) || thumbUrl(r);
 };
 const lastCooked = (rid) => recipeCooks(rid)[0]?.cooked_on || '';
 function personName(uid) {
@@ -176,9 +179,29 @@ async function loadAll() {
   if (sh.error) console.error(sh.error); else S.shop = sh.data;
   await signPhotos();
   renderAll();
+  keepThumbs();
+}
+// インスタなどの画像のリンクは数日で切れるので、写真置き場に写しておく（取れなかったものは1日おいて また試す）
+let keeping = false;
+async function keepThumbs() {
+  if (keeping) return;
+  let tried = {}; try { tried = JSON.parse(localStorage.getItem('recipe-thumb-tried')) || {}; } catch { /* なし */ }
+  const list = S.recipes.filter((r) => /^https?:/.test(r.thumb_url || '') && !/ytimg\.com/.test(r.thumb_url) && !(Date.now() - tried[r.id] < 86400000)).slice(0, 5);
+  if (!list.length) return;
+  keeping = true;
+  let got = 0;
+  for (const { id } of list) {
+    tried[id] = Date.now(); try { localStorage.setItem('recipe-thumb-tried', JSON.stringify(tried)); } catch { /* 保存できなくても動く */ }
+    try {
+      const res = await ai({ action: 'thumb', id }), r = recipeById(id);
+      if (r && res.thumb_url) { r.thumb_url = res.thumb_url; got++; }
+    } catch (e) { console.warn('thumb', e); }
+  }
+  keeping = false;
+  if (got) { await signPhotos(); renderHome(); renderList(); renderLog(); }
 }
 async function signPhotos() {
-  const need = [...S.photos.map((x) => x.path), ...S.recipes.flatMap((r) => [...(r.step_images?.p || []), r.art_cover].filter(Boolean))].filter((p) => !S.photoUrls[p]);
+  const need = [...S.photos.map((x) => x.path), ...S.recipes.flatMap((r) => [...(r.step_images?.p || []), r.art_cover, thumbPath(r)].filter(Boolean))].filter((p) => !S.photoUrls[p]);
   for (let i = 0; i < need.length; i += 100) {
     const { data } = await sb.storage.from('photos').createSignedUrls(need.slice(i, i + 100), 60 * 60 * 24 * 7);
     (data || []).forEach((d) => { if (d.signedUrl) S.photoUrls[d.path] = d.signedUrl; });
@@ -283,7 +306,7 @@ function renderHome() {
   const inbox = visibleRecipes().filter((r) => r.status === 'inbox').slice(0, 12);
   $('#inboxBody').innerHTML = inbox.length ? inbox.map((r) => `
     <button class="icard" data-open="${r.id}">
-      <div class="ph" style="${r.thumb_url ? `background-image:url('${esc(r.thumb_url)}')` : ''}"></div>
+      <div class="ph" style="${thumbUrl(r) ? `background-image:url('${esc(thumbUrl(r))}')` : ''}"></div>
       <b>${esc(r.title)}</b>${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}${r.creator ? `<span class="via"><i class="ti ti-brand-youtube"></i>${esc(r.creator)}さんの動画から</span>` : ''}
     </button>`).join('')
     : '<div class="empty" style="grid-column:1/-1"><i class="ti ti-sparkles"></i>だれウマさんの新しい動画や、ふたりの好みに合いそうな動画を見つけると、ここにレシピになって届きます。</div>';
@@ -815,7 +838,7 @@ function gptArt(r, mode) {
   // 動画の場面（＋元のサムネ）を並べて、気に入れば それをサムネにして 手順の絵だけ頼む形に切り替える
   if (vid) ytFrames(vid).then((fr) => {
     const box = $('#gFrames'); if (!box) return;
-    const opts = [...fr.map((k, i) => ['yt:' + k, ytFrame(vid, k), `動画の場面${i + 1}`]), ...(r.thumb_url ? [['video', r.thumb_url, '元の動画']] : [])];
+    const opts = [...fr.map((k, i) => ['yt:' + k, ytFrame(vid, k), `動画の場面${i + 1}`]), ...(thumbUrl(r) ? [['video', thumbUrl(r), '元の動画']] : [])];
     box.innerHTML = opts.map(([k, u, l]) => `<button class="cover-opt${r.cover === k ? ' on' : ''}" data-fr="${esc(k)}"><img src="${esc(u)}" alt=""><span>${esc(l)}</span></button>`).join('') || '<p class="small muted">動画の場面が見つかりませんでした</p>';
     $$('[data-fr]', box).forEach((b) => b.onclick = async () => {
       const { error } = await sb.from('recipes').update({ cover: b.dataset.fr }).eq('id', r.id);
@@ -896,7 +919,7 @@ async function pickCover(r) {
     <div class="cover-grid">${photos.map((p) => opt(p.path, S.photoUrls[p.path] || '', p.cook_id && S.cooks.find((c) => c.id === p.cook_id)?.cooked_on ? fmtDate(S.cooks.find((c) => c.id === p.cook_id).cooked_on) : '完成写真')).join('')}
       ${r.art_cover && S.photoUrls[r.art_cover] ? opt('art', S.photoUrls[r.art_cover], '絵・画像') : ''}
       ${(frames || []).map((k, i) => opt('yt:' + k, ytFrame(vid, k), `動画の場面${i + 1}`)).join('')}
-      ${r.thumb_url ? opt('video', r.thumb_url, '元の動画') : ''}</div>
+      ${thumbUrl(r) ? opt('video', thumbUrl(r), r.source === 'youtube' ? '元の動画' : '元の画像') : ''}</div>
     ${vid && frames === null ? '<p class="small muted"><i class="ti ti-loader-2 spin"></i> 動画の場面を探しています</p>' : ''}
     <div class="btn-pair" style="margin-top:12px"><label class="btn line"><i class="ti ti-photo-plus"></i>画像を選ぶ<input type="file" accept="image/*" id="cvFile" hidden></label>
       <button class="btn line" id="cvArt"><i class="ti ti-brush"></i>ChatGPTで絵に</button></div>
@@ -963,7 +986,7 @@ function deleteRecipe(r) {
   S.hidden.add(r.id); closeSheet(); renderAll();
   toast(`「${r.title}」を消しました`, '元に戻す', () => { S.hidden.delete(r.id); renderAll(); }, 4000,
     async () => {
-      const paths = recipePhotos(r.id).map((p) => p.path);
+      const paths = [...recipePhotos(r.id).map((p) => p.path), thumbPath(r)].filter(Boolean);
       if (paths.length) await sb.storage.from('photos').remove(paths);
       const { error } = await sb.from('recipes').delete().eq('id', r.id);
       if (error) { S.hidden.delete(r.id); toast('消せませんでした'); } else S.recipes = S.recipes.filter((x) => x.id !== r.id);
@@ -1105,7 +1128,7 @@ async function saveDraft(x, quiet = false) {
   };
   const { data, error } = await sb.from('recipes').insert(row).select().single();
   if (error) { toast('保存できませんでした：' + error.message, null, null, 5000); return null; }
-  S.recipes.unshift(data); renderAll();
+  S.recipes.unshift(data); renderAll(); keepThumbs();
   if (!quiet) { openRecipe(data.id); toast('作りたいに保存しました。手順の絵とサムネも作れます', '絵を作る', () => gptArt(recipeById(data.id) || data), 8000); }
   return data.id;
 }
