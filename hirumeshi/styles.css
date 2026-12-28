@@ -115,3 +115,21 @@ main{flex:1;position:relative;overflow:hidden}
 @media (prefers-reduced-motion:reduce){.ph.wait::after{animation:none}}
 .alts{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}.alts button{flex:none;width:116px;text-align:left}.alts .ph{height:86px;border-radius:12px;margin-bottom:5px}.alts b{font:700 13px/1.35 var(--head);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.alts span{font-size:12px;color:var(--ink2)}
 .srow[data-i] .ph,.bt-shop .ph{width:84px;height:84px;border-radius:14px;flex:none}
+/* カードでえらぶ */
+.ph i.em{font-style:normal;opacity:1}
+.deckbtn{display:flex;align-items:center;gap:14px;width:100%;margin-top:12px;padding:12px 16px 12px 12px;text-align:left;background:var(--navy);color:#fff}.deckbtn b{font:700 17px/1.45 var(--head);display:block}.deckbtn .small{font-size:12.5px;line-height:1.5;display:block;color:#D5E0F2}
+.fan{position:relative;width:66px;height:52px;flex:none}.fan i{position:absolute;left:16px;top:3px;width:34px;height:46px;border-radius:9px;background:#fff;display:grid;place-items:center;font-style:normal;font-size:20px;box-shadow:0 2px 6px rgba(0,0,0,.25);transform-origin:50% 100%}.fan i:nth-child(1){transform:rotate(-18deg)}.fan i:nth-child(2){transform:rotate(18deg)}
+.deck{position:fixed;inset:0;z-index:900;background:var(--cream);display:flex;flex-direction:column;padding:var(--safe-t) 0 var(--safe-b)}
+.deck header{display:flex;align-items:center;justify-content:space-between;padding:6px 14px 6px 6px;font:700 14px/1.4 var(--head)}.deck header .btn{font-size:14px}
+.dk-main{flex:1;position:relative;margin:4px 16px 22px;max-width:460px;width:calc(100% - 32px);align-self:center;min-height:0}
+.dk-card{position:absolute;inset:0;background:var(--card);border-radius:24px;box-shadow:0 10px 30px rgba(35,32,26,.14);overflow:hidden;display:flex;flex-direction:column;touch-action:none;user-select:none;-webkit-user-select:none;transition:transform .23s ease-out,opacity .23s;cursor:grab}
+.dk-ph{flex:1;position:relative;min-height:0}.dk-ph .ph{height:100%}.dk-ph .ph i.em{font-size:110px}.dk-ph img{pointer-events:none}
+.dk-tx{padding:14px 18px 16px;display:grid;gap:7px}.dk-tx h2{font-size:21px;line-height:1.4}.dk-tx em{font-style:normal;color:var(--navy);font-size:17px}.dk-tx .why{color:var(--ink2);font-size:14px}.dk-ret b{font:900 23px/1.2 var(--head);color:var(--navy)}
+.dk-more .star{color:#B87800}.dk-more q{display:block;color:var(--ink2);margin-top:2px}.dk-more span{font-size:11px}
+.stamp{position:absolute;z-index:2;top:22px;padding:4px 14px;border:4px solid;border-radius:12px;font:900 26px/1.35 var(--head);background:rgba(255,255,255,.9);opacity:0;pointer-events:none}.stamp.no{right:18px;color:var(--err);transform:rotate(12deg)}.stamp.want{left:18px;color:#B87800;transform:rotate(-12deg)}.stamp.go{left:50%;top:auto;bottom:24px;transform:translateX(-50%);color:var(--navy);white-space:nowrap}
+.dk-dots{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:5px}.dk-dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.6);box-shadow:0 0 3px rgba(0,0,0,.4)}.dk-dots i.on{background:#fff}
+.deck footer{padding:0 16px 8px;display:grid;gap:4px;max-width:492px;width:100%;align-self:center}.deck footer .ghost{font-size:14px}
+.dk-btns{display:grid;grid-template-columns:1fr 1fr 1fr 1.25fr;gap:8px}.dk-btns button{min-height:62px;border-radius:18px;background:var(--card);box-shadow:var(--shadow);font:700 12px/1.3 var(--head);display:grid;place-items:center;align-content:center;gap:3px}.dk-btns i{font-size:23px}.dk-btns [data-s=no] i{color:var(--err)}.dk-btns [data-s=want] i{color:#D98A00}.dk-btns .go{background:var(--navy);color:#fff}
+.dk-final{position:absolute;inset:0;overflow-y:auto;display:grid;gap:10px;align-content:start;padding:4px}.dk-final h2{font-size:20px}
+.quick button[aria-pressed=true]{color:#B87800}
+.srow .ph i.em{font-size:36px}body:has(.deck) .toast{bottom:auto;top:calc(58px + var(--safe-t))}.list-head .seg button{padding-left:9px;padding-right:9px;font-size:13px}.list-head select{width:104px;padding-left:10px;font-size:13px}.skipnote{margin:12px 2px -4px}.fan i:nth-child(3){transform:translateY(-1px)}

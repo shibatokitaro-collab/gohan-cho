@@ -18,6 +18,18 @@ function guessKind(t) {
 }
 const KINDS = ['和食', '魚', '肉', '揚げ物', '麺', 'カレー', '中華', '洋食', 'アジア', 'パン', '弁当', 'その他'];
 
+// 料理（そばとラーメンは別のもの）。続きすぎを避けるために使う
+const DISHES = [['ラーメン', /ラーメン|らーめん|中華そば|つけ麺|担々|坦々|タンメン|油そば|まぜそば/], ['カレー', /カレー|カリー/], ['焼きそば', /焼きそば/], ['そば・うどん', /そば|蕎麦|うどん/], ['パスタ', /パスタ|スパゲ|イタリア/], ['寿司・海鮮', /寿司|鮨|すし|海鮮|刺身/], ['うなぎ', /うなぎ|鰻/], ['とんかつ', /とんかつ|カツ|かつ/], ['天ぷら', /天ぷら|天丼/], ['ハンバーグ', /ハンバーグ/], ['焼き鳥', /焼き鳥|焼鳥|やきとり|親子丼/], ['焼肉・ステーキ', /焼肉|ステーキ|牛タン|牛たん/], ['ハンバーガー', /バーガー/], ['サンド・パン', /サンド|パン|ベーカリー/]];
+const dishIn = (t) => DISHES.find(([, r]) => r.test(t || ''))?.[0] || null;
+const dishOf = (s) => dishIn(s.genre) || dishIn(s.name) || s.kind || 'その他';
+// 食べたものが書いてあれば、それを優先する
+const ateDish = (l, s) => dishIn((l.dishes || []).join(' ')) || dishOf(s);
+// 前の日と同じ料理か（続いてもよい料理は除く）。同じなら料理名を返す
+function repeated(s, shops, o) {
+  const d = dishOf(s); if (d === 'その他' || (o.again || ['ラーメン']).includes(d)) return null;
+  return o.logs.some((l) => dayDiff(l.ate_on, o.today) === 1 && shops.some((x) => x.id === l.shop_id && ateDish(l, x) === d)) ? d : null;
+}
+
 // 2点の間（m）と、会社からの片道（分）。道は直線より長いので 1.3倍、ビルの出入りに 3分
 function meters(a, b) {
   const r = Math.PI / 180, x = (b.lat - a.lat) * r, y = (b.lng - a.lng) * r;
@@ -84,20 +96,28 @@ function rate(s, shops, o) {
   const rs = openRanges(s, o.wd);
   if (rs && !rs.some(([a, b]) => p.arrive >= a && p.arrive + p.wait.min <= b - (p.togo ? 5 : 20))) return null;
   const past = pastLogs(o.logs, o.today), mine = past.filter((l) => l.shop_id === s.id);
-  if (mine[0]?.verdict === 'no') return null;
+  const pref = o.pref?.(s.name); if (mine[0]?.verdict === 'no' || pref === 'no') return null;
 
-  const byId = new Map(shops.map((x) => [x.id, x]));
-  const week = past.filter((l) => dayDiff(l.ate_on, o.today) <= 7).map((l) => byId.get(l.shop_id)).filter(Boolean);
+  if (repeated(s, shops, o)) return null;
+  const byId = new Map(shops.map((x) => [x.id, x])), okAgain = o.again || ['ラーメン'], dish = dishOf(s);
+  const recent = past.filter((l) => dayDiff(l.ate_on, o.today) <= 7 && byId.has(l.shop_id)), week = recent.map((l) => byId.get(l.shop_id));
   const runArea = week[0]?.area; let run = 0; for (const x of week) { if (x.area !== runArea) break; run++; }
-  const top = {}; week.forEach((x) => { top[x.kind] = (top[x.kind] || 0) + 1; });
+  const top = {}; recent.forEach((l) => { const d = ateDish(l, byId.get(l.shop_id)); if (d !== 'その他' && !okAgain.includes(d)) top[d] = (top[d] || 0) + 1; });
   const [mk, mn] = Object.entries(top).sort((a, b) => b[1] - a[1])[0] || ['', 0];
 
   let score = 50 + hash(o.today + s.id) * 14;
   const why = [];
+  if (pref === 'want') { score += 18; why.push([27, '行きたいに入れた店', 'w']); }
+  score += o.taste?.[s.kind] || 0;
   const since = mine[0] ? dayDiff(mine[0].ate_on, o.today) : null;
   if (since != null) { if (since <= 7) score -= 45; else if (since <= 14) score -= 18; }
-  score -= (top[s.kind] || 0) * 16;
-  if (mn >= 2 && s.kind !== mk) { score += 6; why.push([30 + mn, `最近は${mk}が${mn}回。${s.kind === 'その他' ? '違うもの' : s.kind}の日に`, "k"]); }
+  // 食べた日が近いほど、同じ料理は下げる（2日前は大きく、1週間前は少し）
+  if (!okAgain.includes(dish)) recent.forEach((l) => { if (ateDish(l, byId.get(l.shop_id)) === dish) score -= Math.max(8, 34 - dayDiff(l.ate_on, o.today) * 5); });
+  if (mn >= 2 && dish !== mk) { score += 6; why.push([30 + mn, `最近は${mk}が${mn}回。${dish === 'その他' ? '違うもの' : dish}の日に`, "k"]); }
+  // きのうの流れ：贅沢した次の日は手ごろに、揚げ物の次の日は軽めに
+  const y = recent.find((l) => dayDiff(l.ate_on, o.today) === 1), ys = y && byId.get(y.shop_id);
+  if (ys && isLux(ys) && s.price && s.price <= 1200) { score += 12; why.push([32, '前の日は贅沢したので、手ごろに', 'y']); }
+  if (ys?.kind === '揚げ物') { if (s.kind === '揚げ物') score -= 20; else if (['和食', '魚'].includes(s.kind) || dish === 'そば・うどん') { score += 8; why.push([29, '前の日は揚げ物だったので、軽めに', 'y']); } }
   if (run >= 2) { if (s.area === runArea) score -= 9 * run; else { score += 8; why.push([31 + run, `${runArea}が${run}回続いたので、${s.area}へ`, "a"]); } }
   if (mine.length && mine[0].verdict === 'again') { score += 12; if (since > 14) why.push([25, `「また行く」の店。前回は${since}日前`]); }
   const pt = scoreIn(o.logs, s.id);
