@@ -69,7 +69,7 @@ window.addEventListener('pagehide', () => { const f = onGone; onGone = null; f?.
 function removeLater(t, id, msg) {
   const rec = S[t].find((r) => r.id === id); if (!rec) return;
   const its = t === 'shops' ? logsOf(id) : [], files = (t === 'shops' ? its : [rec]).flatMap(pics);
-  const undo = () => { S.gone.delete(id); if (!S[t].includes(rec)) S[t].push(rec); its.forEach((l) => { if (!S.logs.includes(l)) S.logs.push(l); }); render(); };
+  const undo = () => { S.gone.delete(id); if (!S[t].includes(rec)) S[t].push(rec); its.forEach((l) => { if (!S.logs.includes(l)) S.logs.push(l); }); if (t === 'shops') ls.set('hide', ls.get('hide', []).filter((n) => n !== rec.name)); render(); };
   S.gone.add(id); S[t] = S[t].filter((r) => r !== rec); if (t === 'shops') S.logs = S.logs.filter((l) => l.shop_id !== id);
   closeSheet(); render();
   toast(msg, '元に戻す', undo, 6000, async () => { try { await db.remove(t, id); dropPhotos(files); } catch (e) { console.warn(e); undo(); toast('消せませんでした。元に戻しました'); } });
@@ -137,6 +137,31 @@ const tripText = (t) => `${t.by === 'ride' ? '乗り物で' : '歩いて'}${t.su
 const opts = () => ({ now: nowMin(), back: back(), today: today(), wd: nowDate().getDay(), home: S.home || STATION, logs: S.logs, indoor: S.indoor, takeout: S.takeout, luxury: S.luxury, people: S.people, skip: S.skip });
 const gmaps = (s) => s.gmaps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.name + ' ' + (s.address || s.area))}`;
 
+/* ---------- 下調べした候補 ---------- */
+// まだ登録していない下調べの店も、おすすめと一覧に出す。開いたときに登録する
+const seedPic = ls.get('seedpic', {});
+function cands() {
+  const hide = new Set(ls.get('hide', []));
+  return SEED.filter((s) => !hide.has(s.name) && !S.shops.some((x) => nameEq(x.name, s.name))).map((s) => { const p = seedPic[s.name]; return { ...s, id: 'seed:' + s.name, photo_url: p?.url || null }; });
+}
+async function openSeed(id) {
+  if (S.adding) return; S.adding = true; const s = SEED.find((x) => 'seed:' + x.name === id);
+  const rows = s && await guard(() => db.insert('shops', [{ ...s, photo_url: seedPic[s.name]?.url || null }]), 'お店を開けませんでした。電波を確かめてください'); S.adding = false; if (!rows) return;
+  const n = rows[0]; if (S.reasons?.[id]) S.reasons[n.id] = S.reasons[id]; render(); openShop(n.id);
+  if (!DEMO) lookUp(n).then(() => { if ($('#sheet').hidden) render(); else if (S.open === n.id && !S.input) openShop(n.id); }).catch(() => {});
+}
+// ホームに出ている候補の写真だけ取りに行く（30日おぼえておく）
+async function seedPhotos(list) {
+  let got = false;
+  for (const s of list) {
+    if (!String(s.id).startsWith('seed:') || Date.now() - (seedPic[s.name]?.at || 0) < 30 * 864e5) continue;
+    seedPic[s.name] = { url: null, at: Date.now() };
+    try { const q = await fn({ action: 'photo', name: s.name, lat: STATION.lat, lng: STATION.lng }); seedPic[s.name].url = q?.url || null; got ||= !!q?.url; } catch { delete seedPic[s.name]; continue; }
+    ls.set('seedpic', seedPic);
+  }
+  if (got && S.view === 'home' && $('#sheet').hidden) renderHome();
+}
+
 /* ---------- ホーム ---------- */
 function pickCard(x, mini) {
   const s = x.shop, p = x.plan;
@@ -145,16 +170,12 @@ function pickCard(x, mini) {
 function renderHome() {
   const el = $('#view-home'), d = nowDate(), o = opts(), t = todayLog();
   const head = `<p class="muted small">${d.getMonth() + 1}月${d.getDate()}日（${WDJ[d.getDay()]}） ${hhmm(o.now)}</p><h2 class="hello">${t ? 'おかえりなさい' : 'きょう何食べる？'}</h2>`;
-  if (!S.shops.length) {
-    el.innerHTML = head + `<div class="card empty"><p>まだお店がありません。<br>下調べした${SEED.length}軒から始められます。</p><button class="btn primary" id="seedBtn">${SEED.length}軒を入れる</button><button class="btn ghost" id="ownBtn">写真から記録して増やす</button></div>`;
-    $('#seedBtn').onclick = seed; $('#ownBtn').onclick = openPlus; return;
-  }
   const noLook = S.shops.filter((s) => !s.looked_at).length;
   const look = noLook && !DEMO ? `<div class="card pad row between" style="margin-top:12px"><span class="small">${S.busy ? `お店を調べています…（残り${noLook}軒）` : `${noLook}軒は、場所・営業時間・写真がまだです`}</span>${S.busy ? '' : '<button class="btn soft" id="lookBtn">調べる</button>'}</div>` : '';
   let body;
   if (t) body = afterCard(t) + look;
   else {
-    const out = pick3(S.shops, o);
+    const out = pick3([...S.shops, ...cands()], o);
     const lux = S.logs.filter((l) => l.ate_on.slice(0, 7) === o.today.slice(0, 7) && isLux(shop(l.shop_id) || {})).length;
     body = `<div class="card pad stack"><div class="row between"><div class="when"><b>${hhmm(o.back)}</b> までに戻る・${S.people}人</div><button class="btn soft" id="timeBtn">変える</button></div>
       <div class="chips"><button class="chip ${S.indoor ? 'on' : ''}" aria-pressed="${S.indoor}" data-tog="indoor">屋内で行く</button><button class="chip ${S.takeout ? 'on' : ''}" aria-pressed="${S.takeout}" data-tog="takeout">持ち帰り</button><button class="chip ${S.luxury ? 'on' : ''}" aria-pressed="${S.luxury}" data-tog="luxury">贅沢</button></div>
@@ -162,6 +183,7 @@ function renderHome() {
       <div class="sec"><h3 class="section-h">きょうの${out.length || ''}${out.length ? '軒' : 'お店'}</h3>${out.length || S.skip.size ? `<button class="btn ghost" id="moreBtn">${out.length ? 'ほかの3軒' : '最初から見る'}</button>` : ''}</div>` +
       (out.length ? pickCard(out[0]) + (out.length > 1 ? `<div class="two" style="margin-top:10px">${out.slice(1).map((x) => pickCard(x, true)).join('')}</div>` : '')
         : `<div class="card empty"><p>${S.skip.size ? '条件に合うお店は、これで全部です。' : `${hhmm(o.back)}までに戻れて、条件に合うお店がありません。`}</p><button class="btn soft" id="time2">戻る時間を変える</button></div>`) + '<button class="card pad row recbtn" id="recBtn"><i class="ti ti-camera-plus"></i><span class="grow"><b>食べたら、写真から記録</b><span class="small muted">日時と近くのお店を読み取ります</span></span><i class="ti ti-chevron-right"></i></button>' + look;
+    seedPhotos(out.map((x) => x.shop));
     S.shown = out.map((x) => x.shop.id); S.reasons = Object.fromEntries(out.map((x) => [x.shop.id, x.reason]));
   }
   el.innerHTML = head + body;
@@ -206,6 +228,7 @@ function bindAfter(root, l) {
 
 /* ---------- お店 ---------- */
 function openShop(id) {
+  if (String(id).startsWith('seed:')) return openSeed(id); S.open = id;
   const s = shop(id); if (!s) return; const o = opts(), p = plan(s, o), ls_ = logsOf(id), rs = openRanges(s, o.wd), pt = scoreOf(s);
   const slots = [660, 690, 720, 750, 780, 810], here = slotOf(p.arrive);
   const w = slots.map((t) => { const a = ls_.filter((l) => l.wait_min != null && wentAt(l) != null && slotOf(wentAt(l)) === t); return a.length ? Math.round(a.reduce((x, l) => x + l.wait_min, 0) / a.length) : null; });
@@ -245,11 +268,11 @@ function renderList() {
   const el = $('#view-list'), y = el.scrollTop, done = new Set(S.logs.map((l) => l.shop_id)), h = S.home || STATION;
   el.innerHTML = `<div class="list-head"><div class="search"><i class="ti ti-search"></i><input id="q" type="search" placeholder="店名・種類・ビルで探す" aria-label="お店を探す" value="${esc(S.q)}"></div>
     <div class="row between">${seg('f', [['all', 'すべて'], ['done', '行った'], ['new', 'まだ']], S.filter)}<select id="sort" aria-label="並び順">${[['near', '近い順'], ['score', '点数順'], ['recent', '最近行った順'], ['cheap', '安い順'], ['new', '足した順']].map(([v, t]) => `<option value="${v}" ${S.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-    <div class="chips scroll">${AREAS.filter((a) => S.shops.some((s) => s.area === a)).map((a) => `<button class="chip ${S.area === a ? 'on' : ''}" aria-pressed="${S.area === a}" data-a="${a}">${a}</button>`).join('')}</div></div><div class="cards" id="rows"></div>`;
+    <div class="chips scroll">${AREAS.filter((a) => [...S.shops, ...cands()].some((s) => s.area === a)).map((a) => `<button class="chip ${S.area === a ? 'on' : ''}" aria-pressed="${S.area === a}" data-a="${a}">${a}</button>`).join('')}</div></div><div class="cards" id="rows"></div>`;
   const last = (s) => logsOf(s.id)[0]?.ate_on || '', by = { near: (a, b) => tripMin(a, h).min - tripMin(b, h).min, score: (a, b) => (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1), recent: (a, b) => last(b).localeCompare(last(a)), cheap: (a, b) => (a.price || 1e6) - (b.price || 1e6), new: (a, b) => String(b.created_at).localeCompare(String(a.created_at)) };
   const rows = () => {
     const q = S.q.trim().toLowerCase();
-    const a = S.shops.filter((s) => (!S.area || s.area === S.area) && (S.filter === 'all' || (S.filter === 'done') === done.has(s.id)) && (!q || [s.name, s.genre, s.kind, s.place, s.area, s.memo].join(' ').toLowerCase().includes(q))).sort(by[S.sort] || by.near);
+    const a = [...S.shops, ...cands()].filter((s) => (!S.area || s.area === S.area) && (S.filter === 'all' || (S.filter === 'done') === done.has(s.id)) && (!q || [s.name, s.genre, s.kind, s.place, s.area, s.memo].join(' ').toLowerCase().includes(q))).sort(by[S.sort] || by.near);
     $('#rows').innerHTML = a.length ? a.map((s) => { const n = logsOf(s.id); return srow(s, `<span class="meta">${tripText(tripMin(s, h))}${n.length ? `・${n.length}回（${md(n[0].ate_on)}）` : ''}</span>`); }).join('') : '<div class="empty">合うお店がありません</div>'; bindOpen($('#rows'));
   };
   rows(); el.scrollTop = y; $('#q').oninput = (e) => { S.q = e.target.value; rows(); }; $('#sort').onchange = (e) => { S.sort = e.target.value; ls.set('sort', S.sort); rows(); };
@@ -303,9 +326,8 @@ function openEdit(s) {
     });
     btn.disabled = false; if (!ok) return; render(); openShop(id); toast('保存しました'); if (!s.id && !DEMO) lookUp(shop(id)).then(() => { if (!$('#sheet').hidden && $('#goShop')?.dataset.id === id) openShop(id); render(); }).catch(() => {});
   };
-  if (s.id) $('#delShop').onclick = async () => { const n = logsOf(s.id).length; if (n && !confirm(`「${s.name}」を消しますか？${n ? `\n${n}回分の記録も消えます。` : ''}`)) return; removeLater('shops', s.id, 'お店を消しました'); };
+  if (s.id) $('#delShop').onclick = async () => { const n = logsOf(s.id).length; if (n && !confirm(`「${s.name}」を消しますか？${n ? `\n${n}回分の記録も消えます。` : ''}`)) return; ls.set('hide', [...new Set([...ls.get('hide', []), s.name])]); removeLater('shops', s.id, 'お店を消しました'); };
 }
-async function seed(e) { e.target.disabled = true; const have = new Set(S.shops.map((s) => s.name)); await guard(() => db.insert('shops', SEED.filter((s) => !have.has(s.name)))); render(); if (S.shops.length) toast(`${S.shops.length}軒を入れました`); }
 
 // 場所・営業時間・写真を調べる（手で入れた内容は上書きしない）
 const nn = (t) => String(t || '').toLowerCase().normalize('NFKC').replace(/[\s・\-()（）&＆]/g, '');
@@ -391,14 +413,13 @@ function renderLog() {
 function openSettings() {
   const h = S.home || STATION;
   openSheet(title('設定') + `<div class="card pad stack"><h3 class="section-h">出発地</h3><p class="small">${esc(h.name)}${S.home ? '' : '（仮）'}</p><p class="small muted">会社のビルを選ぶと、徒歩の時間が正しくなります。出発地はこのスマホの中だけに残ります</p><form class="row" id="homeF"><input id="hq" class="grow" placeholder="ビルの名前" aria-label="ビルの名前" style="min-height:46px;border-radius:12px;border:1.5px solid var(--line);padding:8px 12px"><button class="btn soft">探す</button></form><div class="stack" id="homes"></div></div>
-    <div class="card pad stack"><h3 class="section-h">データ</h3><p class="small muted">お店${S.shops.length}軒・記録${S.logs.length}回</p><button class="btn soft" id="expBtn">バックアップを保存</button>${SEED.some((s) => !S.shops.some((x) => x.name === s.name)) ? '<button class="btn soft" id="seed2">下調べしたお店を入れる</button>' : ''}</div>
+    <div class="card pad stack"><h3 class="section-h">データ</h3><p class="small muted">お店${S.shops.length}軒・記録${S.logs.length}回</p><button class="btn soft" id="expBtn">バックアップを保存</button></div>
     ${DEMO ? '' : '<button class="btn danger" id="outBtn">ログアウト</button>'}`);
   $('#homeF').onsubmit = async (e) => {
     e.preventDefault(); const q = $('#hq').value.trim(); if (!q) return; $('#homes').innerHTML = '<p class="small muted">探しています…</p>';
     try { const r = await fn({ action: 'search', q, lat: STATION.lat, lng: STATION.lng, deep: false }); const a = (r.places || []).filter((p) => p.lat != null).slice(0, 5); $('#homes').innerHTML = a.map((p, i) => `<button class="btn" data-h="${i}" style="white-space:normal">${esc(p.name)}</button>`).join('') || '<p class="small muted">見つかりませんでした</p>'; $$('[data-h]').forEach((b) => b.onclick = () => { const p = a[+b.dataset.h]; S.home = { name: p.name, lat: p.lat, lng: p.lng }; ls.set('home', S.home); closeSheet(); render(); toast('出発地を変えました'); }); } catch { $('#homes').innerHTML = '<p class="err">探せませんでした</p>'; }
   };
   $('#expBtn').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ shops: S.shops, logs: S.logs }, null, 1)], { type: 'application/json' })); a.download = `hirumeshi-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
-  if ($('#seed2')) $('#seed2').onclick = (e) => { seed(e).then(closeSheet); };
   if ($('#outBtn')) $('#outBtn').onclick = async () => { if (confirm('ログアウトしますか？\nおみせ帖とレシピ帖も、このスマホではログアウトになります。')) { await sb.auth.signOut({ scope: "local" }); localStorage.removeItem("hirumeshi-snap"); location.reload(); } };
 }
 
