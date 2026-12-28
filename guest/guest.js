@@ -12,13 +12,14 @@ const A = { shop: null, hits: [] };   // 追加の画面で選んだお店
 const closeBtn = '<button class="icon-btn" data-close aria-label="閉じる"><i class="ti ti-x"></i></button>';
 
 // ログインしている本人（ふたり）の端末か。ログインの控えは同じサイトの中にだけ残るので 家族の端末では見つからない
-function ownerToken() {
-  try { const k = Object.keys(localStorage).find((x) => /^sb-[a-z0-9]+-auth-token$/.test(x)); return (k && JSON.parse(localStorage.getItem(k))?.access_token) || ''; } catch { return ''; }
-}
+const ownerSession = () => { try { return JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => /^sb-[a-z0-9]+-auth-token$/.test(x)))) || null; } catch { return null; } };
+const ownerToken = () => ownerSession()?.access_token || '';
+const ownerExpired = () => (ownerSession()?.expires_at || Infinity) * 1000 < Date.now();
 if (ownerToken()) document.querySelector('.topbar').insertAdjacentHTML('beforeend', '<a class="btn soft sm" id="toApp" href="../"><i class="ti ti-arrow-back-up"></i>ふたりのアプリに戻る</a>');
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 async function api(action, body = {}) {
+  if (!linkKey() && ownerExpired()) { dead(); throw new ApiError(403, '戻って 開き直してください'); }
   let r;
   try {
     r = await fetch(cfg.supabaseUrl + '/functions/v1/find-place', {
@@ -26,7 +27,7 @@ async function api(action, body = {}) {
     });
   } catch { throw new ApiError(0, '通信できませんでした。電波を確認してください'); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { if (r.status === 403) dead(); throw new ApiError(r.status, d.error || 'うまくいきませんでした。少し待ってもう一度お願いします'); }
+  if (!r.ok) { if (r.status === 403 || (r.status === 401 && !linkKey())) dead(); throw new ApiError(r.status, d.error || 'うまくいきませんでした。少し待ってもう一度お願いします'); }
   return d;
 }
 
@@ -43,7 +44,7 @@ async function load() {
   try {
     G.list = (await api('guest-list')).places || []; G.at = Date.now();
     $('#head').hidden = $('#tabs').hidden = false; render();
-  } catch (e) { console.error(e); if (!G.at && e.status !== 403) message('wifi-off', '読み込めませんでした。通信を確認してください。', true); }
+  } catch (e) { console.error(e); if (!G.at && ![401, 403].includes(e.status)) message('wifi-off', '読み込めませんでした。通信を確認してください。', true); }
 }
 
 /* ---------- リストと地図 ---------- */
