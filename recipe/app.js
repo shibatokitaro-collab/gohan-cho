@@ -5,7 +5,7 @@ const cfg = window.GOHAN_CONFIG;
 const sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
 
 const S = {
-  user: null, recipes: [], cooks: [], photos: [], pantry: [], chats: [], profiles: [], visits: [], places: [],
+  user: null, recipes: [], cooks: [], photos: [], pantry: [], profiles: [], visits: [], places: [],
   logTab: 'cal', calMonth: null, calDay: null,
   listFilter: 'all', listSort: 'new', q: '', photoUrls: {}, hidden: new Set(), sheetCtx: null,
   shop: [], dirty: false, scale: (() => { try { return JSON.parse(localStorage.getItem('recipe-scale')) || {}; } catch { return {}; } })(),
@@ -24,7 +24,6 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const fmtDate = (s) => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return `${y}年${m}月${d}日`; };
-const shortDate = (s) => { if (!s) return ''; const [, m, d] = s.split('-').map(Number); return `${m}月${d}日`; };
 const isEnter = (e) => e.key === 'Enter' && !e.isComposing && e.keyCode !== 229;
 const uniq = (a) => [...new Set(a)];
 
@@ -160,20 +159,19 @@ async function start(user) {
 
 /* ---------- データ ---------- */
 async function loadAll() {
-  const [r, c, ph, pa, ch, pr, vi, pl, sh] = await Promise.all([
+  const [r, c, ph, pa, pr, vi, pl, sh] = await Promise.all([
     sb.from('recipes').select('*').neq('status', 'skipped').order('created_at', { ascending: false }),
     sb.from('cooks').select('*').order('cooked_on', { ascending: false }),
     sb.from('recipe_photos').select('*').order('created_at', { ascending: true }),
     sb.from('pantry').select('*').order('created_at', { ascending: true }),
-    sb.from('recipe_chats').select('*').is('recipe_id', null).order('created_at', { ascending: true }).limit(300),
     sb.from('profiles').select('*'),
     sb.from('visits').select('id,place_id,visited_on,dishes,score').order('visited_on', { ascending: false }).limit(1000),
     sb.from('places').select('id,name,genre'),
     sb.from('shopping').select('*').order('created_at', { ascending: true }),
   ]);
-  const err = [r, c, ph, pa, ch, pr].find((x) => x.error);
+  const err = [r, c, ph, pa, pr].find((x) => x.error);
   if (err) { console.error(err.error); toast('データを読み込めませんでした。通信を確認してください。', null, null, 5000); return; }
-  S.recipes = r.data; S.cooks = c.data; S.photos = ph.data; S.pantry = pa.data; S.chats = ch.data; S.profiles = pr.data;
+  S.recipes = r.data; S.cooks = c.data; S.photos = ph.data; S.pantry = pa.data; S.profiles = pr.data;
   S.visits = vi.error ? [] : vi.data; S.places = pl.error ? [] : pl.data;   // おみせ帖の外食の記録（カレンダー用）
   if (sh.error) console.error(sh.error); else S.shop = sh.data;
   await signPhotos();
@@ -204,7 +202,7 @@ function subscribe() {
 }
 
 function renderAll() {
-  renderHome(); renderList(); renderLog(); renderChat();
+  renderHome(); renderList(); renderLog();
   const ctx = S.sheetCtx;
   if (ctx?.type === 'shop') renderShop();
   if (ctx?.type === 'recipe') {
@@ -250,8 +248,6 @@ function showView(v) {
   currentView = v;
   $$('.tab[data-view]').forEach((x) => x.classList.toggle('on', x.dataset.view === v));
   $$('.view').forEach((el) => { el.hidden = el.id !== 'view-' + v; });
-  $('#chatBar').hidden = v !== 'chat';
-  if (v === 'chat') { renderChatBar(); scrollChat(); }
 }
 $$('.tab[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 $('#addBtn').addEventListener('click', () => openAdd());
@@ -640,13 +636,11 @@ function openRecipe(id) {
       <button class="btn line sm tog hall${r.hall_at ? ' on' : ''}" id="dHall" aria-pressed="${!!r.hall_at}"><i class="ti ti-crown"></i><span>${r.hall_at ? '殿堂入り中' : '殿堂入りにする'}</span></button></div>` : ''}
     </div></div>
     <div class="d-actions${cooks.length ? '' : ' first'}">
-      <button class="btn line" id="dChat"><i class="ti ti-message-chatbot"></i>相談</button>
       <button class="btn ${cooks.length ? 'soft' : 'primary'}" id="dCook"><i class="ti ti-chef-hat"></i>作る</button>
       <button class="btn ${cooks.length ? 'primary' : 'soft'}" id="dMade"><i class="ti ti-check"></i>作った！</button>
     </div>`, { type: 'recipe', id });
 
   if ($('#dScore')) $('#dScore').onclick = () => { const c = cooks.find((x) => x.score != null) || cooks[0]; c ? editCook(c) : openCookForm(id); };
-  $('#dChat').onclick = () => openRecipeChat(id);
   $('#dCook').onclick = () => openCook(id);
   $('#dMade').onclick = () => openCookForm(id);
   const menu = (on) => { const m = $('#dMenu'); if (!m) return; m.hidden = !on; $('#dMore').setAttribute('aria-expanded', on); };
@@ -1259,83 +1253,8 @@ function deleteCook(cid) {
   });
 }
 
-/* ---------- 相談 ---------- */
-const QUICK_GENERAL = ['今週の献立を考えて', '作り置きを3品', '冷蔵庫のもので1品', '15分でできる夜ごはん'];
-const QUICK_RECIPE = ['2人分にして', '代用できるもの', 'もっと時短にしたい', '合う副菜は？', 'カロリーを抑えたい'];
-function msgHtml(m, withActs = false) {
-  return `<div class="msg ${m.role}${m.wait ? ' wait' : ''}">${esc(m.text)}${withActs && m.role === 'ai' && !m.wait ? `<div class="acts"><button class="btn" data-memo="${m.id || ''}"><i class="ti ti-notes"></i>メモに残す</button></div>` : ''}</div>`;
-}
-function renderChat() {
-  $('#chatBody').innerHTML = S.chats.length ? S.chats.map((m) => msgHtml(m)).join('')
-    : '<div class="empty"><i class="ti ti-message-chatbot"></i>いつも ChatGPT にしている相談を、ここでどうぞ。家にあるものと保存したレシピを知ったうえで答えます。</div>';
-}
-function composerHtml(quick, id) {
-  return `<div class="quick">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-    <div class="composer"><textarea id="${id}" rows="1" placeholder="代用、分量、献立など" aria-label="相談の内容"></textarea><button class="send" id="${id}Send" aria-label="送る"><i class="ti ti-arrow-up"></i></button></div>`;
-}
-function bindComposer(root, id, send) {
-  const ta = $('#' + id);
-  const go = () => { const t = ta.value.trim(); if (!t) return; ta.value = ''; ta.style.height = ''; send(t); };
-  $('#' + id + 'Send').onclick = go;
-  ta.oninput = () => { ta.style.height = ''; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
-  ta.onkeydown = (e) => { if (isEnter(e) && !e.shiftKey && window.matchMedia('(hover:hover)').matches) { e.preventDefault(); go(); } };
-  $$('[data-q]', root).forEach((b) => b.onclick = () => send(b.dataset.q));
-}
-function renderChatBar() {
-  if ($('#chatBar').dataset.ready) return;
-  $('#chatBar').dataset.ready = '1';
-  $('#chatBar').innerHTML = composerHtml(QUICK_GENERAL, 'gMsg');
-  bindComposer($('#chatBar'), 'gMsg', sendGeneral);
-}
-const scrollChat = () => { const v = $('#view-chat'); v.scrollTop = v.scrollHeight; };
-function contextRecipes() {
-  return visibleRecipes().filter((r) => r.status !== 'inbox').slice(0, 40).map((r) => `${r.title}${r.score != null ? `（${r.score}点）` : ''}`).join('、');
-}
-async function sendGeneral(text) {
-  const hist = S.chats.slice(-16).map((m) => ({ role: m.role, text: m.text }));
-  const mine = { role: 'user', text, created_at: new Date().toISOString() };
-  S.chats.push(mine); renderChat();
-  $('#chatBody').insertAdjacentHTML('beforeend', msgHtml({ role: 'ai', text: '考えています…', wait: true })); scrollChat();
-  sb.from('recipe_chats').insert({ role: 'user', text }).then(({ error }) => error && console.error(error));
-  try {
-    const { reply } = await ai({ action: 'chat', message: text, history: hist, have: S.pantry.map((p) => p.name), recipe: null, saved: contextRecipes() });
-    S.chats.push({ role: 'ai', text: reply });
-    sb.from('recipe_chats').insert({ role: 'ai', text: reply }).then(({ error }) => error && console.error(error));
-  } catch (err) { S.chats.push({ role: 'ai', text: '答えられませんでした：' + err.message }); }
-  renderChat(); scrollChat();
-}
-async function openRecipeChat(rid) {
-  const r = recipeById(rid); if (!r) return;
-  const { data } = await sb.from('recipe_chats').select('*').eq('recipe_id', rid).order('created_at', { ascending: true }).limit(200);
-  const log = data || [];
-  const render = (waiting = false) => {
-    $('#rcLog').innerHTML = (log.length ? log.map((m) => msgHtml(m, true)).join('') : '<p class="muted small">このレシピのことなら何でも。代用、分量、時短、合う副菜など。</p>')
-      + (waiting ? msgHtml({ role: 'ai', text: '考えています…', wait: true }) : '');
-    $$('[data-memo]', $('#rcLog')).forEach((b, i) => b.onclick = async () => {
-      const m = log.filter((x) => x.role === 'ai')[i]; if (!m) return;
-      const memo = [r.memo, `【相談メモ ${shortDate(today())}】\n${m.text}`].filter(Boolean).join('\n\n');
-      const { error } = await sb.from('recipes').update({ memo }).eq('id', rid);
-      if (error) { toast('残せませんでした'); return; }
-      r.memo = memo; toast('レシピのメモに残しました');
-    });
-    $('#sheetBody').scrollTop = $('#sheetBody').scrollHeight;
-  };
-  openSheet(`<div class="sheet-title"><button class="icon-btn" id="rcBack" aria-label="レシピにもどる"><i class="ti ti-chevron-left"></i></button><h2 class="grow">相談：${esc(r.title)}</h2>${closeBtn}</div>
-    <div class="chat-log" id="rcLog"></div><div class="composer-wrap">${composerHtml(QUICK_RECIPE, 'rMsg')}</div>`, { type: 'rchat', id: rid });
-  $('#rcBack').onclick = () => openRecipe(rid);
-  render();
-  bindComposer($('#sheetBody'), 'rMsg', async (text) => {
-    const hist = log.slice(-16).map((m) => ({ role: m.role, text: m.text }));
-    log.push({ role: 'user', text }); render(true);
-    sb.from('recipe_chats').insert({ recipe_id: rid, role: 'user', text }).then(({ error }) => error && console.error(error));
-    try {
-      const { reply } = await ai({ action: 'chat', message: text, history: hist, have: S.pantry.map((p) => p.name), recipe: scaled(r) });
-      const { data: saved } = await sb.from('recipe_chats').insert({ recipe_id: rid, role: 'ai', text: reply }).select().single();
-      log.push(saved || { role: 'ai', text: reply });
-    } catch (err) { log.push({ role: 'ai', text: '答えられませんでした：' + err.message }); }
-    if (S.sheetCtx?.type === 'rchat' && S.sheetCtx.id === rid) render();
-  });
-}
+// 料理中に声で聞いたときの やりとり
+function msgHtml(m) { return `<div class="msg ${m.role}${m.wait ? ' wait' : ''}">${esc(m.text)}</div>`; }
 
 /* ---------- 料理モード（iPad の横向き・音声操作） ---------- */
 const K = { r: null, i: 0, done: new Set(), voice: false, rec: null, speaking: false, wake: null, fold: true };
