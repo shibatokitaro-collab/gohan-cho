@@ -205,7 +205,13 @@ async function keepThumb(b: any) {
   if (!/^https?:/.test(r.thumb_url) || /ytimg\.com/.test(r.thumb_url)) return { thumb_url: r.thumb_url };
   let img = await fetchImage(r.thumb_url).catch(() => null);
   // もう切れていたら、元の投稿を開き直して 新しい画像のリンクをもらう
-  if (!img && /^https?:\/\//.test(r.source_url ?? '')) img = await readPage(r.source_url).then((p) => fetchImage(p.image)).catch(() => null);
+  // （インスタは たまに空の返事をするので、少し待って3回まで）
+  for (let n = 0; !img && n < 3 && /^https?:\/\//.test(r.source_url ?? ''); n++) {
+    if (n) await new Promise((ok) => setTimeout(ok, 1500 * n));
+    const page = await readPage(r.source_url).catch((e) => { console.error('thumb page', String(e)); return null; });
+    img = page?.image ? await fetchImage(page.image).catch((e) => { console.error('thumb image', String(e)); return null; }) : null;
+    if (!img) console.error('thumb', id, n + 1, page ? (page.image ? '画像を開けない' : 'ページに画像がない') : 'ページを開けない');
+  }
   if (!img) return { error: '画像を取れませんでした' };
   const path = 'recipes/' + id + '/thumb';
   const up = await fetch(SB_URL + '/storage/v1/object/photos/' + path, {

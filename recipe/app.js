@@ -181,12 +181,12 @@ async function loadAll() {
   renderAll();
   keepThumbs();
 }
-// インスタなどの画像のリンクは数日で切れるので、写真置き場に写しておく（取れなかったものは1日おいて また試す）
+// インスタなどの画像のリンクは数日で切れるので、写真置き場に写しておく（取れなかったものは10分おいて また試す）
 let keeping = false;
 async function keepThumbs() {
   if (keeping) return;
   let tried = {}; try { tried = JSON.parse(localStorage.getItem('recipe-thumb-tried')) || {}; } catch { /* なし */ }
-  const list = S.recipes.filter((r) => /^https?:/.test(r.thumb_url || '') && !/ytimg\.com/.test(r.thumb_url) && !(Date.now() - tried[r.id] < 86400000)).slice(0, 5);
+  const list = S.recipes.filter((r) => /^https?:/.test(r.thumb_url || '') && !/ytimg\.com/.test(r.thumb_url) && !(Date.now() - tried[r.id] < 600000)).slice(0, 5);
   if (!list.length) return;
   keeping = true;
   let got = 0;
@@ -1752,3 +1752,5 @@ async function renderGuest() {
 
 init();
 loadTimers();
+
+autoUpdate(() => $('#sheet').hidden && $('#cook').hidden && $('#toast').hidden && !S.dirty && !keeping && !T.list.length && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || ''));

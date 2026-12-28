@@ -404,3 +404,4 @@ document.addEventListener('visibilitychange', () => {
   if (G.at && Date.now() - G.at > 3600000) load();
 });
 load();
+autoUpdate(() => !history.state?.id && !history.state?.panel && !T.list.length && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName || ""));

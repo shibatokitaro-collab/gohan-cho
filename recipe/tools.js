@@ -174,3 +174,24 @@ function echo(heard, said) {
   for (let i = 0; i < h.length - 1; i++) { all++; if (sd.includes(h.slice(i, i + 2))) hit++; }
   return all > 0 && hit / all >= 0.6;
 }
+
+/* ---------- 新しい版への切り替え ---------- */
+// ホーム画面から開いたアプリは 閉じずに残るので、画面に戻ってきたときに 新しい版が出ていれば読み込み直す
+// idle() が true のとき（何も開いていない・書きかけがない）だけ。同じ版で2回は読み込み直さない
+function autoUpdate(idle) {
+  const ver = (s) => (String(s).match(/tools\.js\?v=(\d+)/) || [])[1] || '';
+  const mine = ver(document.querySelector('script[src*="tools.js"]')?.src);
+  let last = 0, busy = false;
+  const check = async () => {
+    if (document.hidden || busy || !mine || Date.now() - last < 60000) return;
+    busy = true; last = Date.now();
+    try {
+      const r = await fetch(location.pathname, { cache: 'reload' });
+      const v = r.ok ? ver(await r.text()) : '';
+      if (v > mine && sessionStorage.getItem('recipe-updated') !== v && !document.hidden && idle()) { sessionStorage.setItem('recipe-updated', v); location.reload(); }
+    } catch { /* 通信がないときは そのまま使う */ }
+    busy = false;
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+}
