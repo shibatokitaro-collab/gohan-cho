@@ -112,3 +112,65 @@ function cookIntent(text) {
   if (/^(終わり|おわり|閉じて|やめる)/.test(s)) return { k: 'end' };
   return s.length >= 4 && MAYBE_ASK.test(s) ? { k: 'ask' } : null;
 }
+
+/* ---------- 家にあるか ---------- */
+// カタカナ→ひらがな、かっこ書き・空白をとる
+const toHira = (s) => s.replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const SYN = [[/たまご|玉子|鶏卵/g, '卵'], [/ぶたにく|豚肉/g, '豚'], [/とりにく|鶏肉/g, '鶏'], [/ぎゅうにく|牛肉/g, '牛'], [/にんにく|ガーリック/g, 'にんにく'], [/しょうが|生姜|ジンジャー/g, 'しょうが']];
+function nk(s) {
+  let t = toHira(String(s || '')).replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '').replace(/[\s　・、。※*＊]/g, '').toLowerCase();
+  for (const [re, to] of SYN) t = t.replace(re, to);
+  return t.replace(/(お好みで|あれば|少々|適量|適宜)$/, '');
+}
+// 調味料・粉・油などは「家にある」とみなす（家にあるものの欄に入れなくていい）
+const STAPLES = ['塩', 'こしょう', '胡椒', '黒こしょう', '塩こしょう', '砂糖', 'しょうゆ', '醤油', '濃口醤油', '薄口醤油', 'みりん', '酒', '料理酒', '酢', '米酢', '油', 'サラダ油', 'ごま油', 'オリーブオイル', 'オリーブ油', '味噌', 'みそ', '片栗粉', '小麦粉', '薄力粉', 'マヨネーズ', 'ケチャップ', 'トマトケチャップ', '顆粒だし', 'ほんだし', '和風だし', '鶏がらスープの素', '鶏ガラスープの素', 'コンソメ', '顆粒コンソメ', '水', 'お湯', '湯', '白だし', 'めんつゆ', 'オイスターソース', 'バター', 'にんにくチューブ', 'おろしにんにく', 'しょうがチューブ', 'おろししょうが', '一味', '七味', 'ラー油', '豆板醤', 'ウスターソース', 'ソース', '中濃ソース', 'はちみつ', '白ごま', 'いりごま', 'ごま', '粉チーズ', 'うま味調味料', '味の素', 'ナンプラー', '氷', '揚げ油', 'ご飯', 'ごはん', '白ご飯', '温かいご飯', '米', 'お米'].map(nk);
+const isStaple = (name) => { const a = nk(name); return STAPLES.some((s) => a === s); };
+function hasIt(name, keys = pantryKeys()) {
+  const a = nk(name); if (!a) return false;
+  return keys.some((p) => a.includes(p) || p.includes(a));
+}
+function matchRecipe(r, keys = pantryKeys()) {
+  const main = (r.ingredients || []).filter((i) => !isStaple(i.name));
+  const missing = main.filter((i) => !hasIt(i.name, keys));
+  return { main, missing };
+}
+
+/* ---------- 読み上げの読み・声 ---------- */
+// AI がまだ答えていないときや AI の答えにも効く、よくある料理のことばの読み
+const YOMI_DICT = [['長ネギ', 'ながねぎ'], ['長ねぎ', 'ながねぎ'], ['長葱', 'ながねぎ'], ['青ネギ', 'あおねぎ'], ['小ネギ', 'こねぎ'], ['白ネギ', 'しろねぎ'], ['玉ねぎ', 'たまねぎ'],
+  ['生姜', 'しょうが'], ['大葉', 'おおば'], ['一味', 'いちみ'], ['七味', 'しちみ'], ['白だし', 'しろだし'], ['白ごま', 'しろごま'], ['黒ごま', 'くろごま'],
+  ['中火', 'ちゅうび'], ['強火', 'つよび'], ['弱火', 'よわび'], ['弱めの中火', 'よわめのちゅうび'], ['大さじ', 'おおさじ'], ['小さじ', 'こさじ'],
+  ['1片', 'ひとかけ'], ['一片', 'ひとかけ'], ['適量', 'てきりょう'], ['少々', 'しょうしょう'], ['油揚げ', 'あぶらあげ'], ['生クリーム', 'なまくりーむ'],
+  ['薄力粉', 'はくりきこ'], ['強力粉', 'きょうりきこ'], ['片栗粉', 'かたくりこ'], ['粗挽き', 'あらびき'], ['水溶き', 'みずどき'], ['溶き卵', 'ときたまご'],
+  ['小口切り', 'こぐちぎり'], ['乱切り', 'らんぎり'], ['細切り', 'ほそぎり'], ['角切り', 'かくぎり'], ['斜め切り', 'ななめぎり'], ['豚バラ', 'ぶたばら'],
+  ['鶏もも', 'とりもも'], ['鶏むね', 'とりむね'], ['鶏ガラ', 'とりがら'], ['鶏がら', 'とりがら'], ['合い挽き', 'あいびき'], ['塩昆布', 'しおこんぶ'], ['柚子胡椒', 'ゆずこしょう'],
+  ['味醂', 'みりん'], ['煮立', 'にた'], ['粗熱', 'あらねつ'], ['一煮立ち', 'ひとにたち'], ['ひと煮立ち', 'ひとにたち'], ['下茹で', 'したゆで'], ['茹で', 'ゆで']];
+function applyYomi(t, map) {
+  let out = String(t);
+  if (map && map.size) for (const [a, b] of [...map].sort((x, y) => y[0].length - x[0].length)) out = out.split(a).join(b);
+  for (const [a, b] of YOMI_DICT.slice().sort((x, y) => y[0].length - x[0].length)) out = out.split(a).join(b);
+  return out;
+}
+// 読み上げの声：設定で選んだ声 → 「拡張」「プレミアム」などの きれいな声 → ふつうの日本語の声
+function jaVoices() { return ('speechSynthesis' in window ? speechSynthesis.getVoices() : []).filter((x) => /^ja[-_]/i.test(x.lang)); }
+function voiceRank(x) { return (/premium|プレミアム/i.test(x.name) ? 3 : /enhanced|拡張|natural|neural|online/i.test(x.name) ? 2 : 0) + (/kyoko|o-?ren|nanami|google/i.test(x.name) ? 0.5 : 0); }
+function pickVoice() {
+  const vs = jaVoices(), saved = localStorage.getItem('recipe-voice');
+  return vs.find((x) => x.voiceURI === saved) || vs.slice().sort((a, b) => voiceRank(b) - voiceRank(a))[0] || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+// 読み上げ用に 記号や「大さじ1/2」をしゃべりやすく
+function speakable(t, map) {
+  return applyYomi(t, map).replace(/(\d+)\/(\d+)/g, '$2分の$1').replace(/[（(]([^）)]*)[）)]/g, '、$1、').replace(/[・／/]/g, '、')
+    .replace(/〜|～/g, 'から').replace(/(\d)\s*g\b/g, '$1グラム').replace(/(\d)\s*ml\b/gi, '$1ミリリットル').replace(/[★☆※#*＊]/g, '').replace(/、+/g, '、');
+}
+// 聞き取ったのが 自分の読み上げの声かどうか
+function echo(heard, said) {
+  const n = (x) => String(x || '').replace(/[\s、。，．,.！？!?「」（）()・]/g, '');
+  const h = n(heard), sd = n(said);
+  if (!h || !sd) return false;
+  if (sd.includes(h)) return true;
+  let hit = 0, all = 0;
+  for (let i = 0; i < h.length - 1; i++) { all++; if (sd.includes(h.slice(i, i + 2))) hit++; }
+  return all > 0 && hit / all >= 0.6;
+}

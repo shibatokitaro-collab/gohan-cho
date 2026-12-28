@@ -11,7 +11,10 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const linkKey = () => (location.hash.match(/k=([0-9a-f]{64})/) || [])[1] || '';
 
 const G = { list: [], at: 0, filter: 'all', sort: 'score', q: '', scale: stored('guest-scale', {}) };
-const C = { id: null, i: 0, done: new Set(), fold: true, wake: null };
+const C = { id: null, i: 0, done: new Set(), fold: true, wake: null, yomi: null };
+// 家にあるもの・買い物リストは この端末の中だけに置く（ふたりのリストとは別）
+const P = { have: stored('guest-pantry', []), shop: stored('guest-shop', []), seq: 0 };
+const pantryKeys = () => P.have.map(nk).filter(Boolean);
 
 /* ---------- 読み込み ---------- */
 function message(icon, text, retry) {
@@ -52,16 +55,25 @@ function renderList() {
   // サーバーからは新しい順で届く（sort は順番を保つ）
   if (G.sort === 'score') list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   if (G.sort === 'quick') list.sort((a, b) => (a.minutes || 9999) - (b.minutes || 9999));
-  const card = (r) => `<button class="rcard" data-open="${esc(r.id)}">${thumb(r)}<div class="info">
+  const card = (r, badge = '') => `<button class="rcard" data-open="${esc(r.id)}">${thumb(r)}<div class="info">
       <div class="name">${r.hall ? '<i class="ti ti-crown" style="color:var(--gold)" aria-label="殿堂入り"></i> ' : ''}${esc(r.title)}</div>
-      ${r.minutes ? `<div class="meta">${esc(durLabel(r.minutes * 60))}</div>` : ''}${scoreHtml(r)}</div></button>`;
+      ${r.minutes ? `<div class="meta">${esc(durLabel(r.minutes * 60))}</div>` : ''}${badge}${scoreHtml(r)}</div></button>`;
   const sorts = [['score', '点数が高い順'], ['new', '新しい順'], ['quick', '早く作れる順']];
   const picker = `<select id="listSort" aria-label="並び順">${sorts.map(([v, t]) => `<option value="${v}"${v === G.sort ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   // 「作った」と「これから作る」は混ぜずに分けて見せる
   const groups = [['作った料理', list.filter((r) => r.made)], ['これから作る', list.filter((r) => !r.made)]].filter((g) => g[1].length);
-  $('#list').innerHTML = groups.map(([name, rs], i) => `<div class="g-group"><h2>${name}<small>${rs.length}品</small></h2>${i ? '' : picker}</div>${rs.map(card).join('')}`).join('')
+  const top = G.filter === 'all' && !words.length && G.list.length;
+  const buy = P.shop.filter((x) => !x.done).length;
+  const tools = top ? `<div class="g-tools"><button class="btn line" data-panel="pantry"><i class="ti ti-fridge"></i>家にあるもの${P.have.length ? `<small>${P.have.length}</small>` : ''}</button><button class="btn line" data-panel="shop"><i class="ti ti-shopping-cart"></i>買い物リスト${buy ? `<small>${buy}</small>` : ''}</button></div>` : '';
+  const keys = pantryKeys();
+  const can = top && keys.length ? G.list.map((r) => ({ r, ...matchRecipe(r, keys) }))
+    .filter((x) => x.main.length && x.missing.length <= 2 && x.main.length > x.missing.length)
+    .sort((a, b) => a.missing.length - b.missing.length || (b.r.score ?? -1) - (a.r.score ?? -1)).slice(0, 6) : [];
+  const canHtml = can.length ? `<div class="g-group"><h2>いま作れる料理</h2></div>${can.map(({ r, missing }) => card(r, `<div class="g-need${missing.length ? '' : ' ok'}">${missing.length ? `買うもの：${esc(missing.map((i) => i.name).join('・'))}` : '材料は全部あります'}</div>`)).join('')}` : '';
+  $('#list').innerHTML = tools + canHtml + groups.map(([name, rs], i) => `<div class="g-group"><h2>${name}<small>${rs.length}品</small></h2>${i ? '' : picker}</div>${rs.map((r) => card(r)).join('')}`).join('')
     || `<div class="empty" style="grid-column:1/-1"><i class="ti ti-search"></i>${G.list.length ? '見つかりませんでした。' : 'まだレシピがありません。'}</div>`;
   $$('[data-open]').forEach((b) => b.onclick = () => open({ id: b.dataset.open }));
+  $$('[data-panel]').forEach((b) => b.onclick = () => open({ panel: b.dataset.panel }));
   if ($('#listSort')) $('#listSort').onchange = (e) => { G.sort = e.target.value; renderList(); };
 }
 $('#q').oninput = (e) => { G.q = e.target.value; renderList(); };
@@ -74,13 +86,14 @@ let shown = null;
 function render() {
   const st = history.state || {}, r = st.id && byId(st.id);
   renderList();
-  const sheet = !!r && !st.cook, cook = !!r && !!st.cook;
-  if (sheet) { renderDetail(r); if (shown !== r.id) $('#sheetBody').scrollTop = 0; }
-  shown = r ? r.id : null;
+  const panel = !r && st.panel, sheet = (!!r && !st.cook) || !!panel, cook = !!r && !!st.cook, now = r ? r.id : panel || null;
+  if (panel) renderPanel(panel); else if (sheet) renderDetail(r);
+  if (sheet && shown !== now) $('#sheetBody').scrollTop = 0;
+  shown = now;
   $('#sheet').hidden = $('#backdrop').hidden = !sheet;
   $('#cook').hidden = !cook;
-  if (cook) { if (C.id !== r.id) Object.assign(C, { id: r.id, i: 0, done: new Set(), fold: true }); renderCook(); keepAwake(); }
-  else { C.id = null; C.wake?.release().catch(() => {}); C.wake = null; }
+  if (cook) { if (C.id !== r.id) Object.assign(C, { id: r.id, i: 0, done: new Set(), fold: true, yomi: yomiMap(r) }); if (st.video != null) hush(); renderCook(); keepAwake(); }
+  else { C.id = null; voiceOff(); C.wake?.release().catch(() => {}); C.wake = null; }
   renderVideo(st.video != null && r ? videoId(r) : '', st.video);
   renderTimers();
 }
@@ -103,7 +116,7 @@ function renderVideo(id, t) {
 window.addEventListener('popstate', render);
 window.addEventListener('hashchange', () => location.reload());
 $('#backdrop').onclick = back;
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && history.state?.id) back(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (history.state?.id || history.state?.panel)) back(); });
 
 /* ---------- レシピ ---------- */
 function scaled(r) {
@@ -132,7 +145,12 @@ function ingRows(r, row) {
 }
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 function renderDetail(r) {
-  const q = scaled(r), url = webUrl(r.source_url);
+  const q = scaled(r), url = webUrl(r.source_url), keys = pantryKeys(), { missing } = matchRecipe(q, keys);
+  const mark = (i) => {
+    if (!keys.length) return '';
+    const [c, ic, t] = isStaple(i.name) ? ['stap', 'salt', '調味料'] : hasIt(i.name, keys) ? ['have', 'check', '家にある'] : ['need', 'plus', '買うもの'];
+    return `<span class="mark ${c}" title="${t}"><i class="ti ti-${ic}" aria-label="${t}"></i></span>`;
+  };
   const src = r.source === 'youtube' ? ['brand-youtube', '元の動画'] : r.source === 'instagram' ? ['brand-instagram', '元の投稿'] : ['link', '元のページ'];
   $('#sheetBody').innerHTML = `
     <div class="g-back"><button class="btn ghost" id="dClose"><i class="ti ti-chevron-left"></i>一覧に戻る</button></div>
@@ -143,7 +161,8 @@ function renderDetail(r) {
       ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">点数</div></div>` : ''}</div>
     ${videoId(r) ? '<button class="btn soft" id="dVideo" style="margin-top:12px"><i class="ti ti-player-play"></i>動画を見る</button>' : url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
     <div class="section-h row gap8">材料 ${servHtml(r)}</div>${servNote(r)}
-    <div class="ing">${ingRows(q, (i) => `<div class="ing-row"><span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
+    <div class="ing">${ingRows(q, (i) => `<div class="ing-row">${mark(i)}<span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
+    ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:10px"><i class="ti ti-shopping-cart"></i>${keys.length ? `足りない${missing.length}つ` : '材料'}を買い物リストに入れる</button>` : ''}
     </div><div>
     <div class="section-h">作り方</div>
     <ol class="steps">${r.steps.map((s, i) => `<li>${r.step_images[i] ? `<img class="step-img" src="${esc(r.step_images[i])}" alt="" loading="lazy">` : ''}<div>${esc(s)}</div></li>`).join('') || '<p class="muted small">手順が入っていません</p>'}</ol>
@@ -151,9 +170,141 @@ function renderDetail(r) {
     </div></div>
     ${r.steps.length ? '<div class="d-actions"><button class="btn primary" id="dCook"><i class="ti ti-chef-hat"></i>大きい文字で作る</button></div>' : ''}`;
   $('#dClose').onclick = back;
+  if ($('#dShop')) $('#dShop').onclick = (e) => {
+    addShop(missing, r);
+    const b = e.currentTarget; b.innerHTML = '<i class="ti ti-check"></i>入れました。買い物リストを見る'; b.onclick = () => open({ panel: 'shop' });
+  };
   if ($('#dVideo')) $('#dVideo').onclick = () => open({ id: r.id, video: 0 });
   if ($('#dCook')) $('#dCook').onclick = () => open({ id: r.id, cook: true });
   bindServ($('#sheetBody'), r, () => { const y = $('#sheetBody').scrollTop; renderDetail(r); $('#sheetBody').scrollTop = y; });
+}
+
+/* ---------- 家にあるもの・買い物リスト ---------- */
+const savePantry = () => store('guest-pantry', P.have), saveShop = () => store('guest-shop', P.shop);
+const splitNames = (t) => String(t).split(/[、,，\s　]+/).map((s) => s.trim()).filter(Boolean);
+function addHave(names) { for (const n of names) if (nk(n) && !P.have.some((p) => nk(p) === nk(n))) P.have.push(n); savePantry(); }
+function addShop(items, r = null) {
+  for (const it of items) {
+    const name = String(it.name || '').trim(), qty = String(it.qty || '').trim(); if (!name) continue;
+    const same = P.shop.find((x) => !x.done && nk(x.name) === nk(name));
+    if (!same) P.shop.push({ id: `${Date.now()}-${++P.seq}`, name, qty, rid: r?.id || null, from: r?.title || '', done: false });
+    else if (qty && !(r && same.rid === r.id)) same.qty = [same.qty, qty].filter(Boolean).join('＋');   // 同じレシピから2回入れても増やさない
+  }
+  saveShop();
+}
+function renderPanel(kind) {
+  const shop = kind === 'shop', list = [...P.shop].sort((a, b) => a.done - b.done), done = list.filter((x) => x.done);
+  $('#sheetBody').innerHTML = `
+    <div class="g-back"><button class="btn ghost" id="pBack"><i class="ti ti-chevron-left"></i>戻る</button></div>
+    <div class="g-panel"><h2>${shop ? '買い物リスト' : '家にあるもの'}</h2>
+    <p class="muted small">${shop ? 'この端末の中だけのリストです。買ったら押して印をつけます。' : '入れておくと、いま作れる料理が一覧の上に出ます。調味料は入れなくて大丈夫です。'}</p>
+    <form class="pantry-add" id="pForm"><input id="pInput" placeholder="${shop ? '例：牛乳 食パン' : '例：鶏もも 卵'}" enterkeyhint="done" aria-label="${shop ? '買うもの' : '家にある食材'}を追加"><button class="btn primary" type="submit">追加</button></form>
+    ${shop ? (list.length ? `<div class="ing shop">${list.map((x) => `<div class="ing-row${x.done ? ' done' : ''}"><button class="shop-check" data-shop="${esc(x.id)}" aria-pressed="${x.done}"><span class="mark ${x.done ? 'have' : 'stap'}"><i class="ti ti-${x.done ? 'check' : 'circle'}"></i></span><span class="nm">${esc(x.name)}${x.from ? `<span class="from">${esc(x.from)}</span>` : ''}</span><span class="qty">${esc(x.qty)}</span></button><button class="icon-btn" data-shoprm="${esc(x.id)}" aria-label="${esc(x.name)}をリストから外す"><i class="ti ti-x"></i></button></div>`).join('')}</div>
+      ${done.length ? `<button class="btn primary block" id="pMove" style="margin-top:14px"><i class="ti ti-fridge"></i>買った${done.length}つを「家にあるもの」へ</button>` : ''}`
+      : '<div class="empty"><i class="ti ti-shopping-cart"></i>レシピの画面から、材料をまとめて入れられます。</div>')
+    : `<div class="chips">${P.have.map((n, i) => `<span class="pchip">${esc(n)}<button data-rmp="${i}" aria-label="${esc(n)}を外す"><i class="ti ti-x"></i></button></span>`).join('')}</div>`}</div>`;
+  const again = () => { const y = $('#sheetBody').scrollTop; renderPanel(kind); $('#sheetBody').scrollTop = y; };
+  $('#pBack').onclick = back;
+  $('#pForm').onsubmit = (e) => { e.preventDefault(); const names = splitNames($('#pInput').value); shop ? addShop(names.map((name) => ({ name }))) : addHave(names); again(); $('#pInput').focus(); };
+  $$('[data-rmp]').forEach((b) => b.onclick = () => { P.have.splice(Number(b.dataset.rmp), 1); savePantry(); again(); });
+  $$('[data-shop]').forEach((b) => b.onclick = () => { const x = P.shop.find((v) => v.id === b.dataset.shop); if (x) x.done = !x.done; saveShop(); again(); });
+  $$('[data-shoprm]').forEach((b) => b.onclick = () => { P.shop = P.shop.filter((v) => v.id !== b.dataset.shoprm); saveShop(); again(); });
+  if ($('#pMove')) $('#pMove').onclick = () => { addHave(done.filter((x) => !isStaple(x.name)).map((x) => x.name)); P.shop = P.shop.filter((x) => !x.done); saveShop(); again(); };
+}
+
+/* ---------- 声（読み上げと、声での操作） ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const V = { on: false, rec: null, speaking: false, said: '' };
+// サーバーから届いた読みがな（手順、材料名の順）を 文と組にする
+function yomiMap(r) {
+  const m = new Map(), y = r.yomi || [];
+  [...r.steps, ...r.ingredients.map((i) => String(i.name))].forEach((t, i) => { if (y[i] && y[i] !== t) m.set(t, y[i]); });
+  return m;
+}
+function talkState() { const b = $('#gHush'); if (b) b.hidden = !V.speaking; }
+function hush() { V.said = ''; V.speaking = false; try { speechSynthesis.cancel(); } catch { /* なし */ } talkState(); }
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(speakable(text, C.yomi));
+  u.lang = 'ja-JP'; u.rate = 1; u.pitch = 1.05;
+  const v = pickVoice(); if (v) u.voice = v;
+  V.speaking = true; V.said = u.text; talkState();
+  u.onend = u.onerror = () => { if (V.said !== u.text) return; V.speaking = false; talkState(); if (V.on && !V.rec) setTimeout(listen, 200); };
+  speechSynthesis.speak(u);
+}
+function voiceOn() { V.on = true; renderCook(); speak(`声での操作をはじめます。手順${C.i + 1}。${byId(C.id).steps[C.i]}`); listen(); }
+function voiceOff() {
+  V.on = false; hush();
+  const rec = V.rec; V.rec = null;
+  try { rec?.abort(); } catch { /* 止まっている */ }
+}
+function listen() {
+  if (!V.on || !C.id || V.rec || document.hidden) return;
+  const rec = new SR();
+  rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
+  rec.onresult = (e) => {
+    if (V.rec !== rec) return;
+    const res = e.results[e.results.length - 1], alts = [...res].map((a) => a.transcript.trim()).filter(Boolean);
+    if (!alts.length) return;
+    if (V.speaking) {
+      if (echo(alts[0], V.said)) return;            // 自分の読み上げを拾っただけ
+      if (isStop(alts[0])) { hush(); return; }
+      if (!res.isFinal) return;
+      hush();
+    } else if (!res.isFinal) return;
+    command(alts);
+  };
+  rec.onerror = (e) => {
+    if (V.rec !== rec || !/not-allowed/.test(e.error)) return;
+    voiceOff(); if (C.id) { renderCook(); $('#gVoiceNote').hidden = false; $('#gVoiceNote').textContent = 'マイクが使えません。設定でマイクを許可してください。'; }
+  };
+  rec.onend = () => { if (V.rec === rec) { V.rec = null; if (V.on) setTimeout(listen, 300); } };
+  V.rec = rec;
+  try { rec.start(); } catch { V.rec = null; }
+}
+function go(d) {
+  const r = byId(C.id), to = Math.max(0, Math.min(r.steps.length - 1, C.i + d));
+  if (to === C.i) { if (d > 0 && V.on) speak('最後の手順です'); return; }
+  C.i = to; hush(); renderCook();
+  if (V.on) speak(r.steps[C.i]);
+}
+function playStep() { open({ id: C.id, cook: true, video: byId(C.id).step_times?.[C.i] ?? 0 }); }
+function command(alts) {
+  const r = byId(C.id); if (!r) return;
+  const it = cookIntent(alts[0]) || alts.slice(1).map(cookIntent).find((x) => x && x.k !== 'ask'); if (!it) return;
+  const ringing = T.list.filter((x) => x.rang);
+  if (ringing.length && (it.k === 'stop' || it.k === 'timerStop')) { hush(); ringing.forEach((x) => stopTimer(x.id)); return; }
+  // 動画を流しているあいだは、動画の中の話し声で手順が動かないように「閉じる」だけ聞く
+  if (history.state?.video != null) { if (it.k === 'videoOff' || it.k === 'stop') back(); return; }
+  const named = it.name ? T.list.filter((x) => x.label.includes(it.name)) : [], s = r.steps[C.i];
+  switch (it.k) {
+    case 'stop': hush(); return;
+    case 'next': go(1); return;
+    case 'back': go(-1); return;
+    case 'first': C.i = 0; renderCook(); speak(r.steps[0]); return;
+    case 'again': speak(s); return;
+    case 'ings': speak(scaled(r).ingredients.map((i) => `${i.name} ${i.qty}`).join('、')); return;
+    case 'video': videoId(r) ? playStep() : speak('このレシピには動画がありません'); return;
+    case 'timer': {
+      const sec = it.sec || durations(s)[0];
+      if (!sec) { speak('何分のタイマーですか。タイマー3分、のように言ってください'); return; }
+      startTimer(sec, it.name || `手順${C.i + 1}`, it.sec ? null : `${r.id}:${C.i}:${sec}`); speak(`${durLabel(sec)}のタイマーをセットしました`); return;
+    }
+    case 'timerStop': {
+      const hit = it.all ? [...T.list] : named.length ? named : T.list.length === 1 ? [...T.list] : [];
+      if (!T.list.length) speak('動いているタイマーはありません');
+      else if (!hit.length) speak(`${T.list.map((x) => x.label).join('、')}が動いています。どれを止めますか。全部止めて、でも大丈夫です`);
+      else { hit.forEach((x) => stopTimer(x.id)); speak('タイマーを止めました'); }
+      return;
+    }
+    case 'timerLeft': {
+      const show = named.length ? named : T.list;
+      speak(show.length ? show.map((x) => `${show.length > 1 ? x.label + 'は、' : ''}あと${durLabel(left(x))}`).join('。') + 'です' : '動いているタイマーはありません'); return;
+    }
+    case 'end': speak('料理の画面を閉じます'); setTimeout(() => { if (C.id === r.id && history.state?.video == null) back(); }, 1500); return;
+    case 'ask': speak('ごめんなさい、質問には答えられません。次、戻って、もう一回、材料は、のように言ってください'); return;
+  }
 }
 
 /* ---------- 料理の画面 ---------- */
@@ -164,7 +315,9 @@ function renderCook() {
   const at = r.step_times?.[C.i];   // この手順の場面が始まる秒。わからなければ 動画のはじめから
   const key = (d) => `${r.id}:${C.i}:${d}`, y = $('#gIng')?.scrollTop || 0;
   $('#cook').innerHTML = `
-    <div class="cook-top"><button class="icon-btn" id="gClose" aria-label="料理の画面を閉じる"><i class="ti ti-x"></i></button><h2>${esc(r.title)}</h2></div>
+    <div class="cook-top"><button class="icon-btn" id="gClose" aria-label="料理の画面を閉じる"><i class="ti ti-x"></i></button><h2>${esc(r.title)}</h2>
+      ${SR ? `<button class="btn ${V.on ? 'primary' : 'line'} sm" id="gVoice" aria-pressed="${V.on}"><i class="ti ti-microphone${V.on ? '' : '-off'}"></i>${V.on ? '声オン' : '声で操作'}</button>` : ''}</div>
+    <p class="hint" id="gVoiceNote" style="margin:4px 0 0" ${V.on ? '' : 'hidden'}>「次」「戻って」「もう一回」「材料は？」「タイマー3分」「動画見せて」と話すと動きます</p>
     <div class="timers" id="gTimers" hidden></div>
     <div class="cook-body">
       <div class="cook-ing ${C.fold ? 'fold' : ''}" id="gIng"><div class="section-h row gap8 wrap" style="margin-top:4px">材料 ${servHtml(r)}<span class="muted small">使ったら押して印を</span></div>${servNote(r)}
@@ -175,7 +328,8 @@ function renderCook() {
         <div class="g-stage">${img ? `<img class="cook-img" src="${esc(img)}" alt="">` : ''}<div class="g-side">
         <div class="txt" aria-live="polite">${esc(s)}</div>
         ${q !== r && /\d\s*(g|ml|cc|個|本|枚)|大さじ|小さじ/i.test(digits(s)) ? `<p class="serv-note">この文の分量は${esc(r.servings)}のままです。${esc(q.servings)}の分量は材料を見てください。</p>` : ''}
-        ${videoId(r) ? `<button class="btn line sm" id="gPlay" style="margin:0 0 10px"><i class="ti ti-player-play"></i>${at != null ? 'この場面を動画で見る' : '動画を見る'}</button>` : ''}
+        <div class="row gap8 wrap" style="margin:0 0 10px"><button class="btn line sm" id="gSpeak"><i class="ti ti-volume"></i>読み上げる</button><button class="btn soft sm" id="gHush" hidden><i class="ti ti-hand-stop"></i>読み上げを止める</button>
+        ${videoId(r) ? `<button class="btn line sm" id="gPlay"><i class="ti ti-player-play"></i>${at != null ? 'この場面を動画で見る' : '動画を見る'}</button>` : ''}</div>
         ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === key(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div><p class="hint" style="margin:0 0 8px">タイマーは、この画面を開いているあいだだけ鳴ります</p>` : ''}
         </div></div>
         <div class="cook-nav"><button class="btn line" id="gPrev" ${C.i === 0 ? 'disabled' : ''}><i class="ti ti-chevron-left"></i>戻る</button>
@@ -184,10 +338,14 @@ function renderCook() {
     </div>`;
   $('#gIng').scrollTop = y;
   $('#gClose').onclick = back;
-  $('#gPrev').onclick = () => { C.i--; renderCook(); };
-  if ($('#gNext')) $('#gNext').onclick = () => { C.i++; renderCook(); };
+  $('#gPrev').onclick = () => go(-1);
+  if ($('#gNext')) $('#gNext').onclick = () => go(1);
+  if ($('#gVoice')) $('#gVoice').onclick = () => { if (V.on) { voiceOff(); renderCook(); } else voiceOn(); };
+  $('#gSpeak').onclick = () => speak(s);
+  $('#gHush').onclick = hush;
+  talkState();
   if ($('#gEnd')) $('#gEnd').onclick = back;
-  if ($('#gPlay')) $('#gPlay').onclick = () => open({ id: r.id, cook: true, video: at ?? 0 });
+  if ($('#gPlay')) $('#gPlay').onclick = playStep;
   $('#gFold').onclick = () => { C.fold = !C.fold; renderCook(); };
   $$('[data-ck]').forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); C.done.has(k) ? C.done.delete(k) : C.done.add(k); renderCook(); });
   $$('[data-tset]').forEach((b) => b.onclick = () => {
@@ -241,8 +399,8 @@ function stopRing() { clearInterval(T.ring); T.ring = null; }
 
 // しばらくぶりに開いたら読み直す（写真のリンクは1日で切れる）。画面の常時点灯も かけ直す
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
-  if (C.id) keepAwake();
+  if (document.hidden) { hush(); try { V.rec?.abort(); } catch { /* 止まっている */ } return; }
+  if (C.id) { keepAwake(); if (V.on) setTimeout(listen, 400); }
   if (G.at && Date.now() - G.at > 3600000) load();
 });
 load();
