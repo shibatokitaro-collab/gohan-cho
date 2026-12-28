@@ -338,8 +338,10 @@ async function pickFood(name: string, imgs: { data: string; mime: string }[], wh
 // food：true＝料理の写真 / false＝料理の写真がなかった / null＝AI が答えられなかった
 async function foodPhoto(name: string, lat?: number, lng?: number) {
   const why: string[] = [];
-  const body: Record<string, unknown> = { textQuery: name, languageCode: 'ja', regionCode: 'JP', pageSize: 3 };
-  if (typeof lat === 'number' && typeof lng === 'number') body.locationBias = { circle: { center: { latitude: lat, longitude: lng }, radius: 300 } };
+  const here = typeof lat === 'number' && typeof lng === 'number';
+  // 場所が分かっているときは そのまわり（約500m）だけから探す。「メキシコ」のような短い店名で 国の写真を拾わないため
+  const body: Record<string, unknown> = { textQuery: name, languageCode: 'ja', regionCode: 'JP', pageSize: 5 };
+  if (here) body.locationRestriction = { rectangle: { low: { latitude: lat - 0.005, longitude: lng - 0.006 }, high: { latitude: lat + 0.005, longitude: lng + 0.006 } } };
   const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'places.displayName,places.location,places.photos' },
@@ -348,7 +350,7 @@ async function foodPhoto(name: string, lat?: number, lng?: number) {
   if (!r.ok) throw new Error('places ' + r.status + ' ' + (await r.text()).replace(/\s+/g, ' ').slice(0, 160));   // 混雑など：お店が無いのとは区別する
   const found = (await r.json()).places ?? [];
   const p = found.find((x: any) => sameName(x.displayName?.text ?? '', name))
-    ?? (typeof lat === 'number' && typeof lng === 'number' ? found.find((x: any) => x.location && dist(lat, lng, x.location.latitude, x.location.longitude) < 120 && alike(x.displayName?.text ?? '', name)) : null);
+    ?? (here ? found.find((x: any) => x.location && dist(lat, lng, x.location.latitude, x.location.longitude) < 120 && alike(x.displayName?.text ?? '', name)) : null);
   if (!p) return { why: '名前の合うお店がない：' + found.map((x: any) => x.displayName?.text).join(' / ').slice(0, 100) };
   if (!p.photos?.length) return { why: 'Google に写真がない' };
   const load = async (ph: any) => {
