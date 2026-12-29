@@ -17,14 +17,16 @@
   <div id="tags"></div>
   <p id="load" role="status">街を組み立てています</p>
   <div id="tools">
-    <button id="iso" aria-pressed="false">歩ける範囲</button><button id="all">街全体</button><button id="walk" aria-pressed="false">街を歩く</button>
+    <button id="circle" aria-pressed="false">安心圏</button><button id="iso" aria-pressed="false">歩ける範囲</button><button id="all">街全体</button><button id="walk" aria-pressed="false">街を歩く</button>
   </div>
   <ul id="key" hidden><li><i style="background:#f08a00"></i>歩いて5分</li><li><i style="background:#ffc33d"></i>10分</li><li><i style="background:#fff0b0"></i>15分</li></ul>
   <div id="stick"><i></i></div>
+  <section id="cap" aria-label="3分の案内"><div aria-live="polite"><h2 id="capT"></h2><p id="capP"></p><div id="capK"></div></div><div id="capB"><button id="capPrev">前へ</button><button id="capPlay">とめる</button><button id="capNext">次へ</button><button id="capEnd">閉じる</button></div><i id="capBar"></i></section>
 </main>
 <aside id="panel">
   <h1>安心圏モデルタウン</h1>
   <p class="lead">住み慣れた家に、医療と介護が届く街。</p>
+  <button id="tour">3分の案内を見る</button>
   <div id="mode" role="group" aria-label="見かた"><button data-m="people">街の人</button><button data-m="story">場面の例</button></div>
   <div id="folk"></div>
   <nav id="stories" aria-label="場面をえらぶ"></nav>

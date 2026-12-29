@@ -70,3 +70,16 @@ summary{cursor:pointer;font-weight:700;font-size:15px;min-height:32px}details p{
 
 #clock #speed{background:var(--deep);color:inherit;min-width:64px;padding:0 8px;font-size:15px;line-height:1.2}#speed small{display:block;font-size:12px;font-weight:700}
 #clock{gap:10px}#clock #play{min-width:80px;padding:0 10px}#now{width:2.8em}
+
+#tour{background:var(--red);color:#fff;border-radius:12px;min-height:48px;flex:none}
+.ways{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;font-weight:700}.ways li{display:flex;align-items:center;gap:8px}.ways i{width:26px;height:8px;border-radius:4px;background:var(--c)}.ways .dot i{background:radial-gradient(circle,var(--c) 3px,transparent 3.6px) 0 0/9px 8px}
+#card .groups{margin-top:14px}#card .groups li{display:block;padding:5px 12px;margin-top:4px;border-radius:8px;opacity:.35;font-weight:700;transition:opacity .5s,background .5s}#card .groups li.on{opacity:1;background:var(--c);color:#fff}
+#cap{display:none;position:absolute;inset:auto 0 0;background:var(--paper);padding:20px max(28px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(28px,env(safe-area-inset-left));gap:10px 36px;align-items:center}
+#cap>div:first-child{flex:1}#cap h2{margin:0;font-size:32px;font-weight:900;line-height:1.3;text-wrap:balance}#cap p{margin:4px 0 0;font-size:19px;line-height:1.6}#cap .ways{margin-top:8px}
+#capB{display:flex;gap:6px}#capB button{border-radius:12px;padding:0 16px;min-height:48px;background:var(--sun);white-space:nowrap}#capB #capPlay{background:var(--red);color:#fff;min-width:104px}#capB button:disabled{opacity:.45;cursor:default}
+#capBar{position:absolute;left:0;right:0;top:0;height:6px;background:var(--red);transform-origin:0 0;transform:scaleX(0)}
+.m-tour #panel,.m-tour #tools,.m-tour #key{display:none}.m-tour #cap{display:flex}.m-tour #tags{pointer-events:none}body.m-tour{grid-template:minmax(0,1fr)/minmax(0,1fr)}
+@media(max-width:760px){#cap{flex-direction:column;align-items:stretch;padding:18px 16px max(14px,env(safe-area-inset-bottom))}#cap>div:first-child{min-height:142px}#cap h2{font-size:22px}#cap p{font-size:16px}#capB button{flex:1;padding:0 6px}#tools{left:10px;justify-content:flex-end}#tools button{padding:0 9px}#tour{min-height:44px}}
+
+.m-tour{--cap:150px}.m-tour #view{height:calc(100% - var(--cap))}#cap{height:var(--cap)}
+@media(max-width:760px){.m-tour{--cap:266px}}
