@@ -641,6 +641,7 @@ function openRecipe(id) {
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
+    ${r.status !== 'inbox' && (r.steps || []).length ? '<button class="btn line block" id="dArr" style="margin-top:14px"><i class="ti ti-wand"></i>アレンジ版を作る</button>' : ''}
     ${r.status === 'inbox' ? `<div class="btn-pair" style="margin-top:16px"><button class="btn line" id="dSkip">見送る</button><button class="btn primary" id="dWant"><i class="ti ti-bookmark-plus"></i>作りたいに入れる</button></div>` : `
     <div class="section-h">作った記録</div>
     ${cooks.map((c) => `<div class="cookrec">
@@ -674,6 +675,7 @@ function openRecipe(id) {
   const flip = (btn, on, onText, offText) => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on); btn.querySelector('span').textContent = on ? onText : offText; btn.classList.remove('pop'); void btn.offsetWidth; if (on) btn.classList.add('pop'); };
   const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
   if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
+  if ($('#dArr')) $('#dArr').onclick = () => openArrange(r);
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
   bindStars(r);
   if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
@@ -1026,16 +1028,19 @@ function openAdd(prefill = '') {
   if (url && prefill) setTimeout(go, 150);
 }
 async function runImport(body) {
+  // 決まった形の文章なら AI に頼まず そのまま読む（分量を読みちがえない）
+  const direct = body.text && !body.url && !body.images ? parseRecipeText(body.text) : null;
+  if (direct) { openEdit({ source: 'own', ...direct, from: body.from }); return; }
   openSheet(loadingHtml('読み取っています', body.url && /youtu/.test(body.url) ? 'AI が動画を見て、材料と手順を書き出しています' : 'AI が材料と手順を書き出しています'), { type: 'add' });
   try {
-    const res = await ai({ action: 'import', ...body });
+    const { from, ...ask } = body, res = await ai({ action: 'import', ...ask });
     if (!res.recipes?.length) {
       openSheet(`<div class="sheet-title"><h2>読み取れませんでした</h2>${closeBtn}</div>
         <p>${esc(res.error || (res.kind === 'none' ? '料理が見つからない内容のようです。' : 'レシピを読み取れませんでした。'))}</p>
         <button class="btn primary block" id="aBack">ほかの入れ方にする</button>`, { type: 'add' });
-      $('#aBack').onclick = () => openAdd(); return;
+      $('#aBack').onclick = () => (recipeById(body.from) ? openArrange(recipeById(body.from)) : openAdd()); return;
     }
-    const base = { source: res.source, source_url: res.source_url, video_id: res.video_id, creator: res.creator, thumb_url: res.thumb_url };
+    const base = { source: res.source, source_url: res.source_url, video_id: res.video_id, creator: res.creator, thumb_url: res.thumb_url, from, ...(from && recipeById(from) ? { memo: `「${recipeById(from).title}」のアレンジ` } : {}) };
     if (res.recipes.length === 1) { openEdit({ ...base, ...res.recipes[0] }); return; }
     openSheet(`<div class="sheet-title"><h2>${res.kind === 'eat' ? '家で作れそうなもの' : 'どれを入れますか？'}</h2>${closeBtn}</div>
       <p class="muted small">${res.kind === 'eat' ? '動画で食べていたものを、家で作るレシピにしました。' : '動画にいくつかの料理が出てきました。'}保存したいものを開いてください。</p>
@@ -1044,8 +1049,78 @@ async function runImport(body) {
   } catch (err) {
     openSheet(`<div class="sheet-title"><h2>うまくいきませんでした</h2>${closeBtn}</div><p class="err">${esc(err.message)}</p>
       <button class="btn primary block" id="aBack">もどる</button>`, { type: 'add' });
-    $('#aBack').onclick = () => openAdd(body.url || '');
+    $('#aBack').onclick = () => (recipeById(body.from) ? openArrange(recipeById(body.from)) : openAdd(body.url || ''));
   }
+}
+
+/* ---------- アレンジ版（頼む文を作る → ChatGPT → 答えを貼る → 新しいレシピ） ---------- */
+const ARR_WISH = ['ヘルシーに', 'がっつり', '野菜を増やす', '辛めに', '辛くしない', 'もっと時短', 'レンジだけで', '洗い物を少なく'];
+// ChatGPT に行っているあいだにアプリが閉じても残るように、書いたことは端末に置く
+const arrStore = (id, v) => { try { const a = JSON.parse(localStorage.getItem('recipe-arrange')) || {}; if (v === undefined) return a[id]; if (v) a[id] = v; else delete a[id]; localStorage.setItem('recipe-arrange', JSON.stringify(a)); } catch { /* 残せなくても使える */ } return undefined; };
+function arrangePrompt(r, a) {
+  const swaps = a.swap.map((x) => (x.to.trim() ? `・${x.from} → ${x.to.trim()} に変える` : `・${x.from} は使わない（なくてもおいしくなるように調整する）`));
+  return [
+    '下のレシピのアレンジ版を考えてください。', '', '【アレンジの希望】',
+    ...swaps, ...a.wish.map((w) => `・${w}`), ...(a.note.trim() ? [`・${a.note.trim()}`] : []), '',
+    '【お願い】',
+    '・変えた食材に合わせて、分量・切り方・加熱時間・味つけも見直す。肉や魚は中まで火が通る時間にする。',
+    '・希望と関係ないところは、元のレシピのまま変えない。家の台所で作れるものにする。',
+    '・答えは、次の形のまま、1つのコードブロックに入れて書く（アプリに貼り付けるため）。見出しの言葉は変えない。材料は1行に1つ「・名前｜分量」、合わせ調味料は「・名前｜分量｜A」。',
+    '', '料理名：（変えたところがわかる短い名前）', '何人分：', '時間：◯分', '材料：', '・材料名｜分量', '作り方：', '1. （1〜2文。火加減と時間、使う調味料の分量も書く）', 'コツ：', 'タグ：（3つまで、「、」で区切る）', '変えたところ：（1行で）', `アレンジ元：${r.title}`,
+    '', '【元のレシピ】', recipeText(scaled(r)),
+  ].join('\n');
+}
+function openArrange(r) {
+  const a = { swap: [], wish: [], note: '', answer: '', ...(arrStore(r.id) || {}) };
+  const names = uniq((r.ingredients || []).map((i) => i.name)), main = names.filter((n) => !isStaple(n));
+  const list = main.length ? main : names, any = () => a.swap.length || a.wish.length || a.note.trim();
+  const render = () => {
+    const st = S.sheetCtx?.type === 'arrange' ? $('#sheetBody').scrollTop : 0;
+    openSheet(`<div class="sheet-title"><h2>アレンジ版を作る</h2>${closeBtn}</div>
+      <p class="muted" style="margin-top:-6px">${esc(r.title)}（${esc(scaled(r).servings || '')}）</p>
+      <div class="section-h">1. どう変える？</div>
+      <p class="hint" style="margin-top:0">変えたい食材を押して、代わりの食材を書いてください</p>
+      <div class="chips">${list.map((n, i) => `<button type="button" class="chip pick ${a.swap.some((x) => x.from === n) ? 'on' : ''}" data-as="${i}" aria-pressed="${a.swap.some((x) => x.from === n)}">${esc(n)}</button>`).join('')}</div>
+      ${a.swap.map((x, i) => `<label class="arr-row"><span>${esc(x.from)}<i class="ti ti-arrow-right"></i></span><input data-at="${i}" value="${esc(x.to)}" placeholder="空なら抜く"></label>`).join('')}
+      <div class="chips" style="margin-top:16px">${ARR_WISH.map((w, i) => `<button type="button" class="chip pick ${a.wish.includes(w) ? 'on' : ''}" data-aw="${i}" aria-pressed="${a.wish.includes(w)}">${w}</button>`).join('')}</div>
+      <label class="field" style="margin-top:14px"><span>ほかの希望</span><textarea id="arNote" placeholder="例：和風にしたい 卵が余っているので使いたい">${esc(a.note)}</textarea></label>
+      <div class="section-h">2. ChatGPTに頼む</div>
+      <p class="hint" id="arHow" style="margin-top:0"></p>
+      <a class="btn primary block" id="arGo" target="_blank" rel="noopener"><i class="ti ti-brand-openai"></i>ChatGPTを開く</a>
+      <details style="margin-top:10px"><summary class="small muted">頼む文を見る</summary><pre class="gpt-prompt" id="arText"></pre></details>
+      <div class="section-h">3. 答えを貼り付ける</div>
+      <p class="hint" style="margin-top:0">ChatGPTの答えをコピーして、ここに貼り付けてください</p>
+      <label class="field"><textarea id="arAns" aria-label="ChatGPTの答え" style="min-height:120px" placeholder="料理名：…">${esc(a.answer)}</textarea></label>
+      <div class="btn-pair" style="margin-top:10px"><button class="btn line" id="arPaste"><i class="ti ti-clipboard"></i>貼り付け</button><button class="btn primary" id="arRead"><i class="ti ti-check"></i>レシピにする</button></div>`, { type: 'arrange' });
+    $('#sheetBody').scrollTop = st;
+    const sync = () => {
+      const p = arrangePrompt(r, a), q = encodeURIComponent(p), long = q.length > 14000;   // 長すぎるリンクは開けないことがあるので 貼り付けてもらう
+      arrStore(r.id, any() || a.answer ? a : null);
+      $('#arText').textContent = p; $('#arGo').href = long ? 'https://chatgpt.com/' : `https://chatgpt.com/?q=${q}`;
+      $('#arHow').textContent = long ? '長いレシピなので、頼む文はコピーされます。ChatGPTに貼り付けて送ってください' : '頼む文は入力済みで開きます。入っていなければ、貼り付けて送ってください（コピー済みです）';
+    };
+    $$('[data-as]').forEach((b) => b.onclick = () => {
+      const n = list[b.dataset.as], k = a.swap.findIndex((x) => x.from === n);
+      if (k >= 0) a.swap.splice(k, 1); else a.swap.push({ from: n, to: '' });
+      render(); if (k < 0) $$('[data-at]').slice(-1)[0].focus();
+    });
+    $$('[data-at]').forEach((i) => i.oninput = () => { a.swap[i.dataset.at].to = i.value; sync(); });
+    $$('[data-aw]').forEach((b) => b.onclick = () => { const w = ARR_WISH[b.dataset.aw]; a.wish = a.wish.includes(w) ? a.wish.filter((x) => x !== w) : [...a.wish, w]; render(); });
+    $('#arNote').oninput = (e) => { a.note = e.target.value; sync(); };
+    $('#arAns').oninput = (e) => { a.answer = e.target.value; sync(); };
+    $('#arGo').onclick = (e) => {
+      if (!any()) { e.preventDefault(); toast('変えたい食材か希望を、1つ入れてください'); return; }
+      navigator.clipboard?.writeText(arrangePrompt(r, a)).catch(() => {});
+    };
+    $('#arPaste').onclick = async () => { try { a.answer = await navigator.clipboard.readText(); $('#arAns').value = a.answer; sync(); } catch { $('#arAns').focus(); toast('長押しして「ペースト」してください'); } };
+    $('#arRead').onclick = () => {
+      const t = a.answer.trim(); if (!t) { $('#arAns').focus(); toast('ChatGPTの答えを貼り付けてください'); return; }
+      if (t === arrangePrompt(r, a).trim() || /【お願い】[\s\S]*【元のレシピ】/.test(t)) { toast('これは頼む文です。ChatGPTの答えのほうをコピーしてください', null, null, 5000); return; }
+      runImport({ text: t, from: r.id });
+    };
+    sync();
+  };
+  render();
 }
 
 /* ---------- レシピを書く・なおす ---------- */
@@ -1124,6 +1199,7 @@ async function saveDraft(x, quiet = false) {
   };
   const { data, error } = await sb.from('recipes').insert(row).select().single();
   if (error) { toast('保存できませんでした：' + error.message, null, null, 5000); return null; }
+  if (x.from) arrStore(x.from, null);
   S.recipes.unshift(data); renderAll(); keepThumbs();
   if (!quiet) { openRecipe(data.id); toast('作りたいに保存しました。手順の絵とサムネも作れます', '絵を作る', () => gptArt(recipeById(data.id) || data), 8000); }
   return data.id;

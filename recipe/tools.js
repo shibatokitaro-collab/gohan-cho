@@ -117,6 +117,48 @@ function scaledYomi(map, r, q) {
   return out;
 }
 
+/* ---------- レシピ ⇔ 文章（ChatGPT とのやりとり用） ---------- */
+function recipeText(r) {
+  return [`料理名：${r.title}`, `何人分：${r.servings || '2人分'}`, r.minutes ? `時間：${r.minutes}分` : '', '材料：',
+    ...(r.ingredients || []).map((i) => `・${i.name}｜${i.qty || '適量'}${i.group ? `｜${i.group}` : ''}`),
+    '作り方：', ...(r.steps || []).map((s, i) => `${i + 1}. ${s}`), r.tips ? `コツ：${r.tips}` : ''].filter(Boolean).join('\n');
+}
+// 上の形で書かれた文章を レシピに戻す。料理名・材料・作り方がそろわなければ null（そのときは AI に読んでもらう）
+function parseRecipeText(text) {
+  let t = digits(String(text ?? '').normalize('NFC')).replace(/\r/g, '');
+  const fence = [...t.matchAll(/```[^\n]*\n([\s\S]*?)(?:```|$)/g)].map((m) => m[1]).find((x) => /料理名/.test(x)); if (fence) t = fence;
+  const KEY = /^(料理名|何人分|人数|時間|調理時間|材料|作り方|手順|コツ|ポイント|タグ|変えたところ|アレンジ元)\s*(?:[（(][^）)]*[）)])?\s*(?:[:：]\s*(.*))?$/;
+  const NAME = { 人数: '何人分', 調理時間: '時間', 手順: '作り方', ポイント: 'コツ' };
+  const got = {}; let cur = null;
+  for (const raw of t.split('\n')) {
+    const line = raw.replace(/\*\*|__|`/g, '').replace(/^\s*(?:#+|>)\s*/, '').trim(); if (!line) continue;
+    const m = line.match(KEY);
+    if (m) { cur = NAME[m[1]] || m[1]; if (cur === '料理名' && got[cur]) break; got[cur] = m[2] ? [m[2].trim()] : []; continue; }
+    if (/^[-=―ー─]{3,}$/.test(line)) { cur = null; continue; }
+    if (cur) got[cur].push(line);
+  }
+  const bullet = (s) => s.replace(/^[・\-*•●▪]\s*/, '').trim(), join = (k) => (got[k] || []).map(bullet).join(' ').trim();
+  const ingredients = (got['材料'] || []).map((l) => {
+    const p = bullet(l).split(/\s*[｜|]\s*/).map((x) => x.trim()).filter((x, i) => x || i > 0);
+    if (p.length > 1) return { name: p[0], qty: p[1] || '', group: p[2] || '' };
+    const m = bullet(l).match(/^(.+?)(?:\s*[:：…]+\s*|[\s　]+)(\S.*)$/);
+    return m ? { name: m[1], qty: m[2], group: '' } : { name: bullet(l), qty: '', group: '' };
+  }).filter((i) => i.name && !/^:?-+:?$/.test(i.name));
+  const steps = [];
+  for (const l of got['作り方'] || []) {
+    const n = l.match(/^(?:手順\s*)?(?:\d+\s*[.．、)）:：]|[①-⑳])\s*(.*)$/);
+    if (n) steps.push(n[1]); else if (steps.length && !/^[・\-*•]/.test(l)) steps[steps.length - 1] += l; else steps.push(bullet(l));
+  }
+  const title = join('料理名').replace(/^「(.*)」$/, '$1');
+  if (!title || !ingredients.length || !steps.filter(Boolean).length) return null;
+  const sec = durations(join('時間'))[0], from = join('アレンジ元').replace(/^「(.*)」$/, '$1'), what = join('変えたところ');
+  const tags = join('タグ').split(/[\s　、,・]+/).map((x) => x.replace(/^#/, '')).filter(Boolean).slice(0, 5);
+  return {
+    title, servings: join('何人分'), minutes: sec ? Math.max(1, Math.round(sec / 60)) : null, ingredients, steps: steps.filter(Boolean), tips: join('コツ'),
+    tags: from ? [...new Set([...tags, 'アレンジ'])] : tags, memo: [from && `「${from}」のアレンジ`, what && `変えたところ：${what}`].filter(Boolean).join('\n'),
+  };
+}
+
 /* ---------- 声の指示 ---------- */
 const plain = (t) => String(t ?? '').normalize('NFKC').toLowerCase().replace(/[\s、。,.!・「」]/g, '')
   .replace(/^(えーっと|えっと|えーと|あのー?|じゃあ|じゃ|では|はい|ねえ|ねぇ|よし|うん)+(?=.)/, '').replace(/つぎ|ネクスト/g, '次').replace(/もどって/g, '戻って');

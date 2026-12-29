@@ -528,3 +528,9 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
   .k-media .row .btn i{font-size:16px}
   .k-media .cook-video{width:min(100%,calc((100vh - 190px)*16/9))}
 }
+/* アレンジ版 */
+.arr-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;align-items:center;margin-top:10px;font-size:14px;font-weight:700}
+.arr-row span{display:flex;align-items:center;justify-content:space-between;gap:4px;overflow-wrap:anywhere}
+.arr-row i{color:var(--green);flex:none}
+.arr-row input{width:100%;min-height:46px;border-radius:var(--r-sm);border:1.5px solid var(--line);background:var(--card);padding:10px 12px;outline:none;font-weight:400}
+.arr-row input:focus{border-color:var(--green)}
