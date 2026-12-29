@@ -1,18 +1,21 @@
 // Microsoft Rocketbox（MIT）の人物と動きを、ページ用の軽いファイルに変換する
-// 使い方: node build-people.mjs <FBX2glTFで変換したglbのフォルダ> <出力先>
+// 使い方: node build-people.mjs <FBX2glTFで変換したglbのフォルダ> <出力先> <MakeHumanのdataフォルダ>
 import { NodeIO } from '@gltf-transform/core';
 import { KHRMeshQuantization } from '@gltf-transform/extensions';
 import { prune, dedup, quantize, weld, simplify } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import fs from 'fs';
-const [G, OUT] = process.argv.slice(2), io = new NodeIO().registerExtensions([KHRMeshQuantization]), norm = (s) => s.replace(/^Bip\d+/, 'Bip').trim().replace(/[ .]/g, '_');
+import { asianDoc } from './asian-face.mjs';
+// 顔を寄せる強さ: [男女, 強さ, 年を重ねた顔をどれだけ足すか]
+const FACE = { sakura: ['female', .7, .8], yoko: ['female', .7, .4], minami: ['female', .7], aoki: ['female', .3], nishimura: ['female', .65], yakuzai: ['female', .7], c1: ['female', .7], c4: ['female', .6], c5: ['female', .7], takeshi: ['male', 1, .5], mori: ['male', 1, .2], tanaka: ['male', .9], satou: ['male', .95], kobayashi: ['male', .4], c2: ['male', .9], c3: ['male', 1], haruto: ['male', .8] };
+const [G, OUT, MH] = process.argv.slice(2), io = new NodeIO().registerExtensions([KHRMeshQuantization]), norm = (s) => s.replace(/^Bip\d+/, 'Bip').trim().replace(/[ .]/g, '_');
 await MeshoptSimplifier.ready;
 for (const f of fs.readdirSync(G).filter((f) => f.endsWith('.glb') && !f.startsWith('a_'))) {
-  const k = f.slice(0, -4), d = await io.read(`${G}/${f}`), r = d.getRoot();
+  const k = f.slice(0, -4), d = await io.read(`${G}/${f}`), r = d.getRoot(); if (FACE[k]) asianDoc(d, MH, { sex: FACE[k][0], k: FACE[k][1], old: FACE[k][2] || 0 });
   r.listAnimations().forEach((a) => a.dispose()); r.listTextures().forEach((t) => t.dispose());
   for (const m of r.listMaterials()) m.setName(m.getName().replace(/^.*_/, '')); for (const n of r.listNodes()) n.setName(norm(n.getName()));
   for (const m of r.listMeshes()) for (const p of m.listPrimitives()) for (const s of p.listSemantics()) if (/COLOR|TANGENT|TEXCOORD_1|JOINTS_1|WEIGHTS_1/.test(s)) p.setAttribute(s, null);
-  const t = [prune({ keepLeaves: true, keepAttributes: true }), dedup({ propertyTypes: ['Accessor'] }), weld()]; if (/^c\d/.test(k)) t.push(simplify({ simplifier: MeshoptSimplifier, ratio: .2, error: .02 })); t.push(quantize({ quantizePosition: 14, quantizeNormal: 8, quantizeTexcoord: 12 })); await d.transform(...t);
+  const t = [prune({ keepLeaves: true, keepAttributes: true }), dedup({ propertyTypes: ['Accessor'] }), weld()]; if (/^c\d/.test(k)) t.push(simplify({ simplifier: MeshoptSimplifier, ratio: .32, error: .008 })); t.push(quantize({ quantizePosition: 14, quantizeNormal: 8, quantizeTexcoord: 12 })); await d.transform(...t);
   await io.write(`${OUT}/${k}.glb`, d);
 }
 /* 動き：骨ごとの向きを等間隔で並べた整数列 */
