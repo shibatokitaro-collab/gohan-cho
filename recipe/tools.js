@@ -38,7 +38,8 @@ function clock(sec) {
 }
 
 /* ---------- 分量 ---------- */
-const servingsOf = (t) => { const m = digits(t).match(/(\d+)\s*(?:[~〜～\-−–]\s*\d+\s*)?人/); return m ? Number(m[1]) : 0; };
+const servingsOf = (t) => { const m = digits(t).match(/(\d+(?:\.\d+)?)\s*(?:[~〜～\-−–]\s*\d+(?:\.\d+)?\s*)?[人食]/); return m ? Number(m[1]) : 0; };
+const servUnit = (t) => (/\d\s*食/.test(digits(t)) ? '食分' : '人分');
 // 0.75 → 3/4、1.5 → 1と1/2。計量しやすい きりのいい分数にする
 function fracText(n) {
   if (n >= 10) return String(Math.round(n));
@@ -49,19 +50,71 @@ function fracText(n) {
   if (best[0] === 1) w += 1;
   return best[1] ? (w ? `${w}と${best[1]}` : best[1]) : String(w);
 }
-// 「大さじ1と1/2」「300g」「1/2個（100g）」の数字だけを k 倍にする。長さ・温度・割合は変えない
+const NUM = String.raw`\d+と\d+\/\d+|\d+\/\d+|\d+分の\d+|\d+(?:\.\d+)?`;
+const TO = String.raw`(?:\s*[~〜～\-−–]\s*(?:${NUM})\s*)?`;      // 「1〜2枚」の「〜2」
+const numVal = (t) => { let m = t.match(/^(\d+)と(\d+)\/(\d+)$/); if (m) return Number(m[1]) + m[2] / m[3]; m = t.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2]; m = t.match(/^(\d+)分の(\d+)$/); return m ? m[2] / m[1] : Number(t); };
+const NOT_QTY = new RegExp(`^${TO}(mm|cm|㎜|㎝|ミリ(?!リ)|センチ|[%％]|度|℃|°|W|ワット|分|秒|時間)`, 'i');
+const LITER = new RegExp(`^${TO}(kg|キロ|l(?![a-z])|リットル|合)`, 'i');
+const GRAM = new RegExp(`^${TO}(g(?![a-z])|ｇ|グラム|ml|ｍｌ|㎖|cc|ミリリットル)`, 'i');
+const SHAKE = new RegExp(`^${TO}([ふ振]り|cm|㎝|センチ)`, 'i');
+// うしろの単位に合わせて、量りやすい数にまるめる
+function qtyText(n, rest) {
+  if (LITER.test(rest)) return String(/^[^a-zA-Zキリ]*合/.test(rest) ? Math.round(n * 10) / 10 : Math.round(n * 100) / 100);
+  if (GRAM.test(rest)) return String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
+  if (SHAKE.test(rest)) return String(Math.max(1, Math.round(n)));
+  return fracText(n);
+}
+const scaleDigits = (t) => digits(t).replace(/(\d),(?=\d{3}(?!\d))/g, '$1');   // 1,500ml → 1500ml
+const scalePinch = (s, k) => s.replace(/(ひと|ふた|み)つまみ/g, (m, a) => { const n = Math.round({ ひと: 1, ふた: 2, み: 3 }[a] * k); return n <= 1 ? 'ひとつまみ' : n === 2 ? 'ふたつまみ' : `${n}つまみ`; });
+// 材料の分量「大さじ1と1/2」「300g」「1/2個（100g）」の数字だけを k 倍にする。長さ・温度・割合は変えない
 function scaleQty(qty, k) {
   if (!qty || !(k > 0) || Math.abs(k - 1) < 1e-9) return qty;
-  const s = digits(qty);
-  return s.replace(/(\d+)と(\d+)\/(\d+)|(\d+)\/(\d+)|(\d+)分の(\d+)|(\d+(?:\.\d+)?)/g, (m, a, b, c, d, e, f, g, h, at) => {
+  const s = scaleDigits(qty), tube = /^約?\s*\d+(\.\d+)?\s*(cm|㎝|センチ)\s*(くらい|ぐらい|ほど|程度|分)?$/i.test(s);   // チューブの「5cm」
+  return scalePinch(s.replace(new RegExp(NUM, 'g'), (m, at) => {
     const rest = s.slice(at + m.length).trimStart();
-    if (/^(?:[~〜～\-−–]\s*\d+(?:\.\d+)?\s*)?(mm|cm|㎜|㎝|ミリ(?!リ)|センチ|[%％]|度|℃|°|W|ワット|分|秒|時間|人)/i.test(rest)) return m;
-    const n = (a ? Number(a) + b / c : d ? d / e : f ? g / f : Number(h)) * k;
-    if (!Number.isFinite(n)) return m;
-    if (/^(?:[~〜～\-−–]\s*\d+(?:\.\d+)?\s*)?(kg|キロ|l(?![a-z])|リットル)/i.test(rest)) return String(Math.round(n * 100) / 100);
-    if (/^(?:[~〜～\-−–]\s*\d+(?:\.\d+)?\s*)?(g|ｇ|グラム|ml|ｍｌ|㎖|cc|ミリリットル)/i.test(rest)) return String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
-    return fracText(n);
+    return (!tube && NOT_QTY.test(rest)) || perOne(s, at) ? m : qtyText(numVal(m) * k, rest);
+  }), k);
+}
+// 作り方の文の中の分量だけを k 倍にする。文には 切る幅・時間・「4等分」・「2回に分けて」も出てくるので、分量とわかるものだけ変える
+const SPOON = new RegExp(`(大さじ|小さじ|おおさじ|こさじ|カップ)\\s*約?\\s*(?:(?:${NUM})\\s*[~〜～\\-−–]\\s*)?$`);
+const COUNT = new RegExp(`^${TO}(g(?![a-z])|ｇ|グラム|kg|キロ|ml|ｍｌ|㎖|cc|ミリリットル|l(?![a-z])|リットル|合(?!わ)|カップ|個|コ(?![ァ-ヶ])|ケ(?![ァ-ヶ])|本|枚(?!おろし)|片|かけ|玉(?!ねぎ|ネギ)|束|袋|缶|丁|株|房|把|粒|切れ|尾|匹|杯|膳|パック|つまみ|[ふ振]り|人前)(?!目)`, 'i');
+const TUBE = /(おろし|チューブ)[^\d、。]{0,8}$/;
+const EACH = new RegExp(`^${TO}[^\\d、。]{0,6}?(ずつ|あたり|につき)`);
+// 「中4個（1個130〜150g）」の かっこの中は1個あたりの重さなので変えない
+const perOne = (s, at) => { const i = Math.max(s.lastIndexOf('（', at), s.lastIndexOf('(', at)); return i >= 0 && !/[）)]/.test(s.slice(i, at)) && /^[（(]\s*1\s*(個|本|枚|切れ|片|玉|袋|束|尾|匹)\s*(あたり|につき)?\s*約?\s*\d/.test(s.slice(i)); };
+function scaleStep(text, k) {
+  if (!text || !(k > 0) || Math.abs(k - 1) < 1e-9) return text;
+  const s = scaleDigits(text);
+  return scalePinch(s.replace(new RegExp(NUM, 'g'), (m, at) => {
+    const pre = s.slice(0, at), rest = s.slice(at + m.length).trimStart();
+    if (EACH.test(rest) || perOne(s, at)) return m;
+    const tube = TUBE.test(pre) && /^(cm|㎝|センチ)(?![幅角厚長のは])/i.test(rest);
+    return SPOON.test(pre) || COUNT.test(rest) || tube ? qtyText(numVal(m) * k, rest) : m;
+  }), k);
+}
+
+/* ---------- 何人分にするか（表示だけ計算。レシピそのものは変えない） ---------- */
+function scaleRecipe(r, n) {
+  const base = servingsOf(r.servings);
+  if (!base || !(n > 0) || n === base) return r;
+  const k = n / base;
+  return { ...r, servings: `${n}${servUnit(r.servings)}`, ingredients: (r.ingredients || []).map((i) => ({ ...i, qty: scaleQty(i.qty, k) })), steps: (r.steps || []).map((s) => scaleStep(s, k)) };
+}
+const clampServ = (n) => Math.max(0.5, Math.min(12, Math.round(n * 2) / 2));
+function servButtons(r, n) {
+  const u = servUnit(r.servings);
+  return `<span class="serv"><button type="button" data-serv="${clampServ(n - 0.5)}" ${n <= 0.5 ? 'disabled' : ''} aria-label="0.5${u}へらす"><i class="ti ti-minus"></i></button><b>${n}${u}</b><button type="button" data-serv="${clampServ(n + 0.5)}" ${n >= 12 ? 'disabled' : ''} aria-label="0.5${u}ふやす"><i class="ti ti-plus"></i></button></span>`;
+}
+const SERV_NOTE = '作り方の文の分量も計算し直しています。加熱時間と「4等分」などの数は変えていないので、様子を見て調整してください。';
+// 人数を変えた文にも 読みがなを効かせる。数字がそろわないときは使わない（ちがう分量を読まないように）
+function scaledYomi(map, r, q) {
+  if (q === r || !map || !map.size) return map;
+  const k = parseFloat(q.servings) / servingsOf(r.servings), nums = (t) => (digits(t).match(/\d+/g) || []).join(), out = new Map(map);
+  (r.steps || []).forEach((s, i) => {
+    const y = map.get(s); if (!y || q.steps[i] === s) return;
+    const z = scaleStep(y, k); if (nums(z) === nums(q.steps[i])) out.set(q.steps[i], z);
   });
+  return out;
 }
 
 /* ---------- 声の指示 ---------- */
