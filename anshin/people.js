@@ -28,18 +28,21 @@ const PEOPLE = [
 
 /* 人のからだ：Microsoft Rocketbox（MIT）の人物モデルを、骨組みつきで動かす。見た目は people/<id>.glb と画像を差しかえれば変わる */
 const Folk = (() => {
-  const T = THREE, D = 'people/', V = () => new T.Vector3(), files = {}, tex = new T.TextureLoader(); let moves = null;
-  const load = (u, t) => fetch(D + u).then((r) => { if (!r.ok) throw Error(u); return r[t](); });
+  const T = THREE, V = () => new T.Vector3(), packs = {}; let moves = null;
+  const pack = (n) => packs[n] || (packs[n] = fetch(n + '.bin').then((r) => { if (!r.ok) throw Error(n); return r.arrayBuffer(); }).then((b) => { const l = new DataView(b).getUint32(0, true); return { b, at: 4 + l, ix: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, l))) }; }));
+  const bytes = async (u) => { const p = await pack(/^c\d/.test(u) ? 'crowd' : 'people'), e = p.ix[u]; if (!e) throw Error(u); return p.b.slice(p.at + e[0], p.at + e[0] + e[1]); };
+  const load = (u, t) => bytes(u).then((b) => (t === 'json' ? JSON.parse(new TextDecoder().decode(b).replace(/\0+$/, '')) : b));
   const clips = () => moves || (moves = Promise.all([load('moves.json', 'json'), load('moves.bin', 'arrayBuffer')]).then(([L, b]) => Object.fromEntries(L.map((c) => [c.name, { ...c, q: new Int16Array(b, c.off, c.bones.length * c.n * 4) }]))));
-  const image = (u, srgb) => { const t = tex.load(D + u); t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = T.SRGBColorSpace; return t; };
-  function material(id, part, plain) {
-    const o = { map: image(`${id}_${part}.webp`, true), roughness: part === 'head' ? .62 : .82, metalness: 0, envMapIntensity: .55 };
-    if (part === 'opacity') Object.assign(o, { alphaTest: .32, side: T.DoubleSide }); else if (!plain) o.normalMap = image(`${id}_${part}_n.webp`);
+  const image = async (u, srgb) => { const t = new T.Texture(await createImageBitmap(new Blob([await bytes(u)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })); t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; return t; };
+  async function material(id, part, plain) {
+    const o = { map: await image(`${id}_${part}.webp`, true), roughness: part === 'head' ? .62 : .82, metalness: 0, envMapIntensity: .55 };
+    if (/opacity|glasses/.test(part)) Object.assign(o, { alphaTest: .32, side: T.DoubleSide }); else if (!plain) o.normalMap = await image(`${id}_${part}_n.webp`);
     return new T.MeshStandardMaterial(o);
   }
   async function model(id, plain) {
-    const g = await load(id + '.glb', 'arrayBuffer').then((b) => new Promise((ok, no) => new GLTFLoader().parse(b, '', ok, no))), mats = {}, bones = {}; let skin = [];
-    g.scene.traverse((o) => { if (o.isBone || /^Bip/.test(o.name)) bones[o.name] = o; if (o.isSkinnedMesh) { skin.push(o); const p = o.material.name; const k = p === 'glasses' ? 'opacity' : p; o.material = mats[k] || (mats[k] = material(id, k, plain)); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+    const g = await load(id + '.glb', 'arrayBuffer').then((b) => new Promise((ok, no) => new GLTFLoader().parse(b, '', ok, no))), mats = {}, bones = {}, skin = [];
+    g.scene.traverse((o) => { if (o.isBone || /^Bip/.test(o.name)) bones[o.name] = o; if (o.isSkinnedMesh) { skin.push(o); mats[o.material.name] = 0; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+    await Promise.all(Object.keys(mats).map(async (k) => { mats[k] = await material(id, k, plain); })); for (const o of skin) o.material = mats[o.material.name];
     return { root: g.scene, bones, skin, rest: bones.Bip.position.y };
   }
   /* 動きの t 秒目を骨に入れる。w<1 なら今の姿勢とまぜる */
