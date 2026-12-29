@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>安心圏モデルタウン</title>
+<meta name="claude:search" content="医療と介護が家のまわりにそろう架空の街を、3Dで見せて説明するページ。夜に熱が出たとき、退院したときなどの住民や専門職が時刻に沿って暮らし、人を選ぶと一日とつながりが見える。場面を選ぶと、看護師や医師が家へ届く道のりを順に見せる。歩いて5分・10分・15分の範囲の表示、施設の役割と距離、街を歩くモードつき。3D model town for community-based integrated care, a guided presentation like an architectural model.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5b52e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="安心圏モデルタウンの3Dの街"></canvas>
+  <div id="tags"></div>
+  <p id="load" role="status">街を組み立てています</p>
+  <div id="tools">
+    <button id="iso" aria-pressed="false">歩ける範囲</button><button id="all">街全体</button><button id="walk" aria-pressed="false">街を歩く</button>
+  </div>
+  <ul id="key" hidden><li><i style="background:#f08a00"></i>歩いて5分</li><li><i style="background:#ffc33d"></i>10分</li><li><i style="background:#fff0b0"></i>15分</li></ul>
+  <div id="stick"><i></i></div>
+</main>
+<aside id="panel">
+  <h1>安心圏モデルタウン</h1>
+  <p class="lead">住み慣れた家に、医療と介護が届く街。</p>
+  <div id="mode" role="group" aria-label="見かた"><button data-m="people">街の人</button><button data-m="story">場面の例</button></div>
+  <div id="folk"></div>
+  <nav id="stories" aria-label="場面をえらぶ"></nav>
+  <section id="card" aria-live="polite"></section>
+  <div id="clock"><button id="play">とめる</button><input id="time" type="range" min="6" max="22" step="0.05" value="7" aria-label="時刻"><output id="now">7:00</output></div>
+  <div id="steps"><button id="prev" aria-label="前へ">前へ</button><ol id="dots"></ol><button id="next">次へ</button></div>
+  <details><summary>この街について</summary><p>説明のための架空の街です。人物、施設、距離も架空です。時間は、高齢の人のゆっくりした歩き（1分に60m）で道のりから計算しています。人は見やすいように大きく、移動はゆっくり見せています。使えるサービスや費用、夜間の対応は、地域や事業所、要介護度によって異なります。</p></details>
+</aside>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="kit.js"></script>
+<script src="sky.js"></script>
+<script src="data.js"></script>
+<script src="people.js"></script>
+<script src="town.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

@@ -53,7 +53,7 @@ const World = (() => {
       const nx = (z1 - z0) / l, nz = -(x1 - x0) / l, p = off - w / 2, q = off + w / 2;
       const k = b.v(x0 + nx * p, y, z0 + nz * p, 0, 1, 0, c, a); b.v(x0 + nx * q, y, z0 + nz * q, 0, 1, 0, c, a);
       b.v(x1 + nx * q, y, z1 + nz * q, 0, 1, 0, c, a); b.v(x1 + nx * p, y, z1 + nz * p, 0, 1, 0, c, a);
-      b.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
+      b.i.push(k, k + 2, k + 1, k, k + 3, k + 2);
     }
   }
   /* 箱の寄せ集め [中心x, 底y, 中心z, 幅, 高さ, 奥行, 色] */

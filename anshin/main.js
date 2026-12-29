@@ -1,0 +1,149 @@
+/* 見せ方：場面の案内、施設カード、歩ける範囲、カメラ、人と車の動き */
+{
+  const T = THREE, $ = (s) => document.querySelector(s), body = document.body;
+  const touch = matchMedia('(pointer:coarse)').matches, calm = matchMedia('(prefers-reduced-motion:reduce)').matches, low = touch || (navigator.hardwareConcurrency || 8) <= 4;
+  if (touch) body.classList.add('touch');
+  const el = (t, o = {}, ...k) => { const e = Object.assign(document.createElement(t), o); e.append(...k); return e; };
+
+  function boot() {
+    const view = $('#view'), stage = $('#stage'); let gl; try { gl = new T.WebGLRenderer({ canvas: view, antialias: true }); } catch { $('#load').textContent = 'この端末では3Dを表示できません'; return; }
+    let ratio = Math.min(devicePixelRatio || 1, low ? 1.5 : 2); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false; gl.toneMapping = T.ACESFilmicToneMapping;
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(42, 1, 1, 7000); cam.rotation.order = 'YXZ';
+    const W = Town.build(scene, low), sky = Sky.sky(scene, gl, W, low), R = Kit.rnd(9); scene.fog.density = .00022;
+    let vw = 1, vh = 1; const fit = () => { vw = stage.clientWidth; vh = stage.clientHeight; gl.setPixelRatio(ratio); gl.setSize(vw, vh, false); cam.aspect = vw / vh; cam.updateProjectionMatrix(); }; new ResizeObserver(fit).observe(stage); fit();
+
+    /* ---- 家と道のり ---- */
+    const near = (x, z) => W.houses.reduce((a, h) => (Math.hypot(h.x - x, h.z - z) < Math.hypot(a.x - x, a.z - z) ? h : a));
+    let home = near(...W.pos(4.4, 3.4)), moved = false;
+    const folkHome = PEOPLE.map((p) => (p.home === 'home' ? null : typeof p.home === 'string' ? p.home : near(...W.pos(...p.home)))), homeOf = (i) => { const h = folkHome[i]; return h === null ? home : typeof h === 'string' ? homeOf(PEOPLE.findIndex((p) => p.id === h)) : h; };
+    const spot = (k) => W.extra[k] || (k === 'home' ? home : W.places[k]), nameOf = (k) => (k === 'home' ? (moved ? 'えらんだ家' : HOME.name) : PLACES[k].name);
+    const mins = (l) => Math.max(1, Math.ceil(l / WALK)), metres = (l) => Math.round(l / 10) * 10;
+    const strip = (order, op) => { const m = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order * 6, fog: false, toneMapped: false }), o = new T.Mesh(new T.BufferGeometry(), m); o.renderOrder = order; o.frustumCulled = false; scene.add(o); return o; };
+    const isoM = strip(7, .72); isoM.visible = false; const lineM = strip(9, 1), fill = (m, b) => { m.geometry.dispose(); m.geometry = b.mesh(null).geometry; };
+    const COL = ['#f08a00', '#ffc33d', '#fff0b0'].map(Kit.rgb), RED = Kit.rgb('#d2402a');
+    function reach() { // 道のりで測った、歩ける範囲
+      const b = new Kit.Buf(), { D } = W.dist(home); let k = 0;
+      for (const e of W.edges) { const n = Math.ceil(e.len / 6); for (let i = 0; i < n; i++) { const s0 = e.len * i / n, s1 = e.len * (i + 1) / n, s = (s0 + s1) / 2; let d = Math.min(D[e.a] + s, D[e.b] + e.len - s); if (e === home.e) d = Math.min(d, Math.abs(s - home.s)); const c = d <= WALK * 5 ? 0 : d <= WALK * 10 ? 1 : d <= WALK * 15 ? 2 : -1; if (c < 0) continue; const p = W.on(e, s0), q = W.on(e, s1); Kit.ribbon(b, [[p.x, p.z], [q.x, q.z]], e.w * .82, .14 + (k++ % 2) * .001, COL[c], [0, 0, 0, 0]); } } fill(isoM, b);
+    }
+
+    /* ---- 動くもの ---- */
+    const amb = Kit.boxes([[0, .3, 0, 1.9, 1.9, 5, '#f7f5ef'], [0, .95, 0, 1.94, .3, 5.02, '#d2402a'], [0, 1.45, -1.6, 1.94, .55, 1.6, '#2b3942'], [0, 2.2, -1, 1.3, .22, .4, '#ff3b25'], ...[-1.5, 1.6].flatMap((z) => [[-.85, 0, z, .2, .66, .66, '#1b1c1e'], [.85, 0, z, .2, .66, .66, '#1b1c1e']])]);
+    const van = Kit.boxes([[0, .3, 0, 1.8, 1.7, 4.8, '#f7f5ef'], [0, .7, 0, 1.84, .28, 4.82, '#e58f3c'], [0, 1.2, 0, 1.84, .55, 4.3, '#2b3942'], [0, 1.2, -2.38, 1.6, .5, .08, '#2b3942'], ...[-1.4, 1.5].flatMap((z) => [[-.82, 0, z, .2, .62, .62, '#1b1c1e'], [.82, 0, z, .2, .62, .62, '#1b1c1e']])]);
+    const mover = {}; for (const [k, g, s] of [['walk', Folk.geometry({ top: '#d2402a', hair: '#d9d5cf', legs: true }), 4], ['car', W.carG('#f7f5ef', '#d2402a'), 2.2], ['van', van, 2.2], ['ambulance', amb, 2.2]]) { const m = new T.Mesh(g, Kit.plain); m.scale.setScalar(s); m.castShadow = true; m.visible = false; scene.add(m); mover[k] = m; }
+    let run = null;
+    const pathOf = (pts) => { const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, L, len: L[L.length - 1] }; };
+    const along = (p, s) => { let i = 0; while (i < p.L.length - 2 && p.L[i + 1] < s) i++; const a = p.pts[i], b = p.pts[i + 1], l = p.L[i + 1] - p.L[i] || 1, t = Math.min(1, (s - p.L[i]) / l); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    /* ふだんの人・車・電車 */
+    const M = new T.Matrix4(), Q = new T.Quaternion(), UP = new T.Vector3(0, 1, 0), P3 = new T.Vector3(), S1 = new T.Vector3(1, 1, 1), NP = low ? 70 : 150, NC = low ? 14 : 26;
+    const inst = (g, n) => { const m = new T.InstancedMesh(g, Kit.plain, n); m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; }, put = (m, i, x, y, z, a) => { M.compose(P3.set(x, y, z), Q.setFromAxisAngle(UP, a), S1); m.setMatrixAt(i, M); };
+    const men = inst(Folk.geometry({ top: '#ffffff', legs: true }), NP), cars = inst(W.carG('#ffffff'), NC), train = inst(Kit.boxes([[0, .5, 0, 2.8, 2.9, 19.4, '#ece6d8'], [0, 1.1, 0, 2.84, .4, 19.42, '#d2402a'], [0, 1.9, 0, 2.84, .9, 18.2, '#2b3942'], [0, 3.4, 0, 2.4, .2, 18.6, '#b9b5ab']]), 4), col = new T.Color();
+    const wear = ['#5a7a9a', '#d9d4c8', '#8a6a4a', '#b8583f', '#3f5548', '#e0b04a', '#6d6486']; for (let i = 0; i < NP; i++) men.setColorAt(i, col.set(wear[i % 7])); for (let i = 0; i < NC; i++) cars.setColorAt(i, col.set(['#f2f2f0', '#8c9196', '#2a3350', '#c9ccce', '#7a2f2c'][i % 5]));
+    const agent = (v) => { const e = W.edges[Math.floor(R() * W.edges.length)]; return { e, s: R() * e.len, d: R() < .5 ? 1 : -1, v, k: R() < .5 ? 1 : -1 }; }, ped = Array.from({ length: NP }, () => agent(.8 + R() * .6)), drv = Array.from({ length: NC }, () => agent(6 + R() * 3));
+    const go = (a, dt) => { a.s += a.v * a.d * dt; if (a.s < 0 || a.s > a.e.len) { const n = a.s < 0 ? a.e.a : a.e.b, o = W.adj[n].filter(([, e]) => e !== a.e), [, e] = o[Math.floor(R() * o.length)]; a.e = e; a.d = e.a === n ? 1 : -1; a.s = a.d > 0 ? 0 : e.len; } return W.on(a.e, a.s); };
+    const tx = (() => { const c = el('canvas', { width: 64, height: 64 }), g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(.3, 'rgba(255,255,255,.4)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
+    const gg = new T.BufferGeometry(); gg.setAttribute('position', new T.Float32BufferAttribute(W.lamps.flatMap(([x, z]) => [x, 4.4, z]), 3)); const glow = new T.Points(gg, new T.PointsMaterial({ map: tx, color: 0xffc070, size: 11, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); glow.frustumCulled = false; scene.add(glow);
+
+    /* ---- 街の人：予定表どおりに暮らす ---- */
+    const TRIP = .55, folk = PEOPLE.map((p, i) => { const f = Folk.figure(p.look); f.scale.setScalar(4); scene.add(f); return { p, f, i, x: 0, z: 0, a: 0, key: '', path: null }; });
+    const where = (q, k) => (k === 'home' ? homeOf(q.i) : k.startsWith('home:') ? homeOf(PEOPLE.findIndex((p) => p.id === k.slice(5))) : spot(k));
+    const placeName = (q, k) => (k === 'home' ? '自宅' : k.startsWith('home:') ? `${PEOPLE.find((p) => p.id === k.slice(5)).name}の家` : { school: '小学校', station: '駅（街の外へ）' }[k] || PLACES[k].name);
+    function live(q, h, dt) { // 予定の時刻になったら、道をたどって次の場所へ
+      const D = q.p.day; let i = D.length - 1; while (i > 0 && D[i][0] > h) i--; q.now = i; const B = where(q, D[i][1]), prev = i ? where(q, D[i - 1][1]) : B, t = (h - D[i][0]) / TRIP; let x, z, a, moving = i > 0 && t >= 0 && t < 1 && prev !== B;
+      if (moving) { const key = i + ':' + prev.x + ':' + B.x; if (q.key !== key) { q.key = key; q.path = pathOf(W.route(prev, B).pts); } const [px, pz, dx, dz] = along(q.path, q.path.len * t); x = px; z = pz; a = Math.atan2(-dx, -dz); }
+      else { const k = (q.i % 5 - 2) * 2.4; x = B.door[0] + B.X[0] * k + B.F[0] * 2; z = B.door[1] + B.X[1] * k + B.F[1] * 2; a = Math.atan2(-B.F[0], -B.F[1]); }
+      const m = Math.hypot(x - q.x, z - q.z) > 60 || calm ? 1 : Math.min(1, dt * 8); q.x += (x - q.x) * m; q.z += (z - q.z) * m; q.a += Math.atan2(Math.sin(a - q.a), Math.cos(a - q.a)) * m;
+      q.f.position.set(q.x, .3, q.z); q.f.rotation.y = q.a; q.f.userData.step(moving ? clock * 9 : 0, clock); q.moving = moving;
+    }
+
+    /* ---- カメラ ---- */
+    const C = { x: 0, z: 0, d: 900, yaw: .5, pitch: .75 }, G = { ...C }; let walking = false, spin = 0; const me = { x: 0, z: 0, yaw: 0, pitch: 0 };
+    const aim = (x, z, d, yaw = G.yaw, pitch = .62) => { Object.assign(G, { x, z, d: d * Math.max(1, 1.15 / Math.min(1.15, vw / vh)), yaw, pitch }); if (calm) Object.assign(C, G); }; const whole = () => aim(0, -10, 800, .35, .78);
+
+    /* ---- 場面とカード ---- */
+    let mode = 'people', who = 0, playing = !calm, day = 8.6; let story = 0, step = 0, open = null, hour = 10, target = 10; const card = $('#card');
+    const facts = (k, a, b) => { const l = W.route(spot(a), spot(b)).len, dl = el('dl'); dl.append(el('div', {}, el('dt', { textContent: k }), el('dd', {}, String(metres(l)), el('small', { textContent: 'm' }))), el('div', {}, el('dt', { textContent: '歩いて' }), el('dd', {}, String(mins(l)), el('small', { textContent: '分' })))); return dl; };
+    function show() {
+      const st = STORIES[story].steps[step]; open = null; stopWalk(); target = st.hour;
+      document.querySelectorAll('#stories button').forEach((b, i) => { b.classList.toggle('on', i === story); b.setAttribute('aria-current', i === story); });
+      card.replaceChildren(el('h2', { textContent: st.title }), el('p', { textContent: st.text }));
+      $('#dots').replaceChildren(...STORIES[story].steps.map((_, i) => el('li', { className: i === step ? 'on' : '' }))); $('#prev').disabled = !story && !step; $('#next').textContent = step < STORIES[story].steps.length - 1 ? '次へ' : story < STORIES.length - 1 ? `次の場面：${STORIES[story + 1].name}` : '最初から見る';
+      for (const m of Object.values(mover)) m.visible = false; run = null; const b = new Kit.Buf();
+      if (st.from) {
+        const A = spot(st.from), B = spot(st.to), r = W.route(A, B); Kit.ribbon(b, r.pts, 3.4, .3, RED, [0, 0, 0, 0]); for (const [x, z] of r.pts) Kit.cap(b, [Array.from({ length: 10 }, (_, i) => [x + Math.cos(i * .6283) * 1.7, z + Math.sin(i * .6283) * 1.7])], .3, RED, [0, 0, 0, 0]);
+        run = { p: pathOf(r.pts), m: mover[st.by], s: 0, wait: 0 }; run.v = Math.max(st.by === 'walk' ? 16 : 26, run.p.len / 9); run.m.visible = true;
+        const X = r.pts.map((p) => p[0]), Z = r.pts.map((p) => p[1]), w = Math.max(...X) - Math.min(...X), h = Math.max(...Z) - Math.min(...Z); aim((Math.max(...X) + Math.min(...X)) / 2, (Math.max(...Z) + Math.min(...Z)) / 2, Math.max(130, Math.max(w, h) * 1.25 + 70), .3 + step * .22, .66);
+        card.append(facts(`${nameOf(st.from)}から`, st.from, st.to));
+      } else { const o = spot(st.at); aim(o.x, o.z, st.at === 'hospital' ? 190 : 110, Math.atan2(o.F[0], o.F[1]) + .5, .42); }
+      fill(lineM, b); hot();
+    }
+    function place(k) {
+      open = k; stopWalk(); const o = spot(k), p = PLACES[k]; aim(o.x, o.z, k === 'hospital' ? 210 : 125, Math.atan2(o.F[0], o.F[1]) + .45, .45); for (const m of Object.values(mover)) m.visible = false; run = null; fill(lineM, new Kit.Buf());
+      card.replaceChildren(el('h2', { textContent: nameOf(k) })); if (p) card.append(el('p', { className: 'who', textContent: p.who })); card.append(el('p', { textContent: p ? p.text : HOME.text })); if (p) card.append(facts(`${nameOf('home')}から`, 'home', k)); hot();
+    }
+    const hot = () => { const st = STORIES[story].steps[step], s = new Set(open ? [open] : mode === 'people' ? [] : [st.at, st.from, st.to]); for (const t of tags) { if (t.q) { t.hot = mode === 'people' && t.q.i === who && !open; t.show = mode === 'people' && (t.hot || folk[who].p.ties.includes(t.q.p.id)); continue; } t.hot = s.has(t.k); t.e.classList.toggle('hot', t.hot && t.k !== 'home'); } };
+    function person(i, fly = true) {
+      who = i; open = null; stopWalk(); clearRoute(); const q = folk[i], p = q.p; live(q, day, 1); if (fly) aim(q.x, q.z, 105, G.yaw, .42);
+      card.replaceChildren(el('h2', { textContent: `${p.name}（${p.age}歳）` }), el('p', { className: 'who', textContent: p.role }), el('p', { textContent: p.text }), el('ol', { id: 'day' }, ...p.day.map(([h, k, note]) => el('li', {}, el('b', { textContent: clockText(h) }), `${placeName(q, k)}${note ? `：${note}` : ''}`))), el('p', { className: 'ties', textContent: 'つながり：' + p.ties.map((t) => PEOPLE.find((x) => x.id === t).name).join('、') }));
+      [...$('#folk').children].forEach((b, j) => b.classList.toggle('on', j === i)); hot(); q.shown = -1;
+    }
+    const clockText = (h) => `${Math.floor(h + 1e-6)}:${String(Math.floor((h + 1e-6) % 1 * 60)).padStart(2, '0')}`;
+    const clearRoute = () => { for (const m of Object.values(mover)) m.visible = false; run = null; fill(lineM, new Kit.Buf()); };
+    function setMode(m) { mode = m; body.classList.toggle('m-people', m === 'people'); body.classList.toggle('m-story', m === 'story'); document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.m === m)); folk.forEach((q) => { q.f.visible = m === 'people'; }); m === 'people' ? person(who) : show(); }
+    $('#mode').onclick = (e) => e.target.dataset.m && setMode(e.target.dataset.m);
+    $('#folk').append(...PEOPLE.map((p, i) => { const b = el('button', { onclick: () => person(i) }, el('i'), p.name); b.style.setProperty('--c', p.look.top); return b; }));
+    const playBtn = () => { $('#play').textContent = playing ? 'とめる' : 'うごかす'; }; playBtn(); $('#play').onclick = () => { playing = !playing; playBtn(); }; $('#time').oninput = (e) => { day = +e.target.value; playing = false; playBtn(); };
+    const next = () => { if (open) { show(); return; } if (step < STORIES[story].steps.length - 1) step++; else { story = (story + 1) % STORIES.length; step = 0; } show(); }, prev = () => { if (open) { show(); return; } if (step) step--; else if (story) { story--; step = STORIES[story].steps.length - 1; } show(); };
+    $('#stories').append(...STORIES.map((s, i) => el('button', { textContent: s.name, onclick: () => { story = i; step = 0; show(); } }))); $('#next').onclick = next; $('#prev').onclick = prev;
+    const tags = ['home', ...Object.keys(PLACES)].map((k) => { const e = el('button', { textContent: nameOf(k), onclick: () => place(k), className: k === 'home' ? 'home' : '' }); e.style.setProperty('--c', k === 'home' ? '#d2402a' : PLACES[k].color); $('#tags').append(e); return { k, e }; });
+    for (const q of folk) { const e = el('button', { textContent: q.p.name, className: 'person', onclick: () => person(q.i) }); e.style.setProperty('--c', q.p.look.top); $('#tags').append(e); tags.push({ k: 'p' + q.i, e, q }); }
+    const setHome = (h) => { home = h; moved = true; tags[0].e.textContent = nameOf('home'); pin(); reach(); place('home'); };
+    const ringG = new T.Mesh(new T.CylinderGeometry(9, 9, 7, 40, 1, true), new T.MeshBasicMaterial({ color: 0xd2402a, transparent: true, opacity: .32, side: T.DoubleSide, depthWrite: false })); scene.add(ringG); const pin = () => ringG.position.set(home.x, 3.5, home.z);
+    $('#iso').onclick = (e) => { isoM.visible = !isoM.visible; $('#key').hidden = !isoM.visible; e.target.setAttribute('aria-pressed', isoM.visible); };
+    $('#all').onclick = () => { stopWalk(); whole(); };
+    function stopWalk() { if (!walking) return; walking = false; body.classList.remove('walking'); $('#walk').setAttribute('aria-pressed', false); cam.fov = 42; cam.updateProjectionMatrix(); }
+    $('#walk').onclick = () => { if (walking) { stopWalk(); return mode === 'people' ? person(who) : show(); } const q = W.on(home.e, home.s); Object.assign(me, { x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz), pitch: .03 }); walking = true; body.classList.add('walking'); $('#walk').setAttribute('aria-pressed', true); cam.fov = 62; cam.updateProjectionMatrix(); card.replaceChildren(el('h2', { textContent: '街を歩く' }), el('p', { textContent: touch ? '左下の丸で進み、画面をなぞって見まわします。もう一度「街を歩く」を押すと、案内に戻ります。' : '矢印キーかWASDで進み、ドラッグで見まわします。Shiftで早歩き。もう一度「街を歩く」を押すと、案内に戻ります。' })); };
+
+    /* ---- 操作 ---- */
+    const K = new Set(), pt = new Map(); let mvx = 0, mvy = 0, trav = 0, pinch = 0;
+    addEventListener('keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; if (e.code.startsWith('Arrow')) { if (e.target.type === 'range') return; e.preventDefault(); if (!walking && !e.repeat && mode === 'story' && e.target.type !== 'range') { if (e.code === 'ArrowRight') next(); if (e.code === 'ArrowLeft') prev(); } } K.add(e.code); }); addEventListener('keyup', (e) => K.delete(e.code)); addEventListener('blur', () => K.clear());
+    view.addEventListener('pointerdown', (e) => { view.setPointerCapture(e.pointerId); pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size === 1) trav = 0; pinch = 0; });
+    view.addEventListener('pointermove', (e) => {
+      const p = pt.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; trav += Math.abs(dx) + Math.abs(dy); p[0] = e.clientX; p[1] = e.clientY;
+      if (walking) { me.yaw += dx * .005; me.pitch = Math.max(-1, Math.min(1, me.pitch + dy * .004)); return; }
+      const pan = () => { const k = C.d / vh * .75, s = Math.sin(G.yaw), c = Math.cos(G.yaw); G.x -= (dx * c + dy * s) * k; G.z -= (-dx * s + dy * c) * k; };
+      if (pt.size === 2) { const [a, b] = [...pt.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) G.d = Math.max(45, Math.min(1500, G.d * pinch / d)); pinch = d; pan(); } else if (e.buttons & 2 || e.shiftKey) pan(); else { G.yaw -= dx * .006; G.pitch = Math.max(.12, Math.min(1.45, G.pitch + dy * .005)); }
+    });
+    view.addEventListener('contextmenu', (e) => e.preventDefault()); view.addEventListener('wheel', (e) => { if (e.target.type === 'range') return; e.preventDefault(); if (!walking) G.d = Math.max(45, Math.min(1500, G.d * Math.exp(Math.sign(e.deltaY) * .12))); }, { passive: false });
+    const up = (e) => { pt.delete(e.pointerId); pinch = 0; if (e.type !== 'pointerup' || trav > 8 || walking) return; const r = view.getBoundingClientRect(), v = new T.Vector3((e.clientX - r.left) / vw * 2 - 1, 1 - (e.clientY - r.top) / vh * 2, .5).unproject(cam).sub(cam.position).normalize(); let best = null, bt = 1e9;
+      for (const o of W.solids) { if (!o.w) continue; const px = cam.position.x - o.x, pz = cam.position.z - o.z, O = [px * o.X[0] + pz * o.X[1], cam.position.y - o.h / 2, px * o.F[0] + pz * o.F[1]], D = [v.x * o.X[0] + v.z * o.X[1], v.y, v.x * o.F[0] + v.z * o.F[1]], h = [o.w / 2, o.h / 2, o.d / 2]; let a = -1e9, b = 1e9; for (let i = 0; i < 3; i++) { const t0 = (-h[i] - O[i]) / D[i], t1 = (h[i] - O[i]) / D[i]; a = Math.max(a, Math.min(t0, t1)); b = Math.min(b, Math.max(t0, t1)); } if (a <= b && a > 0 && a < bt) { bt = a; best = o; } }
+      if (best?.key) place(best.key); else if (best?.house) setHome(best); }; view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+    const sk = $('#stick'), kn = $('#stick i'), sm = (e) => { const b = sk.getBoundingClientRect(); let x = (e.clientX - b.left - 55) / 46, y = (e.clientY - b.top - 55) / 46; const l = Math.max(1, Math.hypot(x, y)); mvx = x / l; mvy = y / l; kn.style.transform = `translate(${mvx * 34}px,${mvy * 34}px)`; }; let sid = null; sk.addEventListener('pointerdown', (e) => { sid = e.pointerId; sk.setPointerCapture(sid); sm(e); }); sk.addEventListener('pointermove', (e) => e.pointerId === sid && sm(e)); for (const t of ['pointerup', 'pointercancel']) sk.addEventListener(t, () => { sid = null; mvx = mvy = 0; kn.style.transform = ''; });
+    const blocked = (x, z) => Math.abs(x) > 660 || z < -470 || z > 428 || W.solids.some((o) => { const a = x - o.x, b = z - o.z; return Math.abs(a * o.X[0] + b * o.X[1]) < o.w / 2 + .4 && Math.abs(a * o.F[0] + b * o.F[1]) < o.d / 2 + .4; });
+
+    /* ---- まいフレーム ---- */
+    const v3 = new T.Vector3(); let last = performance.now(), fr = 0, acc = 0, n = 0, clock = 0;
+    function labels() {
+      const used = [], L = tags.map((t) => { const o = t.q ? { x: t.q.x, z: t.q.z, h: t.q.f.scale.x * 1.9 - 4 } : spot(t.k); v3.set(o.x, o.h + (walking ? 2 : 5), o.z); const d = v3.distanceTo(cam.position); v3.project(cam); return { t, d, x: (v3.x + 1) / 2 * vw, y: (1 - v3.y) / 2 * vh, ok: v3.z < 1 && (!t.q || t.show) }; }).sort((a, b) => b.t.hot - a.t.hot || (b.t.k === 'home') - (a.t.k === 'home') || !!b.t.q - !!a.t.q || a.d - b.d);
+      for (const q of L) { const w = q.t.w || (q.t.w = q.t.e.offsetWidth || 120), hw = (q.t.hot ? 1.2 : 1) * w / 2 + 4; const x = Math.max(hw + 4, Math.min(vw - hw - 4, q.x)), ok = q.ok && Math.abs(q.x - x) < 60 && q.y > 74 && q.y < vh - 14 && (!walking || q.d < 260) && !used.some(([a, b, c]) => Math.abs(a - x) < c + hw && Math.abs(b - q.y) < 38); q.t.e.style.visibility = ok ? '' : 'hidden'; if (ok) { used.push([x, q.y, hw]); q.t.e.style.transform = `translate(${x}px,${q.y}px) translate(-50%,-100%)`; } }
+    }
+    function frame(now) {
+      const raw = (now - last) / 1000, dt = Math.min(.06, raw); last = now; fr++; clock += dt; W.U.time.value = clock; const night = W.U.night.value;
+      if (Math.abs(target - hour) > .04) { hour += (target - hour) * Math.min(1, calm ? 1 : dt * 2.2); if (Math.abs(target - hour) < .02) hour = target; sky.set(hour); }
+      if (mode === 'people') { if (playing && !walking) { day += dt / 7; if (day >= 21.9) day = 6.2; } $('#time').value = day; $('#now').textContent = clockText(day); if (!open) target = day; folk.forEach((q) => { const s = walking ? 1 : 4; if (q.f.scale.x !== s) q.f.scale.setScalar(s); live(q, day, dt); }); const q = folk[who]; if (!open && !walking && !pt.size && fr > 5) { G.x += (q.x - G.x) * Math.min(1, dt * 2); G.z += (q.z - G.z) * Math.min(1, dt * 2); } if (!open && q.shown !== q.now) { q.shown = q.now; document.querySelectorAll('#day li').forEach((l, i) => l.classList.toggle('now', i === q.now)); } }
+      if (walking) { let f = -mvy, s = mvx; if (K.has('KeyW') || K.has('ArrowUp')) f++; if (K.has('KeyS') || K.has('ArrowDown')) f--; if (K.has('KeyD') || K.has('ArrowRight')) s++; if (K.has('KeyA') || K.has('ArrowLeft')) s--; const l = Math.max(1, Math.hypot(f, s)), v = (K.has('ShiftLeft') || K.has('ShiftRight') ? 11 : 5) * dt / l, a = Math.sin(me.yaw), c = Math.cos(me.yaw), dx = (-a * f + c * s) * v, dz = (-c * f - a * s) * v; if (!blocked(me.x + dx, me.z)) me.x += dx; if (!blocked(me.x, me.z + dz)) me.z += dz; cam.position.set(me.x, 1.7, me.z); cam.rotation.set(me.pitch, me.yaw, 0); }
+      else { const k = Math.min(1, dt * 2.6), dy = Math.atan2(Math.sin(G.yaw - C.yaw), Math.cos(G.yaw - C.yaw)); for (const q of ['x', 'z', 'd', 'pitch']) C[q] += (G[q] - C[q]) * k; C.yaw += dy * k; if (!calm && !pt.size) spin += dt; const y = C.yaw + (calm ? 0 : Math.sin(spin * .12) * .1); cam.position.set(C.x + Math.sin(y) * Math.cos(C.pitch) * C.d, Math.max(4, Math.sin(C.pitch) * C.d), C.z + Math.cos(y) * Math.cos(C.pitch) * C.d); cam.lookAt(C.x, 3, C.z); }
+      if (run) { if (run.wait > 0) { run.wait -= dt; if (run.wait <= 0) run.s = 0; } else { run.s += run.v * dt; if (run.s >= run.p.len) { run.s = run.p.len; run.wait = 1.6; } } const [x, z, dx, dz] = along(run.p, run.s); run.m.position.set(x, .32, z); run.m.rotation.y = Math.atan2(-dx, -dz); }
+      ped.forEach((a, i) => { const q = go(a, dt), w = (a.e.w / 2 + 1.2) * a.k; put(men, i, q.x - q.dz * w, .08 + Math.abs(Math.sin(clock * 5 + i)) * .04, q.z + q.dx * w, Math.atan2(-q.dx * a.d, -q.dz * a.d)); }); men.count = night > .5 ? Math.floor(NP * .25) : NP; men.instanceMatrix.needsUpdate = true;
+      drv.forEach((a, i) => { const q = go(a, dt), w = -a.e.w * .24 * a.d; put(cars, i, q.x - q.dz * w, .12, q.z + q.dx * w, Math.atan2(-q.dx * a.d, -q.dz * a.d)); }); cars.instanceMatrix.needsUpdate = true;
+      { const t = (clock * 22) % 4200 - 2100; for (let i = 0; i < 4; i++) put(train, i, t - i * 20, .1, W.RZ + 2.6, Math.PI / 2); train.instanceMatrix.needsUpdate = true; }
+      glow.material.opacity = night * .8; glow.visible = night > .05; ringG.material.opacity = .24 + .1 * Math.sin(clock * 2.2); ringG.visible = !walking;
+      const c = walking ? cam.position : C; sky.follow(c, true); if (fr % (low ? 3 : 2) === 0) gl.shadowMap.needsUpdate = true; labels(); gl.render(scene, cam);
+      if (raw < .5) { acc += raw; if (++n === 50) { if (n / acc < 28 && ratio > .75) { ratio = Math.max(.75, ratio * .82); fit(); } acc = n = 0; } }
+      requestAnimationFrame(frame);
+    }
+    $('#load').remove(); pin(); reach(); hour = target = day; sky.set(hour); folk.forEach((q) => live(q, day, 1)); setMode('people'); Object.assign(C, G, { d: 620, pitch: .7 });
+    window.town = { folk, person, setMode, day: (h) => { day = h; playing = false; playBtn(); }, W, place, show, G, C, me, setHome, set: (a, b) => { story = a; step = b; show(); }, route: (a, b) => W.route(spot(a), spot(b)).len, info: gl.info, get home() { return home; } };
+    requestAnimationFrame(frame);
+  }
+  setTimeout(() => { try { boot(); } catch (e) { console.error(e); const l = $('#load'); if (l) l.textContent = '街を表示できませんでした。ページをひらき直してください'; } }, 30);
+}
