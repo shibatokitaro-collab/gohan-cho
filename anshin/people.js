@@ -29,7 +29,7 @@ const PEOPLE = [
 /* 人のからだ：Microsoft Rocketbox（MIT）の人物モデルを、骨組みつきで動かす。見た目は people/<id>.glb と画像を差しかえれば変わる */
 const Folk = (() => {
   const T = THREE, V = () => new T.Vector3(), packs = {}; let moves = null;
-  const pack = (n) => packs[n] || (packs[n] = fetch(n + '.bin').then((r) => { if (!r.ok) throw Error(n); return r.arrayBuffer(); }).then((b) => { const l = new DataView(b).getUint32(0, true); return { b, at: 4 + l, ix: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, l))) }; }));
+  const pack = (n) => packs[n] || (packs[n] = fetch(n + '.json').then((r) => { if (!r.ok) throw Error(n); return r.json(); }).then(({ ix, data }) => { const s = atob(data), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return { b: b.buffer, at: 0, ix }; }));
   const bytes = async (u) => { const p = await pack(/^c\d/.test(u) ? 'crowd' : 'people'), e = p.ix[u]; if (!e) throw Error(u); return p.b.slice(p.at + e[0], p.at + e[0] + e[1]); };
   const load = (u, t) => bytes(u).then((b) => (t === 'json' ? JSON.parse(new TextDecoder().decode(b).replace(/\0+$/, '')) : b));
   const clips = () => moves || (moves = Promise.all([load('moves.json', 'json'), load('moves.bin', 'arrayBuffer')]).then(([L, b]) => Object.fromEntries(L.map((c) => [c.name, { ...c, q: new Int16Array(b, c.off, c.bones.length * c.n * 4) }]))));
