@@ -13,7 +13,7 @@ const PLACES = {
   group:    { name: 'グループホーム', at: ['h', 1, 3, .5, 1], size: [22, 15, 2], color: '#5f8f83', who: '認知症のある人', text: '少人数で家庭に近い暮らしを送る住まい。職員の支えを受けながら、料理や洗濯もいっしょにします。' },
   hospital: { name: '地域の病院', at: ['h', 4, 0, .8, -1], size: [62, 24, 6], color: '#3c6f9c', who: '入院や救急が必要な人', text: '急なときの入院と検査を担います。落ち着いたら家へ帰れるよう、退院の前から街のチームと相談を始めます。' },
 };
-/* from→to を by が動く。at だけなら、その場所を映す。hour は時刻 */
+/* from→to を by が動く。by: 'walk' は who（省略時はさくらさん）が歩く。at だけなら、その場所を映す。hour は時刻 */
 const STORIES = [
   { name: 'ふだんの一日', steps: [
     { at: 'home', hour: 7.4, title: '朝。いつもの家で目を覚ます', text: 'さくらさんは82歳のひとり暮らし。足腰は少し弱りましたが、この家で暮らしつづけたいと思っています。' },
@@ -27,9 +27,9 @@ const STORIES = [
     { from: 'home', to: 'hospital', by: 'ambulance', hour: 20, title: '必要なときは、すぐ病院へ', text: '持病や薬、本人の希望は病院に引き継がれます。意識がない、息が苦しいなど急を要するときは、迷わず119番です。' } ] },
   { name: '退院して家へ帰る', steps: [
     { at: 'hospital', hour: 11, title: '入院中から、帰る準備を始める', text: '病院の職員、ケアマネジャー、看護師、本人と家族が集まり、家での暮らしに何が必要かを話し合います。' },
-    { from: 'caremane', to: 'home', by: 'walk', hour: 13, title: 'ケアマネジャーが家を確かめる', text: '手すりやベッドの準備、使うサービスの組み合わせを決め、退院の日に間に合わせます。' },
+    { from: 'caremane', to: 'home', by: 'walk', who: 'nishimura', hour: 13, title: 'ケアマネジャーが家を確かめる', text: '手すりやベッドの準備、使うサービスの組み合わせを決め、退院の日に間に合わせます。' },
     { from: 'hospital', to: 'home', by: 'van', hour: 14, title: '退院。住み慣れた家へ', text: '帰った日から、支える人たちの予定が組まれています。家族だけで抱えこむ必要はありません。' },
-    { from: 'pharmacy', to: 'home', by: 'walk', hour: 15.5, title: '薬剤師が、薬を届ける', text: '変わった薬を整理し、飲み忘れない工夫をいっしょに考えます。' },
+    { from: 'pharmacy', to: 'home', by: 'walk', who: 'yakuzai', hour: 15.5, title: '薬剤師が、薬を届ける', text: '変わった薬を整理し、飲み忘れない工夫をいっしょに考えます。' },
     { from: 'home', to: 'shoki', by: 'van', hour: 16.6, title: '不安な日は、泊まることもできる', text: '小規模多機能なら、通いも泊まりも同じ顔ぶれ。少しずつ、元の暮らしに戻していきます。' } ] },
   { name: 'もの忘れが気になったら', steps: [
     { from: 'home', to: 'houkatsu', by: 'walk', hour: 10, title: 'まず、地域包括支援センターへ', text: '「最近、同じことを何度も聞く」。家族だけの相談でもかまいません。ここが最初の入口です。' },

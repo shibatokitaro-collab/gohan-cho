@@ -53,7 +53,7 @@ const Town = (() => {
     const white = rgb('#f3efe6');
     for (const [k, p] of Object.entries(PLACES)) {
       const [d, u, v, t, side] = p.at, [w, dep, fl] = p.size, o = lot(findE(d, u, v), t, side, w, dep, k === 'hospital' ? 22 : 9), c = rgb(p.color), h = fl * 3.6 + .6; o.h = h; o.rad = Math.hypot(w, dep) / 2 + 3;
-      box(o, w, dep, 0, h, white, 1, u * 7 + v, 3.2, fl, null);
+      box(o, w, dep, 0, h, white, 1, u * 7 + v, 3.2, fl, null, 0, 0, 1);
       if (fl === 1 || k === 'group' || k === 'shoki') { roof(fb, o, w, dep, h, Math.min(w, dep) * .28, c, k !== 'kayoi', white); }
       else { box(o, w + .5, dep + .5, h - .9, h + .7, c, -1, 0, 3, 1, rgb('#cfcac0')); cap(fb, rect(o, w + .5, dep + .5), h - .9, c, undefined, true); }
       box(o, Math.min(9, w * .42), 4, 3, 3.35, c, -1, 0, 3, 1, c, 0, dep / 2 + 2); cap(fb, rect(o, Math.min(9, w * .42), 4, 0, dep / 2 + 2), 3, c, undefined, true);
@@ -65,7 +65,7 @@ const Town = (() => {
       places[k] = add(o, p.name); places[k].key = k;
     }
     /* 学校と公園 */
-    { const o = lot(findE('h', 8, 1), .5, 1, 54, 13, 34); extra.school = { ...o, h: 11, door: at(o, 0, 38) }; o.h = 11.4; o.rad = 32; box(o, 54, 13, 0, 11.4, rgb('#e6ddcb'), 1, 4, 3.3, 3, rgb('#b9b3a7')); add(o, '小学校'); cap(pb, rect(o, 62, 30, 0, 22), .05, rgb('#d2b98d'), [3, 0, 0, 0]); for (let i = -5; i < 6; i++) trees.push([...at(o, i * 6, 38), 0]); }
+    { const o = lot(findE('h', 8, 1), .5, 1, 54, 13, 34); extra.school = { ...o, h: 11, door: at(o, 0, 38) }; o.h = 11.4; o.rad = 32; box(o, 54, 13, 0, 11.4, rgb('#e6ddcb'), 1, 4, 3.3, 3, rgb('#b9b3a7'), 0, 0, 1); add(o, '小学校'); cap(pb, rect(o, 62, 30, 0, 22), .05, rgb('#d2b98d'), [3, 0, 0, 0]); for (let i = -5; i < 6; i++) trees.push([...at(o, i * 6, 38), 0]); }
     { const [x, z] = pos(2.5, 5.5); solids.push({ x, z, rad: 36, w: 0, d: 0, h: 0, X: [1, 0], F: [0, 1] }); const c = (r, n, k = 1) => orient([Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.283) * r * (1 + .1 * Math.sin(i * 1.3)), z + Math.sin(i / n * 6.283) * r * k])]); cap(pb, c(35, 26), .05, rgb('#8aa65a'), [4, 0, 0, 0]); cap(pb, c(26, 26), .09, rgb('#cdbfa6'), [3, 0, 0, 0]); cap(pb, c(22.5, 26), .13, rgb('#88a558'), [4, 0, 0, 0]); for (let i = 0; i < 26; i++) { const a = R() * 6.28, r = i < 18 ? 29 + R() * 5 : R() * 18; trees.push([x + Math.cos(a) * r, z + Math.sin(a) * r, i % 3 ? 0 : 2]); } }
 
     /* 家：道に面してならべる */
@@ -121,10 +121,24 @@ const Town = (() => {
     const treeMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: .35 }), m4 = new T.Matrix4(), Q = new T.Quaternion(), UP = new T.Vector3(0, 1, 0), V = (x, y, z) => new T.Vector3(x, y, z), col = new T.Color();
     TG.forEach((g, k) => { const L = trees.filter((t) => t[2] === k), m = new T.InstancedMesh(g, treeMat, L.length); L.forEach(([x, z, , y = 0], i) => { const s = .8 + R() * .45; m4.compose(V(x, y, z), Q.setFromAxisAngle(UP, R() * 6.28), V(s, s * (.9 + R() * .25), s)); m.setMatrixAt(i, m4); m.setColorAt(i, col.setHSL(0, 0, .8 + R() * .2)); }); m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); });
     const inst = (g, mat, L, cast = true) => { const m = new T.InstancedMesh(g, mat, L.length); L.forEach(([x, z, o, y = .08], i) => { m4.compose(V(x, y, z), Q.setFromAxisAngle(UP, o ? Math.atan2(-o.F[0], -o.F[1]) : 0), V(1, 1, 1)); m.setMatrixAt(i, m4); }); m.castShadow = cast; m.computeBoundingSphere(); scene.add(m); return m; };
-    const carG = (c, band, roofc = c) => boxes([[0, .2, 0, 1.6, .2, 3.9, '#3a3c3e'], [0, .36, 0, 1.66, .55, 4, c], [0, .91, .25, 1.54, .6, 2.7, '#2b3942'], [0, 1.5, .25, 1.4, .08, 2.4, roofc], ...(band ? [[0, .55, 0, 1.7, .16, 4.02, band]] : []), ...[-1.2, 1.25].flatMap((z) => [[-.74, 0, z, .2, .58, .58, '#1b1c1e'], [.74, 0, z, .2, .58, .58, '#1b1c1e']])]);
+    /* 車：横から見た形を幅方向に押し出し、角を丸める。前は -z。kind: car / van / ambulance */
+    const carG = (c, band, kind = 'car') => {
+      const b = new Buf(), put = (g, col, x = 0, y = 0, z = 0) => { g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, n = g.attributes.normal, k = b.p.length / 3, cc = rgb(col); for (let i = 0; i < p.count; i++) { b.v(p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z, n.getX(i), n.getY(i), n.getZ(i), cc, [0, 0, -1, 0]); b.i.push(k + i); } };
+      const side = (P, w, col, r = .05) => { const s = new T.Shape(); P.forEach(([z, y], i) => (i ? s.lineTo(z, y) : s.moveTo(z, y))); const g = new T.ExtrudeGeometry(s, { depth: w - r * 2, bevelSize: r, bevelThickness: r, bevelSegments: low ? 1 : 2, steps: 1 }).translate(0, 0, -w / 2 + r).rotateY(-Math.PI / 2); put(g, col); };
+      const wheel = (x, z, r) => { put(new T.CylinderGeometry(r, r, .22, low ? 10 : 14).rotateZ(Math.PI / 2), '#18191b', x, r, z); put(new T.CylinderGeometry(r * .62, r * .62, .235, low ? 7 : 10).rotateZ(Math.PI / 2), '#b9bdc0', x, r, z); }, box = (w, h, d, x, y, z, col) => put(new T.BoxGeometry(w, h, d), col, x, y, z);
+      if (kind === 'car') {
+        side([[-1.98, .3], [-2, .62], [-1.86, .78], [-1.05, .9], [1.8, .95], [1.98, .82], [1.98, .3], [1.6, .22], [-1.6, .22]], 1.68, c, .08); side([[-1, .9], [-.42, 1.4], [1.25, 1.42], [1.78, .92]], 1.46, '#26323a', .07); side([[-.38, 1.4], [-.3, 1.46], [1.15, 1.47], [1.25, 1.41]], 1.36, c, .04);
+        for (const q of [-1, 1]) { for (const z of [-1.22, 1.22]) wheel(q * .76, z, .31); box(.34, .13, .06, q * .56, .66, -2.06, '#f4f3ea'); box(.3, .14, .06, q * .58, .74, 2.05, '#a3221c'); box(.05, .5, .09, q * .72, 1.16, .42, c); box(.14, .1, .08, q * .86, .98, -.62, c); }
+        if (band) box(1.8, .12, 2.6, 0, .6, .1, band);
+      } else {
+        const L = kind === 'van' ? 2.35 : 2.6, H = kind === 'van' ? 2.05 : 2.25; side([[-L, .34], [-L - .02, .95], [-L + .3, 1.12], [-L + .85, H - .06], [-L + 1.05, H], [L - .1, H], [L, H - .15], [L, .34], [L - .3, .26], [-L + .3, .26]], 1.86, c, .09);
+        side([[-L + .24, 1.13], [-L + .8, H - .2], [-L + 1.7, H - .2], [-L + 1.7, 1.13]], 1.92, '#26323a', .03); if (kind === 'van') side([[-L + 1.85, 1.13], [-L + 1.85, H - .25], [L - .3, H - .25], [L - .3, 1.13]], 1.92, '#26323a', .03);
+        const f = new T.BoxGeometry(1.56, .98, .04).rotateX(.56); put(f, '#26323a', 0, 1.56, -L + .46); box(1.95, .17, L * 2 - .5, 0, .8, .12, band); for (const q of [-1, 1]) { for (const z of [-L + .85, L - .85]) wheel(q * .84, z, .35); box(.3, .16, .06, q * .66, .78, -L - .1, '#f4f3ea'); box(.12, .4, .06, q * .8, 1.05, L + .09, '#a3221c'); }
+        if (kind === 'ambulance') { box(1.5, .17, .32, 0, H + .16, -L + 1.35, '#ff2d1c'); box(1.2, .12, .24, 0, H + .14, L - .3, '#ff2d1c'); }
+      } return b.mesh(null).geometry; };
     const pm = inst(carG('#ffffff'), Kit.plain, parked), paint = ['#f2f2f0', '#e6e2da', '#8c9196', '#2a3350', '#7a2f2c', '#c9ccce', '#506a5a']; parked.forEach((_, i) => pm.setColorAt(i, col.set(paint[Math.floor(R() * paint.length)])));
     inst(boxes([[0, 0, 0, .12, 4.6, .12, '#5b5f60'], [0, 4.6, 0, .5, .08, .5, '#5b5f60']]), Kit.plain, lamps.map((p) => [...p, null])); inst(boxes([[0, 4.2, 0, .3, .4, .3, '#fff']]), Kit.lampMat, lamps.map((p) => [...p, null]), false);
-    return { extra, U, lampMat: Kit.lampMat, solids, houses, places, lamps, edges, on, route, dist, part, carG, pos, adj, RZ, sx };
+    return { extra, U, lampMat: Kit.lampMat, solids, houses, places, lamps, trees, edges, on, route, dist, part, carG, pos, adj, RZ, sx };
   }
   return { build };
 })();
