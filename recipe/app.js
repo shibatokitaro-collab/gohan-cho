@@ -637,7 +637,7 @@ function openRecipe(id) {
     <div class="ing">${ingHtml(q, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:8px"><i class="ti ti-shopping-cart"></i>足りない${missing.length}つを買い物リストに入れる</button>` : ''}
     </div><div>
-    <div class="section-h">作り方</div>
+    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length && !stepImgs(r).some(Boolean) ? '<button class="btn soft sm" id="dDraw2"><i class="ti ti-brush"></i>絵を入れる</button>' : ''}</div>
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
@@ -678,6 +678,7 @@ function openRecipe(id) {
   if ($('#dArr')) $('#dArr').onclick = () => openArrange(r);
   if ($('#dPair')) $('#dPair').onclick = () => openPair(r);
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
+  if ($('#dDraw2')) $('#dDraw2').onclick = () => gptArt(r);
   bindStars(r);
   if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
   S.openId = id;
