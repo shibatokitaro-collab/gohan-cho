@@ -276,6 +276,113 @@ function echo(heard, said) {
   return all > 0 && hit / all >= 0.6;
 }
 
+/* ---------- 作り方の文に 分量を添える ---------- */
+// 「醤油、みりんを加える」→「醤油[大さじ2]、みりん[大さじ1]を加える」。文は書きかえず、どこに何を添えるかだけを出す
+const hira = (s) => String(s).replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));   // 長さは変わらない
+const SAME = [['醤油', 'しょうゆ', 'しょう油'], ['生姜', 'しょうが'], ['胡椒', 'こしょう'], ['卵', 'たまご', '玉子'], ['味噌', 'みそ'], ['胡麻', 'ごま'], ['人参', 'にんじん'], ['玉ねぎ', '玉葱', 'たまねぎ'], ['長ねぎ', '長葱', 'ながねぎ'],
+  ['蕎麦', 'そば'], ['ご飯', 'ごはん'], ['茹で', 'ゆで'], ['大葉', 'しそ'], ['海苔', 'のり'], ['鶏胸', '鶏むね'], ['鶏がら', '鶏ガラ', 'とりがら'], ['ひき肉', '挽き肉', '挽肉', 'みんち']].map((g) => g.map(hira));
+const PRE = /^(お(?=[米水酢湯味])|すりおろし|おろし|刻み|きざみ|千切り|炒り|煎り|いり|すり|温かい|食べる|追加|無塩|有塩|顆粒|和風|絹ごし|木綿|ぴざ用|冷凍|生(?!くり)|白(?=いり)|粗びき|粗挽き|切り|むき|中(?=ざらめ)|茹でた?|ゆでた?|調整用の|だし(?=昆布)|小さめ|大きめ)/;
+function nameWords(name) {
+  const out = new Set(), add = (w) => { if (w) out.add(w); };
+  for (const part of hira(name).replace(/[（(][^）)]*[）)]/g, '').split('・')) {
+    let w = part.trim(); add(w); add(w.replace(/[\s　]+/g, ''));
+    for (let p = ''; p !== w;) { p = w; w = w.replace(PRE, ''); add(w); }
+    add(w.replace(/(ちゅーぶ|すらいす|水煮|ぶろっく肉?|薄切り肉)$/, ''));
+    if (/麺$/.test(w)) add('麺');
+    if (/^鶏がら/.test(w)) { add('鶏がらすーぷの素'); add('鶏がら'); }
+    if (/顆粒だし$/.test(part)) { add('顆粒だし'); add('和風だし'); }
+    const m = w.match(/(豚|鶏|牛)[\s　]*(ばら|もも|胸|むね|ろーす|すね|こま|肩)?/);
+    if (m && !/がら|脂/.test(w)) {
+      const [, a, p] = m; if (p) { add(a + p); add(a + p + '肉'); if (/もも|肩|すね/.test(p)) add(p + '肉'); }
+      add(a + '肉'); if (/ひき肉|みんち/.test(w)) { add(a + 'ひき肉'); if (p) add(a + p + 'ひき肉'); }
+    }
+    if (/びき肉|ひき肉|みんち/.test(w)) add('ひき肉');
+  }
+  for (let n = 0; n < 2; n++) for (const g of SAME) for (const w of [...out]) for (const x of g) if (w.includes(x)) g.forEach((y) => out.add(w.split(x).join(y)));
+  return [...out].filter((w) => w && !/^(肉|白|中|生|素)$/.test(w));
+}
+const kindOf = (c) => (!c ? '' : /[\u4e00-\u9fff々]/.test(c) ? 'k' : /[\u30a1-\u30faー]/.test(c) ? 't' : /[\u3041-\u3096]/.test(c) ? 'h' : '');
+// その場所の言葉が 本当にその材料のことか（「水」と「水気」、「酒」と「料理酒」を取りちがえない）
+function wordOK(s, at, end) {
+  const pre = s[at - 1], next = s[end], first = kindOf(s[at]), last = kindOf(s[end - 1]), rest = s.slice(end), w = s.slice(at, end);
+  if (first && first !== 'h' && kindOf(pre) === first) return false;
+  if (first === 'h' && (kindOf(pre) === 'k' || (end - at <= 2 && kindOf(pre) === 'h' && !/[とにのをはがでやた]/.test(pre)))) return false;
+  if (last === 'k' && kindOf(next) === 'k' && !/[大小少各適全約半]/.test(next)) return false;
+  if (last === 't' && kindOf(next) === 't') return false;
+  if (/^[油粉缶酢汁]/.test(rest) || /^(もみ|揉み|味|のとぎ|だれ|ダレ|つゆ)/.test(rest)) return false;
+  if (/水$/.test(w) && /^(け|っぽ|を?切|で(よく|さっと|軽く)?(洗|濡|ぬ)|に(さら|浸|取|と))/.test(rest)) return false;
+  return !/(合わせ|余分な|出た|混ぜた|合わせた|差し)$/.test(s.slice(0, at));
+}
+const VAGUE = /^(適量|適宜|お?好み.*|)$/;
+function stepAmounts(r) {
+  const items = (r.ingredients || []).map((i, k) => ({ k, name: String(i.name || ''), qty: String(i.qty || '').trim(), group: String(i.group || '').trim(), used: false }));
+  const words = new Map();
+  items.forEach((it) => nameWords(it.name).forEach((w) => words.set(w, [...(words.get(w) || []), it])));
+  const list = [...words].sort((a, b) => b[0].length - a[0].length);
+  const groups = [...new Set(items.map((i) => i.group).filter(Boolean))];
+  const inner = new Set(groups.filter((g) => !words.has(hira(g)) && [...words.keys()].some((w) => hira(g).includes(w))));
+  const hits = (r.steps || []).map((s) => {
+    const h = hira(s), taken = [], out = [];
+    for (const g of groups) for (let at = s.indexOf(g); at >= 0; at = s.indexOf(g, at + 1)) if (inner.has(g)) taken.push([at, at + g.length]);   // 「香味ラード」の中のラード
+    for (const [w, its] of list) for (let at = h.indexOf(w); at >= 0; at = h.indexOf(w, at + 1)) {
+      const end = at + w.length;
+      if (taken.some(([a, b]) => at < b && end > a)) continue;
+      taken.push([at, end]);                              // 長い名前を先に当てて、その中の短い名前は見ない
+      if (wordOK(s, at, end)) out.push({ at, end, its });
+    }
+    return out.sort((a, b) => a.at - b.at);
+  });
+  const count = (its) => hits.flat().filter((x) => x.its.some((i) => its.includes(i))).length;
+  // 文に「水150ml」と書いてある所があれば、その分量の材料は そこのもの（ほかの所の「水」には添えない）
+  const keep = new Map(), same = (x, i) => i.qty && !VAGUE.test(i.qty) && x.rest.includes(i.qty);
+  hits.forEach((l, n) => l.forEach((x) => { x.rest = digits(r.steps[n].slice(x.end)).split(/[、。]/)[0].slice(0, 12); }));
+  for (const x of hits.flat()) { const i = x.its.find((y) => !keep.has(y) && same(x, y)); if (i) keep.set(i, x); }
+  return (r.steps || []).map((s, n) => {
+    const marks = [], extra = [];
+    const vote = (g) => new Set(hits[n].flatMap((x) => x.its.filter((i) => !i.used && i.group === g))).size;
+    const votes = Object.fromEntries([...new Set(items.map((i) => i.group))].map((g) => [g, vote(g)]));
+    for (const x of hits[n]) {
+      let left = x.its.filter((i) => !i.used && (!keep.has(i) || keep.get(i) === x)); if (!left.length) continue;
+      const mine = left.find((i) => keep.get(i) === x); if (mine) { mine.used = true; continue; }
+      // 同じ名前の2つ目からは、同じまとまりの材料が ほかにも出てくる手順のときだけ（使いまわしの「ザラメ」に 締め用の分量を添えない）
+      if (x.its.some((i) => i.used)) left = left.filter((i) => !i.group || votes[i.group] >= 2);
+      if (!left.length) continue;
+      const before = s.slice(0, x.at), rest = s.slice(x.end);
+      if (/少量の$/.test(before)) continue;
+      let pick = left;
+      if (left.length > 1) {
+        const top = Math.max(...left.map((i) => votes[i.group])), best = left.filter((i) => votes[i.group] === top);
+        pick = best.length === 1 || best.every((i) => i.qty === best[0].qty) || count(x.its) === x.its.length ? [best[0]] : best;
+      }
+      pick.forEach((i) => { i.used = true; });
+      const qty = [...new Set(pick.map((i) => i.qty).filter((q) => !VAGUE.test(q)))];
+      if (!qty.length || /^[（(]?\s*(約|合計)?\s*(大さじ|小さじ|カップ|ひとつまみ|ふたつまみ|少々|適量|\d)/.test(digits(rest))) continue;
+      marks.push({ name: s.slice(x.at, x.end), end: x.end, text: (/残りの$/.test(before) ? '全部で' : '') + qty.join('・') });
+    }
+    // 「味噌だれの材料を全て入れ」のように まとめて書いてあるとき
+    for (const g of groups) {
+      const its = items.filter((i) => i.group === g), at = s.indexOf(g); if (at < 0) continue;
+      if (its.some((i) => i.used) || /(合わせた|混ぜた|残りの)$/.test(s.slice(0, at)) || !/^(を|の(材料|調味料|具材)|、)/.test(s.slice(at + g.length)) || /[A-Za-z]/.test(s[at - 1] || '')) continue;
+      its.forEach((i) => { i.used = true; });
+      extra.push({ group: g, items: its.map((i) => ({ name: i.name, qty: i.qty })) });
+    }
+    return { marks, extra };
+  });
+}
+// 画面用：esc は それぞれのアプリのものを使う
+function stepWithAmounts(s, a, esc) {
+  let at = 0, out = '';
+  for (const m of a?.marks || []) { out += `${esc(s.slice(at, m.end))}<span class="amt">${esc(m.text)}</span>`; at = m.end; }
+  return out + esc(s.slice(at)) + (a?.extra || []).map((g) => `<span class="amt-list"><b>${esc(g.group)}</b> ${g.items.map((i) => `<span>${esc(i.name)} <b>${esc(i.qty)}</b></span>`).join('')}</span>`).join('');
+}
+// 読み上げ用：文のあとに 分量をまとめて言う
+function stepSpeech(q, i) {
+  const s = q.steps?.[i] || '', a = stepAmounts(q)[i];
+  const l = (a?.marks || []).map((m) => `${m.name} ${m.text}`);
+  const g = (a?.extra || []).map((x) => `${x.group}は、${x.items.map((i) => `${i.name} ${i.qty}`).join('、')}`);
+  return s + (l.length || g.length ? `${/。$/.test(s) ? '' : '。'}分量は、${[...l, ...g].join('、')}` : '');
+}
+
 /* ---------- 新しい版への切り替え ---------- */
 // ホーム画面から開いたアプリは 閉じずに残るので、画面に戻ってきたときに 新しい版が出ていれば読み込み直す
 // idle() が true のとき（何も開いていない・書きかけがない）だけ。同じ版で2回は読み込み直さない

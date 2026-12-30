@@ -140,7 +140,7 @@ function ingRows(r, row) {
 }
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 function renderDetail(r) {
-  const q = scaled(r), url = webUrl(r.source_url), keys = pantryKeys(), { missing } = matchRecipe(q, keys);
+  const q = scaled(r), am = stepAmounts(q), url = webUrl(r.source_url), keys = pantryKeys(), { missing } = matchRecipe(q, keys);
   const mark = (i) => {
     if (!keys.length) return '';
     const [c, ic, t] = isStaple(i.name) ? ['stap', 'salt', '調味料'] : hasIt(i.name, keys) ? ['have', 'check', '家にある'] : ['need', 'plus', '買うもの'];
@@ -160,7 +160,7 @@ function renderDetail(r) {
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:10px"><i class="ti ti-shopping-cart"></i>${keys.length ? `足りない${missing.length}つ` : '材料'}を買い物リストに入れる</button>` : ''}
     </div><div>
     <div class="section-h">作り方</div>
-    <ol class="steps">${q.steps.map((s, i) => `<li>${r.step_images[i] ? `<img class="step-img" src="${esc(r.step_images[i])}" alt="" loading="lazy">` : ''}<div>${esc(s)}</div></li>`).join('') || '<p class="muted small">手順が入っていません</p>'}</ol>
+    <ol class="steps">${q.steps.map((s, i) => `<li>${r.step_images[i] ? `<img class="step-img" src="${esc(r.step_images[i])}" alt="" loading="lazy">` : ''}<div>${stepWithAmounts(s, am[i], esc)}</div></li>`).join('') || '<p class="muted small">手順が入っていません</p>'}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     </div></div>
     ${r.steps.length ? '<div class="d-actions"><button class="btn primary" id="dCook"><i class="ti ti-chef-hat"></i>大きい文字で作る</button></div>' : ''}`;
@@ -228,7 +228,7 @@ function speak(text) {
   u.onend = u.onerror = () => { if (V.said !== u.text) return; V.speaking = false; talkState(); if (V.on && !V.rec) setTimeout(listen, 200); };
   speechSynthesis.speak(u);
 }
-function voiceOn() { V.on = true; renderCook(); speak(`声での操作をはじめます。手順${C.i + 1}。${scaled(byId(C.id)).steps[C.i]}`); listen(); }
+function voiceOn() { V.on = true; renderCook(); speak(`声での操作をはじめます。手順${C.i + 1}。${stepSpeech(scaled(byId(C.id)), C.i)}`); listen(); }
 function voiceOff() {
   V.on = false; hush();
   const rec = V.rec; V.rec = null;
@@ -262,7 +262,7 @@ function go(d) {
   const r = byId(C.id), to = Math.max(0, Math.min(r.steps.length - 1, C.i + d));
   if (to === C.i) { if (d > 0 && V.on) speak('最後の手順です'); return; }
   C.i = to; hush(); renderCook();
-  if (V.on) speak(scaled(r).steps[C.i]);
+  if (V.on) speak(stepSpeech(scaled(r), C.i));
 }
 function playStep() { open({ id: C.id, cook: true, video: byId(C.id).step_times?.[C.i] ?? 0 }); }
 function command(alts) {
@@ -277,8 +277,8 @@ function command(alts) {
     case 'stop': hush(); return;
     case 'next': go(1); return;
     case 'back': go(-1); return;
-    case 'first': C.i = 0; renderCook(); speak(scaled(r).steps[0]); return;
-    case 'again': speak(s); return;
+    case 'first': C.i = 0; renderCook(); speak(stepSpeech(scaled(r), 0)); return;
+    case 'again': speak(stepSpeech(scaled(r), C.i)); return;
     case 'ings': speak(scaled(r).ingredients.map((i) => `${i.name} ${i.qty}`).join('、')); return;
     case 'video': videoId(r) ? playStep() : speak('このレシピには動画がありません'); return;
     case 'timer': {
@@ -321,7 +321,7 @@ function renderCook() {
         <div class="row between"><span class="count">手順 ${C.i + 1} / ${n}</span><button class="btn ghost sm cook-ing-toggle" id="gFold"><i class="ti ti-list"></i>${C.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${r.steps.map((_, k) => `<span class="${k <= C.i ? 'on' : ''}"></span>`).join('')}</div>
         <div class="g-stage">${img ? `<img class="cook-img" src="${esc(img)}" alt="">` : ''}<div class="g-side">
-        <div class="txt" aria-live="polite">${esc(s)}</div>
+        <div class="txt" aria-live="polite">${stepWithAmounts(s, stepAmounts(q)[C.i], esc)}</div>
         <div class="row gap8 wrap" style="margin:0 0 10px"><button class="btn line sm" id="gSpeak"><i class="ti ti-volume"></i>読み上げる</button><button class="btn soft sm" id="gHush" hidden><i class="ti ti-hand-stop"></i>読み上げを止める</button>
         ${videoId(r) ? `<button class="btn line sm" id="gPlay"><i class="ti ti-player-play"></i>${at != null ? 'この場面を動画で見る' : '動画を見る'}</button>` : ''}</div>
         ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === key(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div><p class="hint" style="margin:0 0 8px">タイマーは、この画面を開いているあいだだけ鳴ります</p>` : ''}
@@ -335,7 +335,7 @@ function renderCook() {
   $('#gPrev').onclick = () => go(-1);
   if ($('#gNext')) $('#gNext').onclick = () => go(1);
   if ($('#gVoice')) $('#gVoice').onclick = () => { if (V.on) { voiceOff(); renderCook(); } else voiceOn(); };
-  $('#gSpeak').onclick = () => speak(s);
+  $('#gSpeak').onclick = () => speak(stepSpeech(q, C.i));
   $('#gHush').onclick = hush;
   talkState();
   if ($('#gEnd')) $('#gEnd').onclick = back;

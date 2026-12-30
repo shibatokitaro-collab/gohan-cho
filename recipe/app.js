@@ -705,10 +705,10 @@ function stepImgUrl(r, i) { const p = stepImgs(r)[i]; return p ? S.photoUrls[p] 
 // v2 = 場面の探し方を見直したあとの位置（それより前のものは探し直す）
 function stepTime(r, i) { const x = r.step_times; if (!r.video_id || !x || x.h !== stepsKey(r) || !(x.v >= 2)) return null; const t = x.t?.[i]; return Number.isFinite(t) ? t : null; }
 function stepsHtml(r) {
-  const q = scaled(r);
+  const q = scaled(r), am = stepAmounts(q);
   return (r.steps || []).map((s, i) => {
     const img = stepImgUrl(r, i), t = stepTime(r, i);
-    return `<li>${img ? `<img class="step-img" src="${esc(img)}" alt="" loading="lazy">` : ''}<div>${esc(q.steps[i])}${t != null ? ` <button class="step-vid" data-vt="${t}"><i class="ti ti-player-play"></i>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</button>` : ''}</div></li>`;
+    return `<li>${img ? `<img class="step-img" src="${esc(img)}" alt="" loading="lazy">` : ''}<div>${stepWithAmounts(q.steps[i], am[i], esc)}${t != null ? ` <button class="step-vid" data-vt="${t}"><i class="ti ti-player-play"></i>${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</button>` : ''}</div></li>`;
   }).join('') || '<p class="muted small">手順が入っていません</p>';
 }
 // YouTube のレシピで 動画の場面がまだなければ AI に探してもらう（1レシピ1回）
@@ -1485,7 +1485,7 @@ function renderCook() {
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
         <div class="k-stage"><div class="k-media">${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button><button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}</div><div class="k-side">
-        <div class="txt" aria-live="polite">${esc(s)}</div>
+        <div class="txt" aria-live="polite">${stepWithAmounts(s, stepAmounts(q)[K.i], esc)}</div>
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
         ${durs.length ? `<div class="row gap8 wrap" style="margin-bottom:10px">${durs.map((d) => { const on = T.list.some((x) => x.key === stepKey(d)); return `<button class="btn ${on ? 'line' : 'soft'}" data-tset="${d}"><i class="ti ti-alarm${on ? '-off' : ''}"></i>${on ? `${durLabel(d)}を止める` : `タイマー ${durLabel(d)}`}</button>`; }).join('')}</div>` : ''}
@@ -1500,7 +1500,7 @@ function renderCook() {
   $('#kPrev').onclick = () => go(-1);
   if ($('#kNext')) $('#kNext').onclick = () => go(1);
   if ($('#kDone')) $('#kDone').onclick = () => { const id = K.r.id; closeCook(); openCookForm(id); };
-  $('#kSpeak').onclick = () => speak(s);
+  $('#kSpeak').onclick = () => speak(stepSpeech(q, K.i));
   if ($('#kVideo')) $('#kVideo').onclick = () => (K.video ? hideVideo() : showVideo());
   if ($('#kVoice')) $('#kVoice').onclick = () => (K.voice ? voiceOff() : voiceOn());
   $('#kHush').onclick = () => { hush(); if (K.voice && !K.rec) listen(); };
@@ -1529,7 +1529,7 @@ function go(d) {
   if (to === K.i) { if (d > 0) speak('最後の手順です'); return; }
   K.i = to;
   K.video = false;                      // 動画は頼まれたときだけ。次の手順では 絵と読み上げに戻る
-  if (K.voice) speak(scaled(K.r).steps[K.i]);
+  if (K.voice) speak(stepSpeech(scaled(K.r), K.i));
   renderCook();
 }
 // 動画は「動画で見る」ボタンか「動画見せて」と言ったときだけ、その手順の場面の頭から流す
@@ -1658,7 +1658,7 @@ function speak(text) {
 function voiceOn() {
   if (!SR) { toast('この端末では音声操作が使えません'); return; }
   K.voice = true; renderCook();
-  speak(`音声操作をはじめます。手順${K.i + 1}。${scaled(K.r).steps[K.i]}`);
+  speak(`音声操作をはじめます。手順${K.i + 1}。${stepSpeech(scaled(K.r), K.i)}`);
 }
 function voiceOff() {
   K.voice = false; hush();
@@ -1725,10 +1725,10 @@ function command(alts) {
     case 'video': showVideo(); return;
     case 'videoOff': hideVideo(); return;
     case 'ings': speak((scaled(K.r).ingredients || []).map((i) => `${i.name} ${i.qty}`).join('、')); return;
-    case 'first': K.i = 0; K.video = false; renderCook(); speak(steps[0]); return;
+    case 'first': K.i = 0; K.video = false; renderCook(); speak(stepSpeech(scaled(K.r), 0)); return;
     case 'next': go(1); return;
     case 'back': go(-1); return;
-    case 'again': speak(steps[K.i]); return;
+    case 'again': speak(stepSpeech(scaled(K.r), K.i)); return;
     case 'end': speak('料理モードを終わります'); setTimeout(closeCook, 1200); return;
     case 'ask': askVoice(alts[0]); return;      // 操作でなければ 会話として AI に聞く
   }

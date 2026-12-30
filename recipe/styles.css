@@ -534,3 +534,7 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .arr-row i{color:var(--green);flex:none}
 .arr-row input{width:100%;min-height:46px;border-radius:var(--r-sm);border:1.5px solid var(--line);background:var(--card);padding:10px 12px;outline:none;font-weight:400}
 .arr-row input:focus{border-color:var(--green)}
+/* 作り方の文に添える分量 */
+.amt{display:inline-block;max-width:100%;line-height:1.35;margin:0 2px;padding:1px 6px;border-radius:7px;background:var(--green-soft);color:var(--green-ink);font-size:.86em;font-weight:700}
+.amt-list>span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.amt-list{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--green-soft);color:var(--green-ink);font-size:.86em;line-height:1.5}
