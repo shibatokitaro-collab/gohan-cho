@@ -641,7 +641,7 @@ function openRecipe(id) {
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
-    ${r.status !== 'inbox' && (r.steps || []).length ? '<button class="btn line block" id="dArr" style="margin-top:14px"><i class="ti ti-wand"></i>アレンジ版を作る</button>' : ''}
+    ${r.status !== 'inbox' && (r.steps || []).length ? '<div class="btn-pair" style="margin-top:14px"><button class="btn line" id="dPair"><i class="ti ti-tools-kitchen-2"></i>合うものを聞く</button><button class="btn line" id="dArr"><i class="ti ti-wand"></i>アレンジする</button></div>' : ''}
     ${r.status === 'inbox' ? `<div class="btn-pair" style="margin-top:16px"><button class="btn line" id="dSkip">見送る</button><button class="btn primary" id="dWant"><i class="ti ti-bookmark-plus"></i>作りたいに入れる</button></div>` : `
     <div class="section-h">作った記録</div>
     ${cooks.map((c) => `<div class="cookrec">
@@ -676,6 +676,7 @@ function openRecipe(id) {
   const refreshBadge = () => { const t = $('#sheet .d-badges'); if (t) t.innerHTML = badgesHtml(recipeById(id)); };
   if ($('#dAgain')) $('#dAgain').onclick = async (e) => { const b = e.currentTarget, on = !recipeById(id).again; flip(b, on, 'また作りたい！', 'また作りたい'); await setRecipe(id, { again: on }, on ? '「また作りたい」に入れました' : '「また作りたい」を外しました'); refreshBadge(); };
   if ($('#dArr')) $('#dArr').onclick = () => openArrange(r);
+  if ($('#dPair')) $('#dPair').onclick = () => openPair(r);
   if ($('#dDraw')) $('#dDraw').onclick = () => gptArt(r);
   bindStars(r);
   if ($('#dCover')) $('#dCover').onclick = () => pickCover(r);
@@ -1027,10 +1028,17 @@ function openAdd(prefill = '') {
   $('#aOwn').onclick = () => openEdit({ title: '', ingredients: [], steps: [], source: 'own' });
   if (url && prefill) setTimeout(go, 150);
 }
+function pickDraft(list, title, note) {
+  openSheet(`<div class="sheet-title"><h2>${esc(title)}</h2>${closeBtn}</div>
+    <p class="muted small">${esc(note)}保存したいものを開いてください。</p>
+    <div class="stack">${list.map((x, i) => `<button class="rcard" data-pick="${i}"><div class="thumb"><i class="ti ti-bowl-chopsticks"></i></div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">${esc(x.why || '')}</div></div><i class="ti ti-chevron-right muted"></i></button>`).join('')}</div>`, { type: 'add' });
+  $$('[data-pick]').forEach((b) => b.onclick = () => openEdit(list[b.dataset.pick]));
+}
 async function runImport(body) {
   // 決まった形の文章なら AI に頼まず そのまま読む（分量を読みちがえない）
-  const direct = body.text && !body.url && !body.images ? parseRecipeText(body.text) : null;
-  if (direct) { openEdit({ source: 'own', ...direct, from: body.from }); return; }
+  const direct = body.text && !body.url && !body.images ? parseRecipeTexts(body.text) : [];
+  if (direct.length === 1) { openEdit({ source: 'own', ...direct[0], from: body.from }); return; }
+  if (direct.length) { pickDraft(direct.map((x) => ({ source: 'own', ...x, from: body.from })), 'どれを入れますか？', '答えに、いくつかのレシピが入っていました。'); return; }
   openSheet(loadingHtml('読み取っています', body.url && /youtu/.test(body.url) ? 'AI が動画を見て、材料と手順を書き出しています' : 'AI が材料と手順を書き出しています'), { type: 'add' });
   try {
     const { from, ...ask } = body, res = await ai({ action: 'import', ...ask });
@@ -1038,22 +1046,111 @@ async function runImport(body) {
       openSheet(`<div class="sheet-title"><h2>読み取れませんでした</h2>${closeBtn}</div>
         <p>${esc(res.error || (res.kind === 'none' ? '料理が見つからない内容のようです。' : 'レシピを読み取れませんでした。'))}</p>
         <button class="btn primary block" id="aBack">ほかの入れ方にする</button>`, { type: 'add' });
-      $('#aBack').onclick = () => (recipeById(body.from) ? openArrange(recipeById(body.from)) : openAdd()); return;
+      $('#aBack').onclick = () => (askOf(body.from) ? askOf(body.from).open() : openAdd()); return;
     }
-    const base = { source: res.source, source_url: res.source_url, video_id: res.video_id, creator: res.creator, thumb_url: res.thumb_url, from, ...(from && recipeById(from) ? { memo: `「${recipeById(from).title}」のアレンジ` } : {}) };
+    const base = { source: res.source, source_url: res.source_url, video_id: res.video_id, creator: res.creator, thumb_url: res.thumb_url, from, ...(askOf(from) ? { memo: `「${askOf(from).r.title}」${askOf(from).pair ? 'に合わせて' : 'のアレンジ'}` } : {}) };
     if (res.recipes.length === 1) { openEdit({ ...base, ...res.recipes[0] }); return; }
-    openSheet(`<div class="sheet-title"><h2>${res.kind === 'eat' ? '家で作れそうなもの' : 'どれを入れますか？'}</h2>${closeBtn}</div>
-      <p class="muted small">${res.kind === 'eat' ? '動画で食べていたものを、家で作るレシピにしました。' : '動画にいくつかの料理が出てきました。'}保存したいものを開いてください。</p>
-      <div class="stack">${res.recipes.map((x, i) => `<button class="rcard" data-pick="${i}"><div class="thumb"><i class="ti ti-bowl-chopsticks"></i></div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">${esc(x.why || '')}</div></div><i class="ti ti-chevron-right muted"></i></button>`).join('')}</div>`, { type: 'add' });
-    $$('[data-pick]').forEach((b) => b.onclick = () => openEdit({ ...base, ...res.recipes[b.dataset.pick] }));
+    pickDraft(res.recipes.map((x) => ({ ...base, ...x })), res.kind === 'eat' ? '家で作れそうなもの' : 'どれを入れますか？', res.kind === 'eat' ? '動画で食べていたものを、家で作るレシピにしました。' : '動画にいくつかの料理が出てきました。');
   } catch (err) {
     openSheet(`<div class="sheet-title"><h2>うまくいきませんでした</h2>${closeBtn}</div><p class="err">${esc(err.message)}</p>
       <button class="btn primary block" id="aBack">もどる</button>`, { type: 'add' });
-    $('#aBack').onclick = () => (recipeById(body.from) ? openArrange(recipeById(body.from)) : openAdd(body.url || ''));
+    $('#aBack').onclick = () => (askOf(body.from) ? askOf(body.from).open() : openAdd(body.url || ''));
   }
 }
 
-/* ---------- アレンジ版（頼む文を作る → ChatGPT → 答えを貼る → 新しいレシピ） ---------- */
+/* ---------- 自分の AI に頼む（頼む文を作る → ChatGPT など → 答えを貼る → 新しいレシピ） ---------- */
+// q があるものは 頼む文を入力済みで開ける。ないものは コピーした文を貼り付けてもらう
+const AIS = { chatgpt: { n: 'ChatGPT', url: 'https://chatgpt.com/', q: 'https://chatgpt.com/?q=' }, claude: { n: 'Claude', url: 'https://claude.ai/new', q: 'https://claude.ai/new?q=' }, gemini: { n: 'Gemini', url: 'https://gemini.google.com/app' } };
+const myAI = () => AIS[localStorage.getItem('recipe-ai-app')] || AIS.chatgpt;
+const pairKey = (id) => 'pair:' + id;
+// 書きかけの目印（レシピの id、または pair:id）から、元のレシピと開き直し方を出す
+function askOf(key) {
+  if (!key) return null;
+  const pair = String(key).startsWith('pair:'), r = recipeById(pair ? String(key).slice(5) : key);
+  return r ? { r, pair, open: () => (pair ? openPair(r) : openArrange(r)) } : null;
+}
+const pickChips = (list, on, attr) => `<div class="chips">${list.map((w, i) => `<button type="button" class="chip pick ${on.includes(w) ? 'on' : ''}" data-${attr}="${i}" aria-pressed="${on.includes(w)}">${esc(w)}</button>`).join('')}</div>`;
+function askHtml(a, answerHint) {
+  const m = myAI();
+  return `<div class="section-h">2. AIに頼む</div>
+      <div class="seg" style="margin-bottom:10px">${Object.entries(AIS).map(([k, v]) => `<button type="button" data-ai="${k}" class="${v === m ? 'on' : ''}" aria-pressed="${v === m}">${v.n}</button>`).join('')}</div>
+      <p class="hint" id="arHow" style="margin-top:0"></p>
+      <a class="btn primary block" id="arGo" target="_blank" rel="noopener"><i class="ti ti-external-link"></i>${m.n}を開く</a>
+      <details style="margin-top:10px"><summary class="small muted">頼む文を見る</summary><pre class="gpt-prompt" id="arText"></pre></details>
+      <div class="section-h">3. 答えを貼り付ける</div>
+      <p class="hint" style="margin-top:0">${answerHint}</p>
+      <label class="field"><textarea id="arAns" aria-label="AIの答え" style="min-height:120px" placeholder="料理名：…">${esc(a.answer)}</textarea></label>
+      <div class="btn-pair" style="margin-top:10px"><button class="btn line" id="arPaste"><i class="ti ti-clipboard"></i>貼り付け</button><button class="btn primary" id="arRead"><i class="ti ti-check"></i>レシピにする</button></div>`;
+}
+// 戻り値の sync() は 書いた内容が変わるたびに呼ぶ（頼む文とリンクを作り直して 端末に残す）
+function bindAsk(key, a, prompt, any, need, render) {
+  const m = myAI();
+  const sync = () => {
+    const p = prompt(), q = encodeURIComponent(p), fill = m.q && q.length <= 14000;   // 長すぎるリンクは開けないことがあるので 貼り付けてもらう
+    arrStore(key, any() || a.answer ? a : null);
+    $('#arText').textContent = p; $('#arGo').href = fill ? m.q + q : m.url;
+    $('#arHow').textContent = fill ? '頼む文は入力済みで開きます。入っていなければ、貼り付けて送ってください（コピー済みです）' : `押すと頼む文がコピーされます。${m.n}に貼り付けて送ってください`;
+  };
+  $$('[data-ai]').forEach((b) => b.onclick = () => { localStorage.setItem('recipe-ai-app', b.dataset.ai); render(); });
+  $('#arAns').oninput = (e) => { a.answer = e.target.value; sync(); };
+  $('#arGo').onclick = (e) => {
+    if (need && !any()) { e.preventDefault(); toast(need); return; }
+    navigator.clipboard?.writeText(prompt()).catch(() => {});
+  };
+  $('#arPaste').onclick = async () => { try { a.answer = await navigator.clipboard.readText(); $('#arAns').value = a.answer; sync(); } catch { $('#arAns').focus(); toast('長押しして「ペースト」してください'); } };
+  $('#arRead').onclick = () => {
+    const t = a.answer.trim(); if (!t) { $('#arAns').focus(); toast('AIの答えを貼り付けてください'); return; }
+    if (/【お願い】[\s\S]*【(元のレシピ|合わせる料理)】/.test(t)) { toast('これは頼む文です。AIの答えのほうをコピーしてください', null, null, 5000); return; }
+    runImport({ text: t, from: key });
+  };
+  sync();
+  return sync;
+}
+
+/* ---------- 合うものを聞く（献立のもう一品） ---------- */
+const PAIR_KIND = ['副菜', '汁物', 'サラダ', 'もう一品おかず', 'ご飯もの・麺', 'デザート'];
+const PAIR_WISH = ['さっぱり', '野菜たっぷり', '10分以内', '火を使わない', '作り置きできる', '洗い物を少なく'];
+function pairPrompt(r, a) {
+  const serv = scaled(r).servings || '2人分', others = S.recipes.filter((x) => x.id !== r.id && /^(want|made)$/.test(x.status) && !S.hidden.has(x.id)).map((x) => x.title).slice(0, 60);
+  return [
+    `「${r.title}」と一緒に食べる献立を考えています。合うものを教えてください。`, '',
+    '【ほしいもの】', ...(a.kind.length ? a.kind.map((k) => `・${k}`) : ['・合うものなら何でも']),
+    ...(a.wish.length || a.note.trim() ? ['', '【希望】', ...a.wish.map((w) => `・${w}`), ...(a.note.trim() ? [`・${a.note.trim()}`] : [])] : []),
+    ...(a.have && S.pantry.length ? ['', '【家にあるもの】（なるべく使う）', S.pantry.map((p) => p.name).join('、')] : []),
+    ...(a.own && others.length ? ['', '【うちのレシピ帖にある料理】（合うものがあれば候補に入れて「うちのレシピ」と書く）', others.join('、')] : []),
+    '', '【お願い】',
+    '・まず候補を3つ、番号をつけて、料理名・合う理由・だいたいの時間を1〜2行ずつで教えてください。',
+    '・味つけ、食感、使う食材、使うコンロや道具が、合わせる料理となるべく重ならないようにする。家の台所で作れるものにする。',
+    `・そのあと私が番号で選んだら、そのレシピ（${serv}）を、次の形のまま1つのコードブロックに入れて書いてください（アプリに貼り付けるため）。見出しの言葉は変えない。材料は1行に1つ「・名前｜分量」、合わせ調味料は「・名前｜分量｜A」。`,
+    '', '料理名：', '何人分：', '時間：◯分', '材料：', '・材料名｜分量', '作り方：', '1. （1〜2文。火加減と時間、使う調味料の分量も書く）', 'コツ：', 'タグ：（3つまで、「、」で区切る）', `合わせる料理：${r.title}`,
+    '', '【合わせる料理】', r.title, `材料：${uniq((r.ingredients || []).map((i) => i.name)).join('、')}`, ...(r.minutes ? [`時間：${r.minutes}分`] : []),
+  ].join('\n');
+}
+function openPair(r) {
+  const key = pairKey(r.id), a = { kind: [], wish: [], note: '', have: false, own: false, answer: '', ...(arrStore(key) || {}) };
+  const any = () => a.kind.length || a.wish.length || a.note.trim() || a.have || a.own;
+  const render = () => {
+    const st = S.sheetCtx?.type === 'pair' ? $('#sheetBody').scrollTop : 0;
+    openSheet(`<div class="sheet-title"><h2>合うものを聞く</h2>${closeBtn}</div>
+      <p class="muted" style="margin-top:-6px">${esc(r.title)}（${esc(scaled(r).servings || '')}）</p>
+      <div class="section-h">1. 何がほしい？</div>
+      <p class="hint" style="margin-top:0">選ばなければ、合うものを何でも聞きます</p>
+      ${pickChips(PAIR_KIND, a.kind, 'pk')}
+      <div style="margin-top:14px">${pickChips(PAIR_WISH, a.wish, 'pw')}</div>
+      <div class="chips" style="margin-top:14px">${S.pantry.length ? `<button type="button" class="chip pick ${a.have ? 'on' : ''}" data-pt="have" aria-pressed="${a.have}"><i class="ti ti-fridge"></i>家にあるものを使う</button>` : ''}<button type="button" class="chip pick ${a.own ? 'on' : ''}" data-pt="own" aria-pressed="${a.own}"><i class="ti ti-book"></i>うちのレシピからも選ぶ</button></div>
+      <label class="field" style="margin-top:14px"><span>ほかの希望</span><textarea id="arNote" placeholder="例：トマトを使いたい 子どもも食べる">${esc(a.note)}</textarea></label>
+      ${askHtml(a, '候補から番号で選ぶと、AIがレシピを書いてくれます。それをコピーして貼り付けると、レシピに保存できます')}`, { type: 'pair' });
+    $('#sheetBody').scrollTop = st;
+    const sync = bindAsk(key, a, () => pairPrompt(r, a), any, '', render);
+    const tog = (attr, list, k) => $$(`[data-${attr}]`).forEach((b) => b.onclick = () => { const w = list[b.dataset[attr]]; a[k] = a[k].includes(w) ? a[k].filter((x) => x !== w) : [...a[k], w]; render(); });
+    tog('pk', PAIR_KIND, 'kind'); tog('pw', PAIR_WISH, 'wish');
+    $$('[data-pt]').forEach((b) => b.onclick = () => { a[b.dataset.pt] = !a[b.dataset.pt]; render(); });
+    $('#arNote').oninput = (e) => { a.note = e.target.value; sync(); };
+  };
+  render();
+}
+
+/* ---------- アレンジ版 ---------- */
 const ARR_WISH = ['ヘルシーに', 'がっつり', '野菜を増やす', '辛めに', '辛くしない', 'もっと時短', 'レンジだけで', '洗い物を少なく'];
 // ChatGPT に行っているあいだにアプリが閉じても残るように、書いたことは端末に置く
 const arrStore = (id, v) => { try { const a = JSON.parse(localStorage.getItem('recipe-arrange')) || {}; if (v === undefined) return a[id]; if (v) a[id] = v; else delete a[id]; localStorage.setItem('recipe-arrange', JSON.stringify(a)); } catch { /* 残せなくても使える */ } return undefined; };
@@ -1082,23 +1179,11 @@ function openArrange(r) {
       <p class="hint" style="margin-top:0">変えたい食材を押して、代わりの食材を書いてください</p>
       <div class="chips">${list.map((n, i) => `<button type="button" class="chip pick ${a.swap.some((x) => x.from === n) ? 'on' : ''}" data-as="${i}" aria-pressed="${a.swap.some((x) => x.from === n)}">${esc(n)}</button>`).join('')}</div>
       ${a.swap.map((x, i) => `<label class="arr-row"><span>${esc(x.from)}<i class="ti ti-arrow-right"></i></span><input data-at="${i}" value="${esc(x.to)}" placeholder="空なら抜く"></label>`).join('')}
-      <div class="chips" style="margin-top:16px">${ARR_WISH.map((w, i) => `<button type="button" class="chip pick ${a.wish.includes(w) ? 'on' : ''}" data-aw="${i}" aria-pressed="${a.wish.includes(w)}">${w}</button>`).join('')}</div>
+      <div style="margin-top:16px">${pickChips(ARR_WISH, a.wish, 'aw')}</div>
       <label class="field" style="margin-top:14px"><span>ほかの希望</span><textarea id="arNote" placeholder="例：和風にしたい 卵が余っているので使いたい">${esc(a.note)}</textarea></label>
-      <div class="section-h">2. ChatGPTに頼む</div>
-      <p class="hint" id="arHow" style="margin-top:0"></p>
-      <a class="btn primary block" id="arGo" target="_blank" rel="noopener"><i class="ti ti-brand-openai"></i>ChatGPTを開く</a>
-      <details style="margin-top:10px"><summary class="small muted">頼む文を見る</summary><pre class="gpt-prompt" id="arText"></pre></details>
-      <div class="section-h">3. 答えを貼り付ける</div>
-      <p class="hint" style="margin-top:0">ChatGPTの答えをコピーして、ここに貼り付けてください</p>
-      <label class="field"><textarea id="arAns" aria-label="ChatGPTの答え" style="min-height:120px" placeholder="料理名：…">${esc(a.answer)}</textarea></label>
-      <div class="btn-pair" style="margin-top:10px"><button class="btn line" id="arPaste"><i class="ti ti-clipboard"></i>貼り付け</button><button class="btn primary" id="arRead"><i class="ti ti-check"></i>レシピにする</button></div>`, { type: 'arrange' });
+      ${askHtml(a, 'AIの答えをコピーして、ここに貼り付けてください')}`, { type: 'arrange' });
     $('#sheetBody').scrollTop = st;
-    const sync = () => {
-      const p = arrangePrompt(r, a), q = encodeURIComponent(p), long = q.length > 14000;   // 長すぎるリンクは開けないことがあるので 貼り付けてもらう
-      arrStore(r.id, any() || a.answer ? a : null);
-      $('#arText').textContent = p; $('#arGo').href = long ? 'https://chatgpt.com/' : `https://chatgpt.com/?q=${q}`;
-      $('#arHow').textContent = long ? '長いレシピなので、頼む文はコピーされます。ChatGPTに貼り付けて送ってください' : '頼む文は入力済みで開きます。入っていなければ、貼り付けて送ってください（コピー済みです）';
-    };
+    const sync = bindAsk(r.id, a, () => arrangePrompt(r, a), any, '変えたい食材か希望を、1つ入れてください', render);
     $$('[data-as]').forEach((b) => b.onclick = () => {
       const n = list[b.dataset.as], k = a.swap.findIndex((x) => x.from === n);
       if (k >= 0) a.swap.splice(k, 1); else a.swap.push({ from: n, to: '' });
@@ -1107,18 +1192,6 @@ function openArrange(r) {
     $$('[data-at]').forEach((i) => i.oninput = () => { a.swap[i.dataset.at].to = i.value; sync(); });
     $$('[data-aw]').forEach((b) => b.onclick = () => { const w = ARR_WISH[b.dataset.aw]; a.wish = a.wish.includes(w) ? a.wish.filter((x) => x !== w) : [...a.wish, w]; render(); });
     $('#arNote').oninput = (e) => { a.note = e.target.value; sync(); };
-    $('#arAns').oninput = (e) => { a.answer = e.target.value; sync(); };
-    $('#arGo').onclick = (e) => {
-      if (!any()) { e.preventDefault(); toast('変えたい食材か希望を、1つ入れてください'); return; }
-      navigator.clipboard?.writeText(arrangePrompt(r, a)).catch(() => {});
-    };
-    $('#arPaste').onclick = async () => { try { a.answer = await navigator.clipboard.readText(); $('#arAns').value = a.answer; sync(); } catch { $('#arAns').focus(); toast('長押しして「ペースト」してください'); } };
-    $('#arRead').onclick = () => {
-      const t = a.answer.trim(); if (!t) { $('#arAns').focus(); toast('ChatGPTの答えを貼り付けてください'); return; }
-      if (t === arrangePrompt(r, a).trim() || /【お願い】[\s\S]*【元のレシピ】/.test(t)) { toast('これは頼む文です。ChatGPTの答えのほうをコピーしてください', null, null, 5000); return; }
-      runImport({ text: t, from: r.id });
-    };
-    sync();
   };
   render();
 }

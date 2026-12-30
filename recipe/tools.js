@@ -127,10 +127,11 @@ function recipeText(r) {
 function parseRecipeText(text) {
   let t = digits(String(text ?? '').normalize('NFC')).replace(/\r/g, '');
   const fence = [...t.matchAll(/```[^\n]*\n([\s\S]*?)(?:```|$)/g)].map((m) => m[1]).find((x) => /料理名/.test(x)); if (fence) t = fence;
-  const KEY = /^(料理名|何人分|人数|時間|調理時間|材料|作り方|手順|コツ|ポイント|タグ|変えたところ|アレンジ元)\s*(?:[（(][^）)]*[）)])?\s*(?:[:：]\s*(.*))?$/;
+  const KEY = /^(料理名|何人分|人数|時間|調理時間|材料|作り方|手順|コツ|ポイント|タグ|変えたところ|アレンジ元|合わせる料理)\s*(?:[（(][^）)]*[）)])?\s*(?:[:：]\s*(.*))?$/;
   const NAME = { 人数: '何人分', 調理時間: '時間', 手順: '作り方', ポイント: 'コツ' };
   const got = {}; let cur = null;
   for (const raw of t.split('\n')) {
+    if (/^\s*```/.test(raw)) { cur = null; continue; }
     const line = raw.replace(/\*\*|__|`/g, '').replace(/^\s*(?:#+|>)\s*/, '').trim(); if (!line) continue;
     const m = line.match(KEY);
     if (m) { cur = NAME[m[1]] || m[1]; if (cur === '料理名' && got[cur]) break; got[cur] = m[2] ? [m[2].trim()] : []; continue; }
@@ -151,12 +152,17 @@ function parseRecipeText(text) {
   }
   const title = join('料理名').replace(/^「(.*)」$/, '$1');
   if (!title || !ingredients.length || !steps.filter(Boolean).length) return null;
-  const sec = durations(join('時間'))[0], from = join('アレンジ元').replace(/^「(.*)」$/, '$1'), what = join('変えたところ');
+  const sec = durations(join('時間'))[0], from = join('アレンジ元').replace(/^「(.*)」$/, '$1'), what = join('変えたところ'), pair = join('合わせる料理').replace(/^「(.*)」$/, '$1');
   const tags = join('タグ').split(/[\s　、,・]+/).map((x) => x.replace(/^#/, '')).filter(Boolean).slice(0, 5);
   return {
     title, servings: join('何人分'), minutes: sec ? Math.max(1, Math.round(sec / 60)) : null, ingredients, steps: steps.filter(Boolean), tips: join('コツ'),
-    tags: from ? [...new Set([...tags, 'アレンジ'])] : tags, memo: [from && `「${from}」のアレンジ`, what && `変えたところ：${what}`].filter(Boolean).join('\n'),
+    tags: from ? [...new Set([...tags, 'アレンジ'])] : tags, memo: [from && `「${from}」のアレンジ`, what && `変えたところ：${what}`, pair && `「${pair}」に合わせて`].filter(Boolean).join('\n'),
   };
+}
+
+// 1つの答えに いくつかのレシピが入っているとき
+function parseRecipeTexts(text) {
+  return String(text ?? '').split(/^(?=[^\n]{0,6}料理名\s*[*_]*\s*[:：])/m).map(parseRecipeText).filter(Boolean).slice(0, 6);
 }
 
 /* ---------- 声の指示 ---------- */
