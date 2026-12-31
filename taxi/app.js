@@ -147,7 +147,7 @@ function vToday() {
   const noAmt = rs.filter(r => r.off && r.amt == null).length;
   return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
-  <div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
+  <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
   ${cur ? `<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
@@ -155,9 +155,9 @@ function vToday() {
   <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
   <section class="row"><div><h2>本日売上</h2><p class="num">${y == null ? '0' : yen(y)}<small>円</small></p>${d.sales == null && noAmt ? `<p class="sub">金額未入力 ${noAmt}回</p>` : ''}</div>
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
-  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${d.end ? '本日の記録を修正' : '営業終了'}</button></section>
-  <section>${goalBox(monthOf(k), s)}</section>
-  <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section>`;
+  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${d.end ? '本日の記録を修正' : '営業終了'}</button></section></div>
+  <div><section>${goalBox(monthOf(k), s)}</section>
+  <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section></div></div>`;
 }
 function goalBox(m, s) {
   const name = `${+m.slice(5)}月目標`;
@@ -333,21 +333,21 @@ function vDash() {
   const ar = {}; rs.forEach(r => { if (r.from) { const a = ar[r.from.split(' ')[0]] ||= [0, 0]; a[0] += r.amt; a[1]++; } });
   const area = Object.entries(ar).map(([a, v]) => [a, v[0], `${v[1]}回`]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return `${monthNav(m, s)}
-  <div class="hero light"><div class="row"><h2>売上</h2><button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
+  <div class="cols"><div><div class="hero light"><div class="row"><h2>売上</h2><button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
   <div class="lead">${pct == null ? '' : ring(pct)}<div><p class="big">${yen(s.sales)}<small>円</small></p>${s.goal ? `<p class="sub">目標 ${yen(s.goal.yen)}円</p>${paceNote(s)}` : ''}</div></div>
   ${s.goal ? `<div class="trio"><div><p class="sub">${s.rest > 0 ? '残額' : '超過'}</p><b>${yen(Math.abs(s.rest))}<small>円</small></b></div><div><p class="sub">残日数</p><b>${s.left}<small>日</small></b></div><div><p class="sub">必要日額</p><b>${s.pace ? `${yen(s.pace)}<small>円</small>` : '－'}</b></div></div>` : '<p class="sub">目標を設定すると、達成率と必要日額を表示</p>'}
   <figure>${burnup(s)}${hint('グラフの日付を押すと、その日を表示')}</figure></div>
   ${payBox(s)}
   <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${tile('回単価', perRide, yen, '円')}</div>
-  <button class="btn wide mapbtn" data-act="map">動線地図</button>
-  ${insightBox()}
+  <button class="btn wide mapbtn" data-act="map">動線地図</button></div>
+  <div>${insightBox()}
   <section class="panel"><h2>6か月推移</h2><fieldset class="seg tight">${Object.entries(METRICS).map(([k, [t]]) => `<label><input type="radio" name="mt" data-metric="${k}" ${k === metric ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
   <div class="months" role="img" aria-label="${mt}の6か月推移">${six.map(([k, q], i) => `<div class="${k === m ? 'now' : ''}"><div class="col">${metric === 'sales' && q.goal && vals[i] ? `<u style="bottom:${q.goal.yen / top * 100}%"></u>` : ''}${vals[i] ? `<b style="bottom:${vals[i] / top * 100}%">${mfmt(vals[i])}</b><i style="height:${vals[i] / top * 100}%"></i>` : ''}</div><span>${+k.slice(5)}月</span></div>`).join('')}</div>
   <p class="sub">単位 ${unit}${metric === 'sales' && six.some(([, q]) => q.goal) ? '、横線は目標' : ''}</p></section>
   <section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>
   <section class="panel"><h2>時間帯別売上</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${yen(hr[h])}円　${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint('乗車時刻で集計、棒を押すと金額を表示')}</figure>` : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>
   ${area.length ? `<section class="panel"><h2>乗車地別売上</h2>${hbars(area, v => yen(v) + '円')}</section>` : ''}
-  <section class="panel"><h2>乗車方法別売上</h2>${how.length ? hbars(how, v => yen(v) + '円') : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>`;
+  <section class="panel"><h2>乗車方法別売上</h2>${how.length ? hbars(how, v => yen(v) + '円') : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section></div></div>`;
 }
 function vMonth() {
   const m = shown || monthOf(today()), s = summary(m);
@@ -358,11 +358,11 @@ function vMonth() {
     return `<li><button data-day="${k}"><span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${md(k)}（${WD[w]}）</span><span class="sub">${esc(info)}</span>${y != null ? `<strong>${yen(y)}円</strong>` : '<strong class="none">－</strong>'}</button></li>`;
   }).join('');
   return `${monthNav(m, s)}
-  <section class="panel light"><h2>売上</h2><figure>${burnup(s)}${hint("グラフの日付を押すと、その日を表示")}</figure></section>
+  <div class="cols"><div><section class="panel light"><h2>売上</h2><figure>${burnup(s)}${hint("グラフの日付を押すと、その日を表示")}</figure></section>
   <section><h2>月計</h2><dl>${item('売上', yen(s.sales) + '円')}${item('支給額', yen(payOf(s.sales).yen) + '円')}${item('歩合率', payOf(s.sales).rate + '%')}${item('出勤', s.n + '日')}${item('走行', yen(s.km) + 'km')}${item('実車', yen(s.occ) + 'km')}${item('営業時間', s.min ? (s.min / 60).toFixed(1) + '時間' : '－')}${item('休憩', +s.brk.toFixed(1) + '時間')}${item('乗車', s.rides + '回')}${item('チップ', yen(s.tip) + '円')}${item('休日', s.off + '日')}${item('有給', s.paid + '日')}</dl>
   <div class="row" style="margin-top:12px"><p class="sub monthmemo">${esc(S.notes[m] || '月メモなし')}</p><button class="link" data-act="monthnote">月メモ</button></div></section>
-  <section class="stack two" style="margin-top:14px"><button class="btn" data-act="plan">出勤予定</button><button class="btn" data-act="search">記録検索</button></section>
-  <section><div class="row"><h2>日別記録</h2><button class="link" data-act="pick">日付指定</button></div>${rows ? `<ul class="list days">${rows}</ul>` : '<p class="sub">記録なし</p>'}</section>`;
+  <section class="stack two" style="margin-top:14px"><button class="btn" data-act="plan">出勤予定</button><button class="btn" data-act="search">記録検索</button></section></div>
+  <div><section><div class="row"><h2>日別記録</h2><button class="link" data-act="pick">日付指定</button></div>${rows ? `<ul class="list days">${rows}</ul>` : '<p class="sub">記録なし</p>'}</section></div></div>`;
 }
 function vSettings() {
   const c = S.set.close;
