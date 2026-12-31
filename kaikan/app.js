@@ -343,6 +343,7 @@ function buildRoute(W,line){seed=77;const inn=new T.Group,out=new T.Group,A={};c
  {const sh=[];for(const k in addO)for(const o of addO[k]){if(k=='tree'){sh.push([o.x,o.y,.6]);continue}const r=k=='tree'?3:k=='car'||k=='taxi'?1.7:k=='lamp'?.3:.45;sh.push([o.x,o.y,r])}if(sh.length){const g=new T.PlaneGeometry(2,2);g.rotateX(-Math.PI/2);const t=tex(64,64,(c)=>{const q=c.createRadialGradient(32,32,2,32,32,31);q.addColorStop(0,'rgba(30,25,30,.42)');q.addColorStop(1,'rgba(30,25,30,0)');c.fillStyle=q;c.fillRect(0,0,64,64)});const m=new T.InstancedMesh(g,M({map:t,transparent:true,depthWrite:false}),sh.length),X=new T.Matrix4;sh.forEach(([x,y,r],i)=>{X.makeScale(r,1,r);X.setPosition(V3(x,y,.02));m.setMatrixAt(i,X)});m.frustumCulled=false;out.add(m)}}
  for(const k in addO)out.add(k=='tree'?trees(addO[k]):inst(k,addO[k]));
  for(const k in Q)inn.add(meshOf(Q[k].q,Q[k].m));
+ if(out.ent)for(let i=FK.length;i--;)if(FK[i].out&&!FK[i].v&&Math.hypot(FK[i].x-out.ent.x,FK[i].y+out.ent.z)<6.5)FK.splice(i,1);
  return{inn,out,seg,A,addO,FK,MK}}
 
 /* ===== 焼き込んだ光で通路を描く ===== */
