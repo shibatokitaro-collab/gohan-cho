@@ -17,7 +17,13 @@ const C = { id: null, i: 0, done: new Set(), fold: true, wake: null, yomi: null 
 const P = { have: stored('guest-pantry', []).map((x) => (typeof x === 'string' ? { name: x, qty: '' } : x)), shop: stored('guest-shop', []), seq: 0 };
 const isOut = (p) => /^0(?![.\d\/])/.test(p.qty);
 const pantryKeys = () => P.have.filter((p) => !isOut(p)).map((p) => nk(p.name)).filter(Boolean);
-const haveQty = (name) => P.have.find((p) => p.qty && !isOut(p) && nk(p.name) && hasIt(name, [nk(p.name)]))?.qty || '';
+// 材料の名前に いちばん近い「家にあるもの」。玉ねぎと長ねぎは 別のものとして扱う
+function haveItem(name) {
+  const a = nk(name), onion = (s) => /玉ねぎ|玉葱|たまねぎ/.test(s);
+  return P.have.filter((p) => p.qty && !isOut(p) && nk(p.name) && (nk(p.name) === a || a.includes(nk(p.name)) || (a.length > 1 && nk(p.name).includes(a))) && onion(nk(p.name)) === onion(a))
+    .sort((x, y) => (nk(y.name) === a) - (nk(x.name) === a) || nk(y.name).length - nk(x.name).length)[0] || null;
+}
+const haveQty = (name) => haveItem(name)?.qty || '';
 
 // ふたりのアプリにログインしている端末にだけ「戻る」を出す（家族の端末には出ない）
 try { $('#toApp').hidden = !Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { /* 出さないだけ */ }
@@ -90,8 +96,9 @@ function render() {
   const st = history.state || {}, r = st.id && byId(st.id);
   renderList();
   const panel = !r && st.panel, sheet = (!!r && !st.cook) || !!panel, cook = !!r && !!st.cook, now = r ? r.id : panel || null;
+  if (P.used && P.used.id !== now) P.used = null;   // ほかへ移ったら「引きました」の知らせは片づける
   if (panel) renderPanel(panel); else if (sheet) renderDetail(r);
-  if (sheet && shown !== now) $('#sheetBody').scrollTop = 0;
+  if (sheet && (shown !== now || P.used?.fresh)) { $('#sheetBody').scrollTop = 0; if (P.used) P.used.fresh = false; }
   shown = now;
   $('#sheet').hidden = $('#backdrop').hidden = !sheet;
   $('#cook').hidden = !cook;
@@ -152,7 +159,7 @@ function renderDetail(r) {
   const src = r.source === 'youtube' ? ['brand-youtube', '元の動画'] : r.source === 'instagram' ? ['brand-instagram', '元の投稿'] : ['link', '元のページ'];
   $('#sheetBody').innerHTML = `
     <div class="g-back"><button class="btn ghost" id="dClose"><i class="ti ti-chevron-left"></i>一覧に戻る</button></div>
-    <div class="g-cols"><div>
+    ${usedHtml(r)}<div class="g-cols"><div>
     <div class="hero" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ''}">${r.cover ? '' : '<i class="ti ti-bowl-chopsticks"></i>'}</div>
     <div class="d-head"><div class="grow"><h2>${r.hall ? '<i class="ti ti-crown" style="color:var(--gold)" aria-label="殿堂入り"></i> ' : ''}${esc(r.title)}</h2>
       <div class="muted small">${esc([r.minutes && durLabel(r.minutes * 60), r.creator].filter(Boolean).join(' · '))}</div></div>
@@ -165,6 +172,7 @@ function renderDetail(r) {
     <div class="section-h">作り方${stepServ(r, q, esc)}</div>
     <ol class="steps">${q.steps.map((s, i) => `<li>${r.step_images[i] ? `<img class="step-img" src="${esc(r.step_images[i])}" alt="" loading="lazy">` : ''}<div>${stepWithAmounts(s, am[i], esc)}</div></li>`).join('') || '<p class="muted small">手順が入っていません</p>'}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
+    ${!P.used && useUp(q).cut.length ? '<button class="btn soft block" id="dMade" style="margin-top:16px"><i class="ti ti-check"></i>作った（家の材料から引く）</button>' : ''}
     </div></div>
     ${r.steps.length ? '<div class="d-actions"><button class="btn primary" id="dCook"><i class="ti ti-chef-hat"></i>大きい文字で作る</button></div>' : ''}`;
   $('#dClose').onclick = back;
@@ -172,6 +180,8 @@ function renderDetail(r) {
     addShop(missing, r);
     const b = e.currentTarget; b.innerHTML = '<i class="ti ti-check"></i>入れました。買い物リストを見る'; b.onclick = () => open({ panel: 'shop' });
   };
+  if ($('#dMade')) $('#dMade').onclick = () => { if (cooked(r)) { P.used.fresh = false; renderDetail(r); $('#sheetBody').scrollTop = 0; } };
+  if ($('#dUndo')) $('#dUndo').onclick = () => { undoCooked(); renderDetail(r); };
   if ($('#dVideo')) $('#dVideo').onclick = () => open({ id: r.id, video: 0 });
   if ($('#dCook')) $('#dCook').onclick = () => open({ id: r.id, cook: true });
   bindServ($('#sheetBody'), r, () => { const y = $('#sheetBody').scrollTop; renderDetail(r); $('#sheetBody').scrollTop = y; });
@@ -181,7 +191,7 @@ function renderDetail(r) {
 const savePantry = () => store('guest-pantry', P.have), saveShop = () => store('guest-shop', P.shop);
 const splitNames = (t) => String(t).split(/[、,，\s　]+/).map((s) => s.trim()).filter(Boolean);
 // 「玉ねぎ 3個」「卵10個 牛乳」のように書かれた文を、名前と量に分ける
-const UNIT = '(?:個|コ|本|枚|袋|パック|束|玉|丁|株|切れ|缶|匹|尾|片|房|箱|合|杯|人前|人分|つ|斤|膳|食|瓶|kg|g|ml|l|cc)';
+const UNIT = '(?:個|コ|ケ|ヶ|リットル|本|枚|袋|パック|束|玉|丁|株|切れ|缶|匹|尾|片|房|箱|合|杯|人前|人分|つ|斤|膳|食|瓶|kg|g|ml|l|cc)';
 const QTY_ONLY = new RegExp(`^(?:約?(?:\\d+(?:[./]\\d+)?|半|[一二三四五六七八九十]+)${UNIT}(?:半|くらい|ぐらい)?|\\d+(?:[./]\\d+)?|半分|少し|少々|たくさん)$`, 'i');
 const QTY_TAIL = new RegExp(`^(.*[^\\d./])(\\d+(?:[./]\\d+)?${UNIT}(?:くらい|ぐらい)?|半分)$`, 'i');
 function readItems(t) {
@@ -193,7 +203,12 @@ function readItems(t) {
   return out;
 }
 const readQty = (q) => { if (q === '半分') return { n: 0.5, u: '' }; const m = String(q || '').normalize('NFKC').trim().match(/^(\d+(?:\.\d+)?|\d+\/\d+)\s*(\D*)$/); if (!m) return null; const [a, b] = m[1].split('/'); return b === '0' ? null : { n: b ? a / b : Number(a), u: m[2] }; };
-const showQty = (n, u) => `${n === 0.5 && !/^(k?g|ml|l|cc)$/i.test(u) ? '1/2' : Math.round(n * 100) / 100}${u}`;
+const isWeight = (u) => /^(k?g|ml|l|cc|リットル)$/i.test(u);
+function showQty(n, u) {
+  if (isWeight(u)) return `${Math.round(n * 100) / 100}${u}`;
+  const f = [[1 / 4, '1/4'], [1 / 3, '1/3'], [1 / 2, '1/2'], [2 / 3, '2/3'], [3 / 4, '3/4']].find(([v]) => Math.abs(v - n) < 0.02);
+  return `${f ? f[1] : Math.round(n * 10) / 10}${u}`;
+}
 function sumQty(a, b) {
   if (!a || !b) return a || b || '';
   const x = readQty(a), y = readQty(b);
@@ -203,8 +218,44 @@ function sumQty(a, b) {
 function stepQty(q, d) {
   const x = readQty(q); if (!x) return q ? q : d > 0 ? '1' : '';
   const by = /^(g|ml|cc)$/i.test(x.u) ? 50 : /^(kg|l)$/i.test(x.u) ? 0.5 : 1;
-  const n = by === 1 && ((d < 0 && x.n === 1) || (d > 0 && x.n === 0)) ? 0.5 : by === 1 && x.n === 0.5 ? (d > 0 ? 1 : 0) : Math.max(0, x.n + d * by);
+  const n = by !== 1 ? Math.max(0, x.n + d * by) : d > 0 ? (x.n === 0 ? 0.5 : Math.floor(x.n) + 1) : x.n > 1 ? Math.ceil(x.n) - 1 : x.n > 0.5 ? 0.5 : 0;
   return showQty(n, x.u);
+}
+/* 料理を作ったら、使った分を「家にあるもの」から引く。
+   量が書いてあるものだけ。単位が合わないもの（1丁と150g など）は 勝手に決めずに そのまま残して伝える */
+const unitKind = (u) => (/^(g|kg)$/i.test(u) ? ['g', /^kg$/i.test(u) ? 1000 : 1] : /^(ml|cc|l|リットル)$/i.test(u) ? ['ml', /^(l|リットル)$/i.test(u) ? 1000 : 1] : /^(個|コ|ケ|ヶ|玉|つ|本|)$/.test(u) ? ['個', 1] : [u, 1]);
+// 「250g〜300g」は少ないほう、「1袋（100g）」は どちらの単位でも引ける。「4個（1個130g）」の かっこは1個分なので見ない
+function usedAmounts(q) {
+  const t = String(q || '').normalize('NFKC').replace(/,(?=\d{3})/g, '').replace(/\(1個[^)]*\)/g, '').trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return [{ n: Number(t), u: '' }];
+  return [...t.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?(?:/\\d+)?)(?:\\s*[〜~]\\s*\\d+(?:\\.\\d+)?)?\\s*(${UNIT})`, 'gi'))].map((m) => readQty(m[1] + m[2])).filter(Boolean);
+}
+function useUp(r) {
+  const cut = new Map(), keep = [];
+  for (const i of r.ingredients) {
+    // 「長ねぎの青い部分」は あまりを使うだけ、「適量」「お好みで」は 引きようがない
+    const use = usedAmounts(i.qty), p = isStaple(i.name) || /青い部分/.test(i.name) || !use.length ? null : haveItem(i.name); if (!p) continue;
+    const c = cut.get(p) || { p, from: p.qty, to: p.qty }, x = readQty(c.to), [k, m] = x ? unitKind(x.u) : [];
+    const y = x && use.find((v) => unitKind(v.u)[0] === k);
+    if (!y) { keep.push(`${p.name}（使った量 ${i.qty}）`); continue; }
+    const n = x.n - y.n * unitKind(y.u)[1] / m;
+    c.to = showQty(n < 0.05 ? 0 : n, x.u); cut.set(p, c);
+  }
+  return { cut: [...cut.values()], keep };
+}
+function cooked(r) {
+  const { cut, keep } = useUp(scaled(r)); if (!cut.length) return false;
+  cut.forEach((c) => { c.p.qty = c.to; }); savePantry();
+  P.used = { id: r.id, cut, keep, fresh: true };
+  return true;
+}
+function undoCooked() { P.used.cut.forEach((c) => { if (P.have.includes(c.p) && c.p.qty === c.to) c.p.qty = c.from; }); P.used = null; savePantry(); }
+function usedHtml(r) {
+  const u = P.used; if (!u || u.id !== r.id) return '';
+  return `<div class="g-used" role="status"><b><i class="ti ti-check"></i>使った分を引きました</b>
+    <ul>${u.cut.map((c) => `<li>${esc(c.p.name)}<span>${esc(c.from)} → ${/^0(?![.\d\/])/.test(c.to) ? 'なくなりました' : esc(c.to)}</span></li>`).join('')}</ul>
+    ${u.keep.length ? `<p>量をくらべられず、そのままです：${esc(u.keep.join('、'))}</p>` : ''}
+    <button class="btn line sm" id="dUndo"><i class="ti ti-arrow-back-up"></i>引く前に戻す</button></div>`;
 }
 function addHave(items, sum = false) {
   for (const { name, qty } of items) {
@@ -230,7 +281,7 @@ function renderPanel(kind) {
   $('#sheetBody').innerHTML = `
     <div class="g-back"><button class="btn ghost" id="pBack"><i class="ti ti-chevron-left"></i>戻る</button></div>
     <div class="g-panel"><h2>${shop ? '買い物リスト' : '家にあるもの'}</h2>
-    <p class="muted small">${shop ? 'この端末の中だけのリストです。買ったら押して印をつけます。' : '入れておくと、いま作れる料理が一覧の上に出ます。量は書かなくても使えます。調味料は入れなくて大丈夫です。'}</p>
+    <p class="muted small">${shop ? 'この端末の中だけのリストです。買ったら押して印をつけます。' : '入れておくと、いま作れる料理が一覧の上に出ます。量も書くと、料理を作ったときに使った分が減ります。調味料は入れなくて大丈夫です。'}</p>
     <form class="pantry-add" id="pForm"><input id="pInput" placeholder="${shop ? '例：牛乳 食パン' : '例：玉ねぎ3個 卵'}" enterkeyhint="done" aria-label="${shop ? '買うもの' : '家にある食材'}を追加"><button class="btn primary" type="submit">追加</button></form>
     ${shop ? (list.length ? `<div class="ing shop">${list.map((x) => `<div class="ing-row${x.done ? ' done' : ''}"><button class="shop-check" data-shop="${esc(x.id)}" aria-pressed="${x.done}"><span class="mark ${x.done ? 'have' : 'stap'}"><i class="ti ti-${x.done ? 'check' : 'circle'}"></i></span><span class="nm">${esc(x.name)}${x.from ? `<span class="from">${esc(x.from)}</span>` : ''}</span><span class="qty">${esc(x.qty)}</span></button><button class="icon-btn" data-shoprm="${esc(x.id)}" aria-label="${esc(x.name)}をリストから外す"><i class="ti ti-x"></i></button></div>`).join('')}</div>
       ${done.length ? `<button class="btn primary block" id="pMove" style="margin-top:14px"><i class="ti ti-fridge"></i>買った${done.length}つを「家にあるもの」へ</button>` : ''}`
@@ -384,7 +435,7 @@ function renderCook() {
   $('#gSpeak').onclick = () => speak(stepSpeech(q, C.i));
   $('#gHush').onclick = hush;
   talkState();
-  if ($('#gEnd')) $('#gEnd').onclick = back;
+  if ($('#gEnd')) $('#gEnd').onclick = () => { cooked(r); back(); };
   if ($('#gPlay')) $('#gPlay').onclick = playStep;
   $('#gFold').onclick = () => { C.fold = !C.fold; renderCook(); };
   $$('[data-ck]').forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); C.done.has(k) ? C.done.delete(k) : C.done.add(k); renderCook(); });
