@@ -536,7 +536,7 @@ Deno.serve(async (req) => {
         if (shop) s = { ...shop, url: url.replace('//s.tabelog', '//tabelog') };
       } else {
         const name = String(b.name ?? '').trim().slice(0, 80);
-        if (name) { try { s = await tabelogFind(name, lat, lng); } catch (e) { console.error('tabelog', errOf(e)); return json({ error: 'いま食べログを読めません' }, 502); }   // 空で覚えさせず、また今度 }
+        if (name) { try { s = await tabelogFind(name, lat, lng); } catch (e) { console.error('tabelog', errOf(e)); return json({ error: 'いま食べログを読めません' }, 502); } }   // 空で覚えさせず、また今度
       }
       if (!s) return json({ url: '' });
       return json({ url: s.url, score: s.score ?? null, reserve: s.reserve ?? '', reservation: s.reservation ?? null, closed_days: s.closed_days, hours: s.hours });
