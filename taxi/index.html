@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="営業記録">
 <meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="manifest.webmanifest">
+<script>/[#&]k=/.test(location.hash)&&document.querySelector("link[rel=manifest]").remove()</script><!-- manifest があると、ホーム画面に置いたとき共有リンクの鍵が消える -->
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,5 +30,6 @@
 <script src="config.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>

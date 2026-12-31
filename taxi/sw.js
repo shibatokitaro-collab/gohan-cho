@@ -1,6 +1,6 @@
 // 圏外でも開けるように、画面の部品だけを端末に置く。記録そのものは localStorage 側。
-const CACHE = 'taxi-kiroku-11';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'map.js', 'config.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'taxi-kiroku-12';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'map.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(ks => Promise.all(ks.filter(k => k.startsWith('taxi-kiroku-') && k !== CACHE).map(k => caches.delete(k))))

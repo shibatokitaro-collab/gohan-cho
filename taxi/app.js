@@ -1,5 +1,5 @@
 'use strict';
-/* 記録はこの端末の localStorage だけに置く。?demo=1 は架空データで、本物とは別の場所に保存する。 */
+/* 記録はこの端末の localStorage に置く（共有を始めたときだけ sync.js が預ける）。?demo=1 は架空データで、本物とは別の場所に保存する。 */
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const KEY = DEMO ? 'taxi-kiroku-demo3' : 'taxi-kiroku';
 const WD = '日月火水木金土';
@@ -61,8 +61,8 @@ function load() {
   return blank();
 }
 let S = blank(), tab = 'today', shown = null, lastPress = 0;
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+function save(quiet) {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); if (!quiet && typeof Sync !== 'undefined') Sync.later(); return true; }
   catch { toast('保存できませんでした。端末の空き容量を確認してください'); return false; }
 }
 
@@ -137,7 +137,7 @@ function render() {
 }
 const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 const BIN = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const amount = r => r.amt != null ? `<strong>${yen(r.amt)}円</strong>` : '<strong class="none">金額未入力</strong>';
+const amount = r => r.amt != null ? `<strong>${yen(r.amt)}円</strong>` : '<strong class="none">－</strong>';
 const rideRow = r => `<li><button data-ride="${esc(r.id)}"><span>${showT(r.on)}〜${showT(r.off)}</span><span class="sub">${r.off ? esc([r.from || r.to ? `${r.from || '－'}→${r.to || '－'}` : '', dur(span(r.on, r.off)), r.how, ...(r.tags || []), r.memo].filter(Boolean).join('、')) : '乗車中'}</span>${r.off ? amount(r) : '<strong></strong>'}</button><button type="button" class="trash" data-del="${esc(r.id)}" aria-label="${showT(r.on)}の乗車を削除">${BIN}</button></li>`;
 
 function vToday() {
@@ -151,11 +151,11 @@ function vToday() {
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
   ${cur ? `<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
-  ${!cur && last && last.amt == null && d.sales == null ? `<div class="quick"><label for="qa">${showT(last.on)}〜${showT(last.off)} 金額 <span class="sub">後入力可</span></label><form data-form="quick" data-id="${esc(last.id)}"><input id="qa" name="amt" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></div>` : ''}
+  ${!cur && last && last.amt == null && d.sales == null ? `<details class="quick"><summary>${showT(last.on)}〜${showT(last.off)} の金額を入力 <span class="sub">任意</span></summary><form data-form="quick" data-id="${esc(last.id)}"><input name="amt" aria-label="金額" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></details>` : ''}
   <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
-  <section class="row"><div><h2>本日売上</h2><p class="num">${y == null ? '0' : yen(y)}<small>円</small></p>${d.sales == null && noAmt ? `<p class="sub">金額未入力 ${noAmt}回</p>` : ''}</div>
+  <section class="row"><div><h2>本日売上</h2>${y == null ? `<p class="sub later">${d.end ? '未入力' : '営業終了時に入力'}</p>` : `<p class="num">${yen(y)}<small>円</small></p>`}${d.sales == null && y != null && noAmt ? '<p class="sub">入力済みの乗車のみの合計</p>' : ''}</div>
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
-  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${d.end ? '本日の記録を修正' : '営業終了'}</button></section></div>
+  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button></section></div>
   <div><section>${goalBox(monthOf(k), s)}</section>
   <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section></div></div>`;
 }
@@ -370,7 +370,8 @@ function vSettings() {
   <section><label class="field"><span>締め日</span><select data-set="close">${[[0, '月末'], [10, '10日'], [15, '15日'], [20, '20日'], [25, '25日']].map(([v, t]) => `<option value="${v}" ${v === c ? 'selected' : ''}>${t}</option>`).join('')}</select></label></section>
   <section><h2>基本出勤日</h2><p class="sub">目標までの残日数の計算に使用。個別の休日は、日別記録で設定。</p><fieldset class="seg tight" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-work="${i}" ${S.set.work.includes(i) ? 'checked' : ''}><span>${WD[i]}</span></label>`).join('')}</fieldset></section>
   <section><h2>位置記録</h2><p class="sub">乗車・降車を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
-  <section><h2>バックアップ</h2><p class="sub">記録はこの端末内のみ。機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>`;
+  ${typeof Sync === 'undefined' ? '' : Sync.box()}
+  <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>`;
 }
 
 /* ---- 入力画面 ---- */
@@ -446,12 +447,14 @@ function openDay(k, closing) {
   const d = day(k), sum = rideSum(k), rs = ridesOf(k);
   const cars = [...new Set(Object.keys(S.days).sort().reverse().map(x => S.days[x].car).filter(Boolean))].slice(0, 4);
   const lastRest = Object.keys(S.days).filter(x => x < k && S.days[x].rest != null).sort().pop();
+  const miss = rs.filter(r => r.off && r.amt == null).length;
+  const sales = field('日計売上', 'sales', d.sales, `inputmode="numeric" placeholder="${sum != null && !miss ? yen(sum) : ''}"`, '円') + (sum == null ? '' : `<p class="sub">${miss ? `金額のない乗車が${miss}回あります。1日の合計を入力してください` : `未入力の場合、乗車ごとの合計 ${yen(sum)}円 を使用`}</p>`);
   open(`<form data-form="day" data-k="${k}">${head(label(k))}
+  ${closing ? `<div class="first">${sales}</div>` : ''}
   <fieldset class="seg field">${[['work', '出勤'], ['off', '休日'], ['paid', '有給']].map(([v, t]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
   <div class="two">${field('開始', 'start', d.start, 'type="time"')}${field('終了', 'end', d.end || (closing ? hm(new Date()) : ''), 'type="time"')}</div>
   ${field('休憩', 'rest', d.rest, `inputmode="decimal" placeholder="${lastRest ? `前回 ${S.days[lastRest].rest}` : '例 1.5'}"`, '時間')}
-  ${field('日計売上', 'sales', d.sales, `inputmode="numeric" placeholder="${sum != null ? yen(sum) : ''}"`, '円')}
-  ${sum != null ? `<p class="sub">未入力の場合、乗車ごとの合計 ${yen(sum)}円 を使用</p>` : ''}
+  ${closing ? '' : sales}
   <div class="two">${field('走行距離', 'km', d.km, 'inputmode="decimal"', 'km')}${field('実車距離', 'occ', d.occ, 'inputmode="decimal"', 'km')}</div>
   <p class="calc" id="calc"></p>
   ${chips('繁閑', 'busy', BUSY, d.busy, 'radio')}
@@ -591,6 +594,7 @@ const acts = {
   search() { openSearch(); },
   map() { mapDay = null; mapSpan = tab === 'today' ? 'day' : 'month'; openMap(); },
   ai: openAI,
+  syncstart: () => Sync.start(), synclink: () => Sync.send(), syncnow: () => Sync.run(), syncstop: () => Sync.stop(),
   monthnote() { openMonthNote(shown || monthOf(today())); },
   undo() { const f = undo; undo = null; if (f) f(); },
   backup() { give(`営業記録-${ymd(new Date())}.json`, 'application/json', JSON.stringify(S)); },
@@ -638,6 +642,7 @@ document.addEventListener('submit', e => {
   const checked = n => [...f.querySelectorAll(`[name=${n}]:checked`)].map(x => x.value);
   if (kind === 'pick') return openDay(f.d.value);
   if (kind === 'search') return document.activeElement.blur();
+  if (kind === 'syncjoin') { document.activeElement.blur(); return Sync.join(f.url.value); }
   if (kind === 'ai') {
     const text = f.text.value, copy = () => navigator.clipboard.writeText(text).then(() => { dirty = false; sheet.close(); toast('文章をコピーしました'); }, () => alert('コピーできませんでした。文章を選んでコピーしてください'));
     if (navigator.share) navigator.share({ text }).catch(x => { if (x.name !== 'AbortError') copy(); }); else copy();
@@ -686,7 +691,7 @@ document.addEventListener('change', async e => {
     try { o = clean(JSON.parse(await file.text())); } catch { /* 下で知らせる */ }
     e.target.value = '';
     if (!o) return toast('バックアップとして読めないファイルです');
-    if (!confirm(`現在の記録をバックアップ（${Object.keys(o.days).length}日分、乗車${o.rides.length}回）に置きかえますか？`)) return;
+    if (!confirm(`現在の記録をバックアップ（${Object.keys(o.days).length}日分、乗車${o.rides.length}回）に置きかえますか？${typeof Sync !== 'undefined' && Sync.on() ? ' 共有中のほかの端末も置きかわります。' : ''}`)) return;
     const done = withUndo('復元しました'); S = o; broken = false; return done();
   } else return;
   save();

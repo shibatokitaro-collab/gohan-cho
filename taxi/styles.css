@@ -218,3 +218,11 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
   .stage{padding:12px 16px}
   #tabs button{min-height:48px}
 }
+.quick summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}
+.quick summary::after{content:"＋";margin-left:auto;color:var(--blue);font-size:20px}
+.quick[open] summary::after{content:"－"}
+.quick{padding:4px 14px}.quick[open]{padding-bottom:12px}
+.later{margin-top:6px;font-size:17px}
+.first{margin-top:14px;padding:2px 16px 14px;border-radius:14px;background:var(--white)}
+.first input{min-height:62px;font-size:30px;font-weight:600}
+.first .field{margin-top:12px}
