@@ -147,8 +147,8 @@ function vToday() {
   const noAmt = rs.filter(r => r.off && r.amt == null).length;
   return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
-  <div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)} 乗車` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
-  <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? dur(min) : 'タップで記録'}</small></button>
+  <div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
+  <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
   ${cur ? `<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
   ${!cur && last && last.amt == null && d.sales == null ? `<div class="quick"><label for="qa">${showT(last.on)}〜${showT(last.off)} 金額 <span class="sub">後入力可</span></label><form data-form="quick" data-id="${esc(last.id)}"><input id="qa" name="amt" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></div>` : ''}

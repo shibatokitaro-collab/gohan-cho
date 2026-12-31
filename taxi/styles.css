@@ -133,9 +133,6 @@ textarea.tall{min-height:46vh;font-size:16px}
 /* 記録ボタン。乗車中は面ごと青に反転する */
 .stage{margin-top:14px;padding:16px 18px 18px;border-radius:24px;background:var(--white);text-align:center;font-size:18px}
 .stage .row b{font-size:22px}
-.press{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:min(66vw,262px);aspect-ratio:1;margin:16px auto 6px;border:0;border-radius:50%;background:var(--blue);color:#fff;font-size:60px;font-weight:700;line-height:1;box-shadow:0 0 0 10px #E6EEFF;transition:transform .12s}
-.press small{font-size:18px;font-weight:600}
-.press:active{transform:scale(.96)}
 .stage .link{margin-top:14px}
 .stage~.voicebtn{margin-top:12px}
 .rides li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
@@ -168,8 +165,6 @@ textarea.tall{min-height:46vh;font-size:16px}
 .num{font-weight:600}
 .panel{border-radius:16px}.tiles{gap:1px;border-radius:16px;background:var(--line)}
 /* 乗車中は、塗りの円から太い青の輪に変わる */
-.on .press{border:14px solid var(--blue);background:#fff;color:var(--blue);box-shadow:none}
-.on .press small{font-size:26px;color:var(--navy)}
 .stage.on .row b{padding:2px 14px;border-radius:20px;background:var(--blue);color:#fff}
 .lead{display:flex;align-items:center;gap:16px;margin-top:10px}
 .lead>div{min-width:0}
@@ -186,3 +181,11 @@ textarea.tall{min-height:46vh;font-size:16px}
 .spark polyline{fill:none;stroke:#8FB0FA;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .spark circle{fill:var(--blue)}
 @media(max-width:360px){.ring{width:100px}.big{font-size:32px}}
+/* 厚みのある塗りボタン。押すと沈む */
+.press{--face:#1557FF;--edge:#0B39B3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;width:100%;height:min(30vh,220px);min-height:170px;margin:16px 0 10px;border:0;border-radius:22px;background:var(--face);color:#fff;font-size:64px;font-weight:700;line-height:1;box-shadow:0 9px 0 var(--edge),0 16px 22px rgba(21,60,160,.22);transition:transform .08s,box-shadow .08s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.press small{font-size:18px;font-weight:600}
+.press:active{transform:translateY(7px);box-shadow:0 2px 0 var(--edge),0 4px 8px rgba(21,60,160,.2)}
+.on .press{--face:#1B2F5E;--edge:#0C1836}
+.stage .link{margin-top:16px}
+.stage strong{font-size:24px}
+@media(prefers-reduced-motion:reduce){.press{transition:none}}
