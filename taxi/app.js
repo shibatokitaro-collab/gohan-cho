@@ -253,6 +253,24 @@ function openAI() {
   open(`<form data-form="ai">${head('AI相談用の文章')}<p class="sub">ChatGPTなどに渡す文章です。共有した先に、売上とメモの内容が送られます。人名などは、共有前に削除できます。</p>
   <label class="field"><span>内容</span><textarea name="text" class="tall">${esc(aiText())}</textarea></label><div class="stack"><button class="btn main wide">共有</button></div></form>`);
 }
+function ring(pct) {
+  const c = 2 * Math.PI * 50, v = Math.min(100, Math.max(0, pct)) / 100 * c;
+  return `<svg class="ring" viewBox="0 0 120 120" role="img" aria-label="達成率${Math.floor(pct)}%"><circle cx="60" cy="60" r="50"/>${v ? `<circle cx="60" cy="60" r="50" class="on" stroke-dasharray="${v} ${c}" transform="rotate(-90 60 60)"/>` : ''}<text x="60" y="66" text-anchor="middle" class="v">${Math.floor(pct)}<tspan font-size="16">%</tspan></text><text x="60" y="84" text-anchor="middle" class="t">達成率</text></svg>`;
+}
+/* 出勤日で均等に割った目標と、終わった日までの売上の差 */
+function paceNote(s) {
+  if (s.rest <= 0) return '<p class="pill">目標達成</p>';
+  const t = today(), work = s.ks.filter(k => day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || salesOf(k) != null));
+  if (s.ks[s.ks.length - 1] < t) return '<p class="pill late">目標未達</p>';
+  const past = work.filter(k => k < t || (k === t && day(k).end)); if (!past.length) return '';
+  const d = past.reduce((a, k) => a + (salesOf(k) || 0), 0) - s.goal.yen * past.length / work.length;
+  return Math.abs(d) < s.goal.yen * .01 ? '<p class="pill">目標ペースどおり</p>' : `<p class="pill ${d < 0 ? 'late' : ''}">ペースより ${yen(Math.abs(d))}円 ${d < 0 ? '遅れ' : '先行'}</p>`;
+}
+function spark(vals) {
+  const a = vals.map((v, i) => [i, v]).filter(x => x[1] != null); if (a.length < 2) return '';
+  const vs = a.map(x => x[1]), lo = Math.min(...vs), hi = Math.max(...vs), p = a.map(([i, v]) => [4 + i * 12, 22 - (hi === lo ? .5 : (v - lo) / (hi - lo)) * 18]), e = p[p.length - 1];
+  return `<svg class="spark" viewBox="0 0 70 26" aria-hidden="true"><polyline points="${p.map(q => q.map(v => v.toFixed(1)).join()).join(' ')}"/><circle cx="${e[0]}" cy="${e[1]}" r="3"/></svg>`;
+}
 function hbars(rows, fmt) {
   const max = Math.max(...rows.map(r => r[1] || 0), 1);
   return `<div class="hbars ${rows.every(r => r[0].length < 2) ? 'short' : ''}">${rows.map(([a, v, b]) => `<div><span>${esc(a)}</span><div><i style="width:${(v || 0) / max * 100}%"></i></div><b>${v ? fmt(v) : '－'}</b>${b ? `<small class="sub">${b}</small>` : ''}</div>`).join('')}</div>`;
@@ -260,12 +278,12 @@ function hbars(rows, fmt) {
 function vDash() {
   const m = shown || monthOf(today()), s = summary(m), pm = shiftMonth(m, -1), p = summary(pm);
   const pct = s.goal ? s.sales / s.goal.yen * 100 : null;
+  const six = [-5, -4, -3, -2, -1, 0].map(i => { const k = shiftMonth(m, i); return [k, summary(k)]; });
   const tile = (t, fn, fmt, unit, pt) => {
     const a = fn(s), b = fn(p); let c = '前月記録なし';
     if (a != null && b) { const v = pt ? a - b : (a / b - 1) * 100; c = `前月比 ${v >= 0 ? '▲' : '▼'}${Math.abs(v).toFixed(1)}${pt ? 'pt' : '%'}`; }
-    return `<div><p class="sub">${t}</p><p class="num">${a == null ? '－' : fmt(a)}<small>${a == null ? '' : unit}</small></p><p class="sub">${a == null ? '' : c}</p></div>`;
+    return `<div><p class="sub row">${t}${spark(six.map(([, q]) => fn(q)))}</p><p class="num">${a == null ? '－' : fmt(a)}<small>${a == null ? '' : unit}</small></p><p class="sub">${a == null ? '' : c}</p></div>`;
   };
-  const six = [-5, -4, -3, -2, -1, 0].map(i => { const k = shiftMonth(m, i); return [k, summary(k)]; });
   const [mt, mf, mfmt, unit] = METRICS[metric], vals = six.map(([, q]) => mf(q)), top = Math.max(1, ...vals.map(v => v || 0), ...(metric === 'sales' ? six.map(([, q]) => q.goal ? q.goal.yen : 0) : []));
   const from = six[0][1].ks[0], to = s.ks[s.ks.length - 1], inR = k => k >= from && k <= to;
   const ds = [...new Set([...Object.keys(S.days), ...S.rides.map(r => r.day)])].filter(k => inR(k) && day(k).kind === 'work' && salesOf(k) != null && k !== (day(today()).end ? '' : today()));
@@ -277,10 +295,10 @@ function vDash() {
   const ar = {}; rs.forEach(r => { if (r.from) { const a = ar[r.from.split(' ')[0]] ||= [0, 0]; a[0] += r.amt; a[1]++; } });
   const area = Object.entries(ar).map(([a, v]) => [a, v[0], `${v[1]}回`]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return `${monthNav(m, s)}
-  <div class="hero"><div class="row"><div><p>達成率</p><p class="big">${pct == null ? '－' : Math.floor(pct)}<small>${pct == null ? '' : '%'}</small></p></div>
-  <dl class="side"><div><dt>売上</dt><dd>${yen(s.sales)}円</dd></div><div><dt>目標</dt><dd>${s.goal ? yen(s.goal.yen) + '円' : '未設定'}</dd></div>${s.goal ? `<div><dt>${s.rest > 0 ? '残額' : '超過'}</dt><dd>${yen(Math.abs(s.rest))}円</dd></div>` : ''}${s.goal && s.left ? `<div><dt>残日数</dt><dd>${s.left}日</dd></div>` : ''}${s.pace ? `<div><dt>必要日額</dt><dd>${yen(s.pace)}円</dd></div>` : ''}</dl></div>
-  <figure>${burnup(s)}${hint('グラフの日付を押すと、その日を表示')}</figure>
-  <button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
+  <div class="hero light"><div class="row"><h2>売上</h2><button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
+  <div class="lead">${pct == null ? '' : ring(pct)}<div><p class="big">${yen(s.sales)}<small>円</small></p>${s.goal ? `<p class="sub">目標 ${yen(s.goal.yen)}円</p>${paceNote(s)}` : ''}</div></div>
+  ${s.goal ? `<div class="trio"><div><p class="sub">${s.rest > 0 ? '残額' : '超過'}</p><b>${yen(Math.abs(s.rest))}<small>円</small></b></div><div><p class="sub">残日数</p><b>${s.left}<small>日</small></b></div><div><p class="sub">必要日額</p><b>${s.pace ? `${yen(s.pace)}<small>円</small>` : '－'}</b></div></div>` : '<p class="sub">目標を設定すると、達成率と必要日額を表示</p>'}
+  <figure>${burnup(s)}${hint('グラフの日付を押すと、その日を表示')}</figure></div>
   <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${tile('回単価', perRide, yen, '円')}</div>
   <button class="btn wide mapbtn" data-act="map">動線地図</button>
   ${insightBox()}

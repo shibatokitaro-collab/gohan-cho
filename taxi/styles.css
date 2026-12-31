@@ -1,4 +1,4 @@
-:root{--navy:#0B1B3A;--blue:#1557FF;--deep:#0A2A86;--sky:#5CDDFF;--road:#F2F6FD;--white:#fff;--sub:#50617F;--line:#D3DEF0;--go:#1557FF;--stop:#C2182B;
+:root{--navy:#1B2430;--blue:#1557FF;--deep:#0A2A86;--sky:#5CDDFF;--road:#F5F6F8;--white:#fff;--sub:#5B6675;--line:#E3E7ED;--go:#1557FF;--stop:#C2182B;
   --sign:var(--text);
   --text:"Barlow","Hiragino Sans","BIZ UDPGothic","Yu Gothic UI",sans-serif}
 *{box-sizing:border-box}
@@ -33,7 +33,7 @@ input::placeholder,textarea::placeholder{color:#7486A6;opacity:1}
 textarea{min-height:84px}
 .quick .btn{flex:none}
 
-.list{margin:8px 0 0;padding:0;list-style:none;border-top:1.5px solid var(--navy)}
+.list{margin:8px 0 0;padding:0;list-style:none;border-top:1px solid var(--line)}
 .list button{display:grid;width:100%;min-height:58px;align-items:center;gap:0 10px;padding:8px 2px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left}
 .rides button{grid-template-columns:128px 1fr auto}
 .days button{grid-template-columns:78px 1fr auto}
@@ -82,12 +82,6 @@ figure{margin:0}
 .pick i{outline:2px solid var(--navy);outline-offset:1px}
 
 /* ダッシュボード */
-.hero{margin-top:12px;padding:16px;border-radius:14px;background:var(--deep);color:#fff}
-.hero .sub,.hero .axis,.hero dt{color:#B9CBF3}
-.big{font-size:72px;font-weight:700;line-height:1}
-.big small{font-size:30px;margin-left:3px}
-.side{display:block;flex:0 1 200px;margin:0}
-.side div{padding:3px 0;border:0}
 .burn{display:block;width:100%;height:auto;margin-top:14px;overflow:visible}
 .hits rect{fill:transparent}.hits .pick{fill:var(--hit)}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:12px;border-radius:8px;overflow:hidden}
@@ -139,12 +133,9 @@ textarea.tall{min-height:46vh;font-size:16px}
 /* 記録ボタン。乗車中は面ごと青に反転する */
 .stage{margin-top:14px;padding:16px 18px 18px;border-radius:24px;background:var(--white);text-align:center;font-size:18px}
 .stage .row b{font-size:22px}
-.press{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:min(66vw,262px);aspect-ratio:1;margin:16px auto 6px;border:0;border-radius:50%;background:var(--blue);color:#fff;font-size:60px;font-weight:700;line-height:1;box-shadow:0 0 0 12px #DCE7FF;transition:transform .12s}
+.press{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:min(66vw,262px);aspect-ratio:1;margin:16px auto 6px;border:0;border-radius:50%;background:var(--blue);color:#fff;font-size:60px;font-weight:700;line-height:1;box-shadow:0 0 0 10px #E6EEFF;transition:transform .12s}
 .press small{font-size:18px;font-weight:600}
 .press:active{transform:scale(.96)}
-.stage.on{background:var(--blue);color:#fff}
-.on .press{background:#fff;color:var(--deep);box-shadow:0 0 0 12px rgba(92,221,255,.55)}
-.on .press small{font-size:26px}
 .stage .link{margin-top:14px}
 .stage~.voicebtn{margin-top:12px}
 .rides li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
@@ -154,8 +145,7 @@ textarea.tall{min-height:46vh;font-size:16px}
 @media(prefers-reduced-motion:reduce){.press{transition:none}}
 .rides li button:first-child{flex:1;width:auto;min-width:0}
 .rides li .trash{width:44px;grid-template-columns:1fr}
-.hero{--bar:#4F7BF0;--line2:#5CDDFF;--plan:#C6D5FA;--tx:#C6D5FA;--grid:rgba(255,255,255,.16);--bg:var(--deep);--hit:rgba(255,255,255,.18)}
-.light{--bar:#A8C3F7;--line2:#1557FF;--plan:#50617F;--tx:#50617F;--grid:#E1EAFB;--bg:#fff;--hit:rgba(21,87,255,.12)}
+.light{--bar:#BCD0FA;--line2:#1557FF;--plan:#8390A3;--tx:#5B6675;--grid:#E8EBF0;--bg:#fff;--hit:rgba(21,87,255,.10)}
 .burn text{fill:var(--tx);font:500 12px var(--text)}
 .burn .bars{fill:var(--bar)}
 .burn .grid,.burn .base{stroke:var(--grid);stroke-width:1}
@@ -167,7 +157,32 @@ textarea.tall{min-height:46vh;font-size:16px}
 .legend .k0{width:10px;height:12px;border:0;border-radius:2px;background:var(--bar)}
 .legend .k2{border-top:2px dashed var(--plan)}
 .hint{display:flex;align-items:center;min-height:52px;margin-top:6px}
-.go{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;padding:6px 12px;border:0;border-radius:10px;background:#E1EAFB;color:var(--navy);text-align:left;font-weight:600}
+.go{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;padding:6px 12px;border:0;border-radius:10px;background:#EEF3FF;color:var(--navy);text-align:left;font-weight:600}
 .go b{flex:none;color:var(--blue)}
-.hero .go{background:rgba(255,255,255,.14);color:#fff}
-.hero .go b{color:var(--sky)}
+.hero{margin-top:12px;padding:18px 18px 10px;border-radius:16px;background:var(--white)}
+.big small{margin-left:4px;font-size:22px}
+.gauge{height:8px;border-radius:4px;background:#E8EBF0}
+.trio{display:grid;grid-template-columns:1.2fr .7fr 1.1fr;margin-top:14px;padding:12px 0;border-top:1px solid var(--line)}
+.trio>div+div{padding-left:12px;border-left:1px solid var(--line)}
+.trio .sub{font-size:14px}.trio b{font-size:21px}.trio small{margin-left:2px;font-size:14px}
+.num{font-weight:600}
+.panel{border-radius:16px}.tiles{gap:1px;border-radius:16px;background:var(--line)}
+/* 乗車中は、塗りの円から太い青の輪に変わる */
+.on .press{border:14px solid var(--blue);background:#fff;color:var(--blue);box-shadow:none}
+.on .press small{font-size:26px;color:var(--navy)}
+.stage.on .row b{padding:2px 14px;border-radius:20px;background:var(--blue);color:#fff}
+.lead{display:flex;align-items:center;gap:16px;margin-top:10px}
+.lead>div{min-width:0}
+.big{font-size:39px;font-weight:600;line-height:1.15;white-space:nowrap}
+.big small{margin-left:3px;font-size:18px}
+.ring{flex:none;width:124px}
+.ring circle{fill:none;stroke:#E8EEFB;stroke-width:12}
+.ring .on{stroke:var(--blue);stroke-linecap:round}
+.ring .v{font:600 33px var(--text);fill:var(--navy)}
+.ring .t{font:500 12px var(--text);fill:var(--sub)}
+.pill{display:inline-block;margin-top:8px;padding:3px 11px;border-radius:20px;background:#E6EEFF;color:#0B43D6;font-size:14px;font-weight:600;white-space:nowrap}
+.pill.late{background:#FFF0DB;color:#8A4B00}
+.spark{width:70px;height:26px}
+.spark polyline{fill:none;stroke:#8FB0FA;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.spark circle{fill:var(--blue)}
+@media(max-width:360px){.ring{width:100px}.big{font-size:32px}}
