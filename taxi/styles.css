@@ -235,3 +235,9 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .ways>div:last-child{border:0;padding-bottom:0}
 .ways i{display:block;height:8px;margin:6px 0;border-radius:4px;background:var(--blue)}
 .wx{margin-top:4px;color:var(--sub);font-size:16px}.wx b{color:var(--navy)}
+.eff{width:100%;margin-top:14px;border-collapse:collapse;font-size:16px}
+.eff th{padding:9px 0;text-align:left;font-weight:600}.eff th small{display:block;color:var(--sub);font-size:13px;font-weight:500}
+.eff td{padding:9px 0 9px 6px;text-align:right;white-space:nowrap}
+.eff tr{border-bottom:1px solid var(--line)}
+.eff tr:first-child>*{padding:4px 0;color:var(--sub);font-size:13px;font-weight:500}
+.eff tr:last-child{color:var(--sub)}

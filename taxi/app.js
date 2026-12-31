@@ -251,7 +251,7 @@ function insightBox() {
   ${tr.length ? `<p class="sub">メモにある語句と、その月の平均売上との差</p><ul class="list tips">${tr.map(x => `<li><button data-find="${esc(x.w)}"><span>${esc(x.w)}</span><span class="sub">${x.n}日</span><strong>${x.v > 0 ? '▲' : '▼'}${Math.abs(x.v).toFixed(0)}%</strong></button></li>`).join('')}</ul><p class="sub">日数が少ないため参考値。原因とは限りません。</p>` : '<p class="sub">同じ語句のメモが3日分以上になると、売上との傾向を表示</p>'}
   ${past.length ? `<h3>昨年の同時期</h3><ul class="list days">${past.map(([k, s]) => `<li><button data-day="${k}"><span>${md(k)}</span><span class="sub wrap">${esc(s)}</span><strong>${salesOf(k) != null ? yen(salesOf(k)) + '円' : ''}</strong></button></li>`).join('')}</ul>` : ''}
   <div class="stack"><a class="btn main wide ask" target="_blank" rel="noopener" data-ask href="${esc(askURL())}">ChatGPTに聞く</a></div>
-  <p class="sub">押すと、売上・メモ・乗車地域（市区町村まで）の要約がChatGPTに送られます。<button class="link" data-act="ai">送る内容・詳細版</button></p></section>`;
+  <p class="sub">押すと、売上・メモ・乗車地域（市区町村と、金閣寺・嵐山）の要約がChatGPTに送られます。<button class="link" data-act="ai">送る内容・詳細版</button></p></section>`;
 }
 /* 乗車ごとの時間と前後の空車時間。90分を超える空きは、休憩とみて平均に入れない */
 function rideFacts(from, to) {
@@ -270,22 +270,51 @@ function wayBox(a) {
   return `<div class="ways">${groups(a, f => f.r.how || '未選択').map(g => `<div><div class="row"><b>${esc(g.k)}</b><span><b>${g.n}回</b> <span class="sub">${Math.round(g.n / a.length * 100)}%</span></span></div><i style="width:${g.n / a.length * 100}%"></i>
   <p class="sub">${[g.min != null ? `平均乗車 ${Math.round(g.min)}分` : '', g.before != null ? `乗車までの空車 ${Math.round(g.before)}分` : '', g.sum ? `売上 ${yen(g.sum)}円` : ''].filter(Boolean).join('、')}</p></div>`).join('')}</div>`;
 }
-/* ChatGPTへ渡す集計。場所は市区町村名だけを使い、手入力の施設名などは含めない */
+/* 効率 ＝ 乗車と、その後の次の乗車までの空車を合わせた時間あたりの売上。距離は2地点の直線の1.3倍を目安にする */
+const SPOT = [['金閣寺', 35.0394, 135.7292, .8], ['嵐山', 35.0135, 135.6770, 1.3]];
+const km2 = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371; };
+const spotOf = p => p ? (SPOT.find(s => km2(p, { lat: s[1], lng: s[2] }) <= s[3]) || [''])[0] : '';
+const bandOf = f => { const r = f.r, k = r.onPos && r.offPos ? km2(r.onPos, r.offPos) * 1.3 : null; return k == null ? '' : k < 3 ? '3km未満' : k < 6 ? '3〜6km' : '6km以上'; };
+function perH(a) { a = a.filter(f => f.r.amt != null && f.min != null && f.after != null); const m = a.reduce((q, f) => q + f.min + f.after, 0); return a.length >= 5 && m ? a.reduce((q, f) => q + f.r.amt, 0) / m * 60 : null; }
+function effRows(a) {
+  const row = (k, v, spot) => { const back = spot ? v.filter(f => spotOf(f.r.offPos) === k).length : 0; return { k, n: v.length, min: mean(v.map(f => f.min)), before: mean(v.map(f => f.before)), after: mean(v.map(f => f.after)), h: perH(v), back }; };
+  // 観光地へ送ったあと、同じ場所で次の客を乗せた割合（往復になったか）
+  const stay = k => { let n = 0, y = 0; const by = {}; for (const f of a) (by[f.r.day] ||= []).push(f); for (const v of Object.values(by)) v.forEach((f, i) => { if (spotOf(f.r.offPos) === k && v[i + 1] && f.after != null) { n++; if (spotOf(v[i + 1].r.onPos) === k) y++; } }); return { n, y }; };
+  return { all: row('全体', a), band: ['3km未満', '3〜6km', '6km以上'].map(k => row(k, a.filter(f => bandOf(f) === k))).filter(r => r.n),
+    spot: SPOT.map(([k]) => ({ ...row(k, a.filter(f => spotOf(f.r.onPos) === k)), stay: stay(k) })).filter(r => r.n || r.stay.n) };
+}
+function effBox() {
+  const a = rideFacts(addDays(today(), -90), today()), e = effRows(a), r0 = v => v == null ? '－' : `${Math.round(v)}分`;
+  if (!e.band.length && !e.spot.length) return '<section class="panel"><h2>効率</h2><p class="sub">乗車・降車をボタンで記録すると、距離帯や金閣寺・嵐山ごとの効率を表示します。</p></section>';
+  const tr = (r, w) => `<tr><th>${r.k}<small>${r.n}回${r.n < 5 ? ' 参考' : ''}</small></th><td>${r0(r.min)}</td><td>${r0(w ? r.before : r.after)}</td><td>${r.h == null ? '－' : `<b>${yen(r.h)}</b>`}</td></tr>`;
+  const table = (t, w, rows) => `<table class="eff"><tr><th>${t}</th><td>乗車</td><td>${w ? '乗るまで' : '次まで'}</td><td>円/時</td></tr>${rows.map(r => tr(r, w)).join('')}</table>`;
+  return `<section class="panel"><h2>効率</h2><p class="sub">直近90日。円/時は、乗車と次の乗車までの空車を合わせた時間あたりの売上</p>
+  ${table('距離の目安', false, [...e.band, e.all])}${e.spot.some(r => r.n) ? table('乗車した場所', true, [...e.spot.filter(r => r.n), e.all]) : ''}
+  ${e.spot.filter(r => r.stay.n).map(r => `<p class="sub">${r.k}で降車後、同じ場所で次を乗せた割合 ${r.stay.y}/${r.stay.n}回</p>`).join('')}
+  <p class="sub">円/時は、1回ごとの金額が5回分たまると表示</p></section>`;
+}
+function effText(a) {
+  const e = effRows(a), m = v => v == null ? '-' : Math.round(v); if (!e.band.length && !e.spot.length) return '';
+  return `効率 回数/平均乗車分/乗車前の空車分/降車後の空車分/時間売上円\n${[...e.band, ...e.spot.filter(r => r.n), e.all].map(r => `${r.k} ${r.n}/${m(r.min)}/${m(r.before)}/${m(r.after)}/${m(r.h)}`).join('\n')}${e.spot.filter(r => r.stay.n).map(r => `\n${r.k}で降車後に同じ場所で乗車 ${r.stay.y}/${r.stay.n}`).join('')}`;
+}
+/* ChatGPTへ渡す集計。場所は市区町村名と SPOT の観光地だけを使い、手入力の施設名などは含めない */
 const ward = s => { const w = String(s || '').split(' ')[0]; return /^[^\s\d]{1,6}[市区町村]$/.test(w) ? w : ''; };
 function rideText(most) {
   const t = today(), a = rideFacts(addDays(t, -90), t); if (a.length < 5) return '';
   const m = v => v == null ? '-' : Math.round(v), y = g => g.amt == null ? '' : `/${Math.round(g.amt)}円`, rows = (g, n, f) => g.slice(0, n).map(f).join('\n');
   const area = groups(a, f => ward(f.r.from) && `${+f.r.on.slice(0, 2)}時台 ${ward(f.r.from)}`), drop = groups(a, f => ward(f.r.to)), way = groups(a, f => f.r.how), mix = groups(a, f => f.r.how && ward(f.r.from) && `${f.r.how} ${ward(f.r.from)}`);
   return [`乗車の集計(直近90日 全${a.length}回。金額は記録がある乗車の平均)`,
+    effText(a),
     way.length ? `方法 回数/平均乗車分/乗車までの空車分\n${rows(way, 7, g => `${g.k} ${g.n}/${m(g.min)}/${m(g.before)}${y(g)}`)}` : '',
     area.length ? `時間帯と乗車地 回数/平均乗車分\n${rows(area, most, g => `${g.k} ${g.n}/${m(g.min)}${y(g)}`)}` : '',
     drop.length ? `降車地 回数/次の乗車までの空車分\n${rows(drop, Math.ceil(most * .7), g => `${g.k} ${g.n}/${m(g.after)}`)}` : '',
-    mix.length ? `方法と乗車地 回数\n${rows(mix, Math.ceil(most * .6), g => `${g.k} ${g.n}`)}` : ''].filter(Boolean).join('\n\n');
+    most > 10 && mix.length ? `方法と乗車地 回数\n${rows(mix, Math.ceil(most * .6), g => `${g.k} ${g.n}`)}` : ''].filter(Boolean).join('\n\n');
 }
 const askHead = has => has ? `タクシー運転手の営業記録です。根拠の数字や日付を添えて、簡潔に教えてください。
 1. どの時間帯に、どの地域・方法で待つとよいか
 2. 降車した地域ごとに、次はどこへ向かうとよいか
 3. 売上が良い日・悪い日の傾向と、メモから次に試すとよいこと
+4. 仮説「4〜5km・2000円前後、金閣寺の付け待ち、嵐山の往復は効率がよい」は、この記録で確かめられるか
 5回未満の区分は「まだ判断できない」としてください。` : `タクシー運転手の営業記録です。売上が良い日・悪い日の傾向、メモから分かること、次に試すとよいことを、根拠の日付を添えて簡潔に教えてください。`;
 /* 文章を入れた状態でChatGPTを開くURL。長すぎると開けないので、日別はメモのある日を優先して入る分だけにする */
 function shortText() {
@@ -305,7 +334,7 @@ ${wd}
 ${Wx.ask()}${rides ? `\n${rides}\n` : ''}
 主な日(売上円 天気と最高気温 実車率 メモ)
 ${ks.slice().sort().reverse().map(line).join('\n')}`;
-  const pick = []; for (const k of [...all.filter(noted), ...all.filter(k => !noted(k))]) { if (encodeURIComponent(make([...pick, k])).length > 5500) break; pick.push(k); }
+  const pick = []; for (const k of [...all.filter(noted), ...all.filter(k => !noted(k))]) { if (encodeURIComponent(make([...pick, k])).length > 7500) break; pick.push(k); }
   return make(pick);
 }
 const askURL = () => `https://chatgpt.com/?q=${encodeURIComponent(shortText())}`;
@@ -384,7 +413,8 @@ function vDash() {
   ${Wx.box()}
   <section class="panel"><h2>時間帯別売上</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${yen(hr[h])}円　${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint('乗車時刻で集計、棒を押すと金額を表示')}</figure>` : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>
   ${area.length ? `<section class="panel"><h2>乗車地別売上</h2>${hbars(area, v => yen(v) + '円')}</section>` : ''}
-  <section class="panel"><h2>乗車方法別</h2>${wayBox(rideFacts(s.ks[0], to))}</section></div></div>`;
+  <section class="panel"><h2>乗車方法別</h2>${wayBox(rideFacts(s.ks[0], to))}</section>
+  ${effBox()}</div></div>`;
 }
 function vMonth() {
   const m = shown || monthOf(today()), s = summary(m);
