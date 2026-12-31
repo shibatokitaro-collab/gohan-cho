@@ -246,3 +246,7 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .up b{color:#0B43D6;font-size:21px}
 .monthnav button:disabled{opacity:.25}.edge .link{margin-top:4px}
 .nb{white-space:nowrap}
+.wrap .big{margin-top:10px;font-size:52px;line-height:1.1}.wrap .big small{font-size:20px}
+.wrap .big+p b{font-size:20px}
+.wrap .notice{margin-top:14px;padding:12px 14px;border-radius:12px;background:#E6EEFF;font-weight:600}
+.wrap section{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.wrap section .row{margin-top:6px}.wrap .stack{margin-top:22px}

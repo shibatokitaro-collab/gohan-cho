@@ -157,7 +157,7 @@ function vToday() {
   <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
   <section class="row"><div><h2>本日売上</h2>${y == null ? `<p class="sub later">${d.end ? '未入力' : '営業終了時に入力'}</p>` : `<p class="num">${yen(y)}<small>円</small></p>`}${d.sales == null && y != null && noAmt ? '<p class="sub">入力済みの乗車のみの合計</p>' : ''}</div>
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
-  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button></section></div>
+  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button>${d.end && y != null && d.kind === 'work' ? `<button class="link" data-wrap="${k}">本日のまとめ</button>` : ''}</section></div>
   <div><section>${goalBox(monthOf(k), s)}</section>
   ${edgeBox(monthOf(k), s)}
   <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section></div></div>`;
@@ -548,6 +548,56 @@ function find(q) {
 function openMonthNote(m) {
   open(`<form data-form="monthnote" data-m="${m}">${head(`${+m.slice(5)}月 メモ`)}${memoField(S.notes[m] || '', '')}<div class="stack"><button class="btn main wide">保存</button></div></form>`);
 }
+/* 終業時のまとめ。比べる相手は、その日より前の実績だけ */
+const isWork = k => S.days[k] ? day(k).kind === 'work' : S.set.work.includes(toDate(k).getDay());
+const pastWork = (k, n) => Object.keys(S.days).filter(x => x < k && x >= addDays(k, -n) && day(x).kind === 'work' && salesOf(x) != null).sort();
+function dayFacts(k) {
+  const d = day(k), y = salesOf(k), w = workMin(d);
+  return { sales: y, rate: d.km && d.occ != null ? d.occ / d.km * 100 : null, start: d.start ? mins(d.start) : null, work: w || null, hour: w && y != null ? y / w * 60 : null };
+}
+/* ふだんとの違いがいちばん大きいものを1つ。ばらつきの範囲内なら何も出さない */
+function notice(k) {
+  const me = dayFacts(k), near = pastWork(k, 90), past = near.slice(-30).map(dayFacts), c = [];
+  if (near.length >= 20) { const n = near.filter(x => salesOf(x) >= me.sales).length; if (n < 3) return `この3か月で${n ? `${n + 1}番目に` : 'いちばん'}高い売上でした`; }
+  const add = (v, a, least, text) => {
+    a = a.filter(x => x != null); if (v == null || a.length < 8) return;
+    const m = mean(a), sd = Math.sqrt(mean(a.map(x => (x - m) ** 2))), diff = v - m;
+    if (sd && Math.abs(diff) >= least && Math.abs(diff) >= sd) c.push([Math.abs(diff) / sd, text(Math.abs(diff), diff > 0)]);
+  };
+  const m5 = v => dur(Math.round(v / 5) * 5);
+  add(me.rate, past.map(x => x.rate), 3, (v, up) => `実車率が、直近の平均より${Math.round(v)}ポイント${up ? '高い' : '低い'}日でした`);
+  add(me.start, past.map(x => x.start), 20, (v, up) => `開始が、直近の平均より${m5(v)}${up ? '遅い' : '早い'}日でした`);
+  add(me.work, past.map(x => x.work), 30, (v, up) => `営業時間が、直近の平均より${m5(v)}${up ? '長い' : '短い'}日でした`);
+  add(me.hour, past.map(x => x.hour), 200, (v, up) => `1時間あたりの売上が、直近の平均より${yen(v)}円${up ? '高い' : '低い'}日でした`);
+  const wx = Wx.of(k); if (wx) add(me.sales, pastWork(k, 365).filter(x => (Wx.of(x) || [])[0] === wx[0]).map(salesOf), 1000, (v, up) => `${wx[0]}の日の平均より${yen(v)}円${up ? '高い' : '低い'}売上でした`);
+  const g = {}; for (const f of rideFacts(addDays(k, -60), k)) if (f.after != null) (g[f.r.day] ||= []).push(f.after);
+  const gap = x => g[x] && g[x].length >= 4 ? mean(g[x]) : null;
+  add(gap(k), Object.keys(g).filter(x => x < k).map(gap), 3, (v, up) => `降車から次の乗車までが、直近の平均より${Math.round(v)}分${up ? '長い' : '短い'}日でした`);
+  return c.length ? c.sort((a, b) => b[0] - a[0])[0][1] : '';
+}
+function openWrap(k) {
+  const me = dayFacts(k), now = k === today(), m = monthOf(k), s = summary(m), wd = toDate(k).getDay();
+  const past = pastWork(k, 90), same = past.filter(x => toDate(x).getDay() === wd), base = same.length >= 3 ? same : past.length >= 5 ? past : [];
+  const diff = base.length ? Math.round(me.sales - mean(base.map(salesOf))) : null, note = notice(k), e = now && edge(m, s);
+  const line = (a, b) => `<p class="row"><span>${a}</span><b>${b}</b></p>`;
+  let month = '', next = '';
+  if (now) {
+    const g = s.goal && s.goal.yen, up = e && e.p.next;
+    month = `<section><h2>今月 ${yen(s.sales)}円</h2>
+    ${g ? s.rest <= 0 ? line(`目標 ${yen(g)}円`, '達成') : line(`目標 ${yen(g)}円まで`, s.left ? `1日 ${yen(s.pace)}円` : `あと ${yen(s.rest)}円`) : ''}
+    ${up ? line(`${up.rate}%（${yen(e.sales + up.gap)}円）まで`, s.left ? `1日 ${yen(e.need)}円` : `あと ${yen(up.gap)}円`) : ''}
+    <p class="sub">${s.left ? `${md(s.ks[s.ks.length - 1])}締め　残り${s.left}日` : '今月分の出勤予定は終了'}</p></section>`;
+    const t = addDays(k, 1); let w = t; for (let i = 0; i < 31 && !isWork(w); i++) w = addDays(w, 1);
+    next = `<section><h2>明日</h2>${line(isWork(t) ? '出勤予定' : day(t).kind === 'paid' && S.days[t] ? '有給' : '休日', Wx.full(t))}${w !== t && isWork(w) ? `<p class="sub">次の出勤 ${label(w)}</p>` : ''}</section>`;
+  }
+  open(`<div class="wrap">${head(now ? 'お疲れさまでした' : 'この日のまとめ')}<p class="sub">${label(k)}${Wx.of(k) ? `　${Wx.full(k)}` : ''}</p>
+  <p class="num big">${yen(me.sales)}<small>円</small></p>
+  ${diff == null ? '' : `<p>${base === same ? `${WD[wd]}曜` : '出勤日'}の平均より <b>${diff < 0 ? '−' : '＋'}${yen(Math.abs(diff))}円</b> <span class="sub">直近3か月</span></p>`}
+  ${me.hour || me.rate != null ? `<p class="sub">${[me.hour ? `1時間あたり ${yen(me.hour)}円` : '', me.rate != null ? `実車率 ${Math.round(me.rate)}%` : ''].filter(Boolean).join('　')}</p>` : ''}
+  ${note ? `<p class="notice">${note}</p>` : ''}${month}${next}
+  <div class="stack"><button type="button" class="btn main wide" data-act="cancel">閉じる</button>${now ? '<button type="button" class="btn wide" data-act="note">メモを残す</button>' : ''}</div></div>`);
+  $('h1', sheet).focus();
+}
 function openDay(k, closing) {
   const d = day(k), sum = rideSum(k), rs = ridesOf(k);
   const cars = [...new Set(Object.keys(S.days).sort().reverse().map(x => S.days[x].car).filter(Boolean))].slice(0, 4);
@@ -568,6 +618,7 @@ function openDay(k, closing) {
   ${cars.length ? `<p class="cars">${cars.map(c => `<button type="button" class="btn" data-car="${esc(c)}">${esc(c)}</button>`).join('')}</p>` : ''}
   ${memoField(d.memo, '例 駅前が混雑、午後から閑散')}
   <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button></div>
+  ${!closing && d.kind === 'work' && salesOf(k) != null ? `<p><button type="button" class="link" data-wrap="${k}">この日のまとめ</button></p>` : ''}
   <section><div class="row"><h2>乗車履歴</h2><span>${rs.some(r => r.onPos) ? `<button type="button" class="link" data-mapday="${k}">地図</button>　` : ''}<button type="button" class="link" data-addride="${k}">乗車追加</button></span></div>${rs.length ? `<ul class="list rides">${rs.map(rideRow).join('')}</ul>` : ''}</section>
   ${S.days[k] || rs.length ? `<section class="stack"><button type="button" class="btn bad wide" data-delday="${k}">この日の記録を削除</button></section>` : ''}</form>`);
   calc();
@@ -717,6 +768,7 @@ document.addEventListener('click', e => {
   else if (d.car) { const i = $('[name=car]', sheet); i.value = d.car; i.dispatchEvent(new Event('input', { bubbles: true })); }
   else if (d.plan) cyclePlan(d.plan);
   else if (d.planm) openPlan(d.planm);
+  else if (d.wrap) { if (leaveOk()) openWrap(d.wrap); }
   else if (d.day) openDay(d.day);
   else if (d.goal) openGoal(d.goal);
   else if (d.move) { shown = shiftMonth(shown || monthOf(today()), +d.move); render(); }
@@ -784,7 +836,10 @@ document.addEventListener('submit', e => {
     if (a && b && (o.rest || 0) * 60 > span(a, b)) return bad('休憩が、開始から終了までより長くなっています');
     setDay(f.dataset.k, { ...o, kind: f.kind.value, start: a, end: b, memo: f.memo.value.trim(), car: f.car.value.trim(), busy: checked('busy')[0] || '', tags: checked('tags') });
   }
-  if (save()) { sheet.close(); render(); toast('保存しました'); }
+  if (!save()) return;
+  const k = f.dataset.k;
+  if (kind === 'day' && k === today() && f.end.value && f.kind.value === 'work' && salesOf(k) != null) { document.activeElement.blur(); render(); return openWrap(k); }
+  sheet.close(); render(); toast('保存しました');
 });
 document.addEventListener('change', async e => {
   const d = e.target.dataset;
