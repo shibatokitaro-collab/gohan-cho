@@ -137,5 +137,9 @@
 .g-used li{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
 .g-used li span{font-weight:700;text-align:right;flex:none}
 .g-used p{font-size:15px;margin:0 0 8px;color:var(--muted)}
-.g-used .btn{font-size:16px;min-height:44px;background:var(--card)}
+.g-used .btn{font-size:16px;padding:0 13px;min-height:44px;background:var(--card)}
+.g-used-b{display:flex;flex-wrap:wrap;gap:8px}
+.guest .ing-row .from b{margin-left:8px;color:var(--ink)}
 @media (orientation:landscape) and (min-width:640px){.g-used{max-width:1100px}}
+/* とても細い画面（文字を拡大した iPhone など）で ボタンがはみ出さないように */
+@media (max-width:360px){.g-tools .btn,.g-used .btn{font-size:14px;padding:0 8px;gap:5px}.g-tools{gap:6px}.g-tools .btn{min-width:0;padding:0 4px;gap:3px}}

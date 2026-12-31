@@ -76,10 +76,10 @@ function renderList() {
   const buy = P.shop.filter((x) => !x.done).length;
   const tools = top ? `<div class="g-tools"><button class="btn line" data-panel="pantry"><i class="ti ti-fridge"></i>家にあるもの${P.have.length ? `<small>${P.have.length}</small>` : ''}</button><button class="btn line" data-panel="shop"><i class="ti ti-shopping-cart"></i>買い物リスト${buy ? `<small>${buy}</small>` : ''}</button></div>` : '';
   const keys = pantryKeys();
-  const can = top && keys.length ? G.list.map((r) => ({ r, ...matchRecipe(r, keys) }))
-    .filter((x) => x.main.length && x.missing.length <= 2 && x.main.length > x.missing.length)
+  const can = top && keys.length ? G.list.map((r) => ({ r, main: matchRecipe(r, keys).main, missing: toBuy(scaled(r), keys) }))
+    .filter((x) => { const no = x.missing.filter((i) => !i.short).length; return x.main.length && no <= 2 && x.main.length > no; })   // 量が足りないだけの料理も 候補に残す
     .sort((a, b) => a.missing.length - b.missing.length || (b.r.score ?? -1) - (a.r.score ?? -1)).slice(0, 6) : [];
-  const canHtml = can.length ? `<div class="g-group"><h2>いま作れる料理</h2></div>${can.map(({ r, missing }) => card(r, `<div class="g-need${missing.length ? '' : ' ok'}">${missing.length ? `買うもの：${esc(missing.map((i) => i.name).join('・'))}` : '材料は全部あります'}</div>`)).join('')}` : '';
+  const canHtml = can.length ? `<div class="g-group"><h2>いま作れる料理</h2></div>${can.map(({ r, missing }) => card(r, `<div class="g-need${missing.length ? '' : ' ok'}">${missing.length ? `買うもの：${esc(missing.map((i) => i.name + (i.short ? `（あと${i.short}）` : '')).join('・'))}` : '材料は全部あります'}</div>`)).join('')}` : '';
   $('#list').innerHTML = list.length ? `${tools}${canHtml}<div class="g-group"><h2>${words.length ? '見つかった料理' : 'すべての料理'}<small>${list.length}品</small></h2>${picker}</div>${list.map((r) => card(r)).join('')}`
     : `<div class="empty" style="grid-column:1/-1"><i class="ti ti-search"></i>${G.list.length ? '見つかりませんでした。' : 'まだレシピがありません。'}</div>`;
   $$('[data-open]').forEach((b) => b.onclick = () => open({ id: b.dataset.open }));
@@ -150,9 +150,12 @@ function ingRows(r, row) {
 }
 const webUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 function renderDetail(r) {
-  const q = scaled(r), am = stepAmounts(q), url = webUrl(r.source_url), keys = pantryKeys(), { missing } = matchRecipe(q, keys);
-  const mark = (i) => {
+  const q = scaled(r), am = stepAmounts(q), url = webUrl(r.source_url), keys = pantryKeys(), made = P.used?.id === r.id;
+  // 作ったあとは 残りの量で「足りない」と出さない
+  const missing = made ? [] : toBuy(q, keys), short = new Map(missing.filter((i) => i.short).map((i) => [i.at, i.short]));
+  const mark = (i, k) => {
     if (!keys.length) return '';
+    if (short.has(k)) return '<span class="mark need" title="足りない"><i class="ti ti-plus" aria-label="足りない"></i></span>';
     const [c, ic, t] = isStaple(i.name) ? ['stap', 'salt', '調味料'] : hasIt(i.name, keys) ? ['have', 'check', '家にある'] : ['need', 'plus', '買うもの'];
     return `<span class="mark ${c}" title="${t}"><i class="ti ti-${ic}" aria-label="${t}"></i></span>`;
   };
@@ -166,7 +169,7 @@ function renderDetail(r) {
       ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">点数</div></div>` : r.made ? '' : '<span class="g-yet">まだ作って<br>いません</span>'}</div>
     ${videoId(r) ? '<button class="btn soft" id="dVideo" style="margin-top:12px"><i class="ti ti-player-play"></i>動画を見る</button>' : url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
     <div class="section-h row gap8">材料 ${servHtml(r)}</div>${servNote(r)}
-    <div class="ing">${ingRows(q, (i) => `<div class="ing-row">${mark(i)}<span class="nm">${esc(i.name)}${haveQty(i.name) && !isStaple(i.name) ? `<span class="from">家に ${esc(haveQty(i.name))}</span>` : ''}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
+    <div class="ing">${ingRows(q, (i, k) => `<div class="ing-row">${mark(i, k)}<span class="nm">${esc(i.name)}${haveQty(i.name) && !isStaple(i.name) ? `<span class="from">家に ${esc(haveQty(i.name))}${short.has(k) ? `<b>あと ${esc(short.get(k))}</b>` : ''}</span>` : ''}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:10px"><i class="ti ti-shopping-cart"></i>${keys.length ? `足りない${missing.length}つ` : '材料'}を買い物リストに入れる</button>` : ''}
     </div><div>
     <div class="section-h">作り方${stepServ(r, q, esc)}</div>
@@ -181,6 +184,7 @@ function renderDetail(r) {
     const b = e.currentTarget; b.innerHTML = '<i class="ti ti-check"></i>入れました。買い物リストを見る'; b.onclick = () => open({ panel: 'shop' });
   };
   if ($('#dMade')) $('#dMade').onclick = () => { if (cooked(r)) { P.used.fresh = false; renderDetail(r); $('#sheetBody').scrollTop = 0; } };
+  if ($('#dBuy')) $('#dBuy').onclick = () => { if (P.used.buy) open({ panel: 'shop' }); else { buyGone(); renderDetail(r); $('#dBuy').focus(); } };
   if ($('#dUndo')) $('#dUndo').onclick = () => { undoCooked(); renderDetail(r); };
   if ($('#dVideo')) $('#dVideo').onclick = () => open({ id: r.id, video: 0 });
   if ($('#dCook')) $('#dCook').onclick = () => open({ id: r.id, cook: true });
@@ -243,19 +247,42 @@ function useUp(r) {
   }
   return { cut: [...cut.values()], keep };
 }
+// 買うもの：家にないものと、家にあるけれど足りないもの（qty は足りない分だけ）。1割に満たない不足は 足りることにする
+function toBuy(r, keys) {
+  const { missing } = matchRecipe(r, keys), left = new Map(), out = [];
+  r.ingredients.forEach((i, at) => {
+    if (missing.includes(i)) { out.push(i); return; }
+    const use = usedAmounts(i.qty), p = isStaple(i.name) || /青い部分/.test(i.name) || !use.length || !hasIt(i.name, keys) ? null : haveItem(i.name); if (!p) return;
+    const x = readQty(p.qty), [k, m] = x ? unitKind(x.u) : [], y = x && use.find((v) => unitKind(v.u)[0] === k); if (!y) return;
+    const by = unitKind(y.u)[1], need = y.n * by, had = left.has(p) ? left.get(p) : x.n * m, lack = need - had;
+    left.set(p, Math.max(0, had - need));
+    const n = lack / by, u = y.u || x.u;   // 買うときは 1/4個 とは買えないので、個数は切り上げる
+    if (lack > need * 0.1) out.push({ ...i, at, short: showQty(n, u), qty: showQty(isWeight(u) ? n : Math.ceil(n - 0.02), u) });
+  });
+  return out;
+}
 function cooked(r) {
   const { cut, keep } = useUp(scaled(r)); if (!cut.length) return false;
   cut.forEach((c) => { c.p.qty = c.to; }); savePantry();
   P.used = { id: r.id, cut, keep, fresh: true };
   return true;
 }
-function undoCooked() { P.used.cut.forEach((c) => { if (P.have.includes(c.p) && c.p.qty === c.to) c.p.qty = c.from; }); P.used = null; savePantry(); }
+const goneOf = (u) => u.cut.filter((c) => isOut({ qty: c.to }));
+function buyGone() {
+  const had = new Set(P.shop.map((x) => x.id));
+  addShop(goneOf(P.used).map((c) => ({ name: c.p.name })));
+  P.used.buy = P.shop.filter((x) => !had.has(x.id)).map((x) => x.id);
+}
+function undoCooked() {
+  if (P.used.buy?.length) { P.shop = P.shop.filter((x) => x.done || !P.used.buy.includes(x.id)); saveShop(); }
+  P.used.cut.forEach((c) => { if (P.have.includes(c.p) && c.p.qty === c.to) c.p.qty = c.from; }); P.used = null; savePantry();
+}
 function usedHtml(r) {
   const u = P.used; if (!u || u.id !== r.id) return '';
   return `<div class="g-used" role="status"><b><i class="ti ti-check"></i>使った分を引きました</b>
-    <ul>${u.cut.map((c) => `<li>${esc(c.p.name)}<span>${esc(c.from)} → ${/^0(?![.\d\/])/.test(c.to) ? 'なくなりました' : esc(c.to)}</span></li>`).join('')}</ul>
+    <ul>${u.cut.map((c) => `<li>${esc(c.p.name)}<span>${esc(c.from)} → ${isOut({ qty: c.to }) ? 'なくなりました' : esc(c.to)}</span></li>`).join('')}</ul>
     ${u.keep.length ? `<p>量をくらべられず、そのままです：${esc(u.keep.join('、'))}</p>` : ''}
-    <button class="btn line sm" id="dUndo"><i class="ti ti-arrow-back-up"></i>引く前に戻す</button></div>`;
+    <div class="g-used-b">${goneOf(u).length ? `<button class="btn line sm" id="dBuy"><i class="ti ti-${u.buy ? 'check' : 'shopping-cart'}"></i>${u.buy ? '入れました。リストを見る' : `なくなった${goneOf(u).length}つを買い物リストへ`}</button>` : ''}<button class="btn line sm" id="dUndo"><i class="ti ti-arrow-back-up"></i>引く前に戻す</button></div></div>`;
 }
 function addHave(items, sum = false) {
   for (const { name, qty } of items) {
