@@ -176,26 +176,35 @@ $('#ride').onclick = async (e) => {
 $('#list').onclick = (e) => { const c = e.target.closest('[data-id]'); if (c) openPlace(c.dataset.id); };
 
 /* ---------- お店 ---------- */
+// 自転車と車で何分くらいか。直線距離からの目安（車は 道のりを1.4倍、街なかを時速20kmで計算して、乗り降りに3分足す）
+const carMin = (d) => { const m = 3 + (d * 1.4) / 333; return m < 10 ? Math.round(m) : Math.round(m / 5) * 5; };
+const minText = (m) => (m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}`);
+function awayOf(p) {
+  if (p.lat == null) return ''; const base = S.home || S.here;
+  if (!base) return '<button class="away ask" id="awB"><i class="ti ti-current-location"></i>今いる場所から何分か見る</button>';
+  const d = distM(base, p);
+  return `<div class="away"><span>${S.home ? '家' : '今いる場所'}から</span><b><i class="ti ti-bike"></i>自転車 約${bikeTime(d)}</b><b><i class="ti ti-car"></i>車 約${minText(carMin(d))}</b></div>`;
+}
 const dirLinks = (p) => {
-  const to = p.lat != null ? `${p.lat},${p.lng}` : encodeURIComponent(p.name), u = (m) => `https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=${m}`;
-  return `<div class="gm-row"><a class="gm-btn" href="${u('bicycling')}" target="_blank" rel="noopener"><i class="ti ti-bike"></i>自転車で</a><a class="gm-btn" href="${u('driving')}" target="_blank" rel="noopener"><i class="ti ti-car"></i>車で</a>
-    <a class="gm-btn" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>お店のページ</a>${telOf(p) ? `<a class="gm-btn" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>`;
+  return `${awayOf(p)}<div class="gm-row"><a class="gm-btn" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図・行き方</a>${telOf(p) ? `<a class="gm-btn" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>`;
 };
 function openPlace(id) {
   const p = placeById(id); if (!p) return;
   const vs = S.visits.filter((v) => v.place_id === id);
-  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${kindBadge(p)}${parkBadge(p)}${rates(p)}</div>${p.checked_at && (isGone(p) || p.hours) ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認</p>` : ''}</div>
+  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${kindBadge(p)}${S.edit ? `<button class="badge pkb ${p.parking === 'no' ? 'nopark' : p.parking ? 'park' : 'plain'}" id="pkB" aria-expanded="false"><i class="ti ti-parking"></i>${p.parking ? PARK[p.parking] : '駐車場は？'}<i class="ti ti-pencil"></i></button>` : parkBadge(p)}${rates(p)}</div>${p.checked_at && (isGone(p) || p.hours) ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認</p>` : ''}</div>
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
+    ${S.edit ? `<div class="choice" id="pk" hidden>${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     ${dirLinks(p)}
     ${S.edit ? `<button class="btn primary block" id="went"><i class="ti ti-check"></i>${vs.length ? 'また行った' : '行った'}</button>
-    <div class="field" style="margin-top:14px"><span>入れるリスト</span><div id="ls">${into(p)}</div>${p.guided ? `<p class="hint">お客様を${p.guided}回ご案内しました</p>` : ''}</div>
-    <div class="field" style="margin-top:14px"><span>駐車場</span><div class="choice" id="pk">${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
+    <div class="field" style="margin-top:14px"><span>入れるリスト</span><div id="ls">${into(p)}</div>${p.guided ? `<p class="hint">お客様に${p.guided}回紹介しました</p>` : ''}</div>` : ''}
     ${p.memo ? `<p>${esc(p.memo)}</p>` : ''}${p.hours ? `<p class="small muted">営業時間：${esc(p.hours)}</p>` : ''}
     ${p.via || p.ref_url ? `<p class="small muted">${p.via ? esc(p.via) + ' の紹介 ' : ''}${/^https:\/\//.test(p.ref_url || '') ? `<a href="${esc(p.ref_url)}" target="_blank" rel="noopener">元の投稿</a>` : ''}</p>` : ''}
     ${vs.length ? `<h3 class="section-h">行った記録</h3>` : ''}
     ${vs.map((v) => `<div class="visit"><b>${fmtDate(v.visited_on)}</b>${v.score != null ? ` · ${v.score}点` : ''}${S.members[v.created_by] ? `<span class="small muted">（${esc(S.members[v.created_by])}）</span>` : ''}${v.comment ? `<div>${esc(v.comment)}</div>` : ''}${v.photos?.length ? `<div class="vpics">${v.photos.map((u) => `<div style="${bg(u)}"></div>`).join('')}</div>` : ''}</div>`).join('')}
     ${S.edit ? '<button class="btn ghost block" id="del"><i class="ti ti-trash"></i>このお店を消す</button>' : ''}`);
+  if ($('#awB')) $('#awB').onclick = async () => { if (await locate()) openPlace(id); else toast('今いる場所を読めませんでした'); };
   if (!S.edit) return;
+  $('#pkB').onclick = (e) => { const x = $('#pk'); x.hidden = !x.hidden; e.currentTarget.setAttribute('aria-expanded', !x.hidden); };
   $('#went').onclick = () => visitForm(p);
   $('#pk').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -425,13 +434,13 @@ const TASTE = {
 };
 // 1行目：選んだことば（、区切り） 2行目から：自由に書いた分
 const tasteOf = (k) => { const [a, ...b] = (S.taste?.[k] || '').split('\n'); return { on: new Set(a.split('、').filter((x) => TASTE[k].includes(x))), memo: b.join('\n') }; };
-const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　お客様向け：リスト${n(LISTED)}・案内した${S.places.reduce((a, p) => a + (p.guided || 0), 0)}回`; };
+const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　お客様向け：リスト${n(LISTED)}・紹介した${S.places.reduce((a, p) => a + (p.guided || 0), 0)}回`; };
 function openTaste() {
   const t = { own: tasteOf('own'), guest: tasteOf('guest') };
   const box = (k, title, ph) => `<div class="field"><span>${title}</span><div class="choice" data-t="${k}">${TASTE[k].map((x) => `<button data-v="${x}" class="${t[k].on.has(x) ? 'on' : ''}">${x}</button>`).join('')}</div><textarea id="t-${k}" maxlength="200" rows="2" placeholder="${ph}">${esc(t[k].memo)}</textarea></div>`;
   openSheet(`<div class="sheet-title"><h2>好みを教える</h2>${closeBtn}</div><p class="small muted">${grown()}</p><div class="form">
-    ${box('own', '自分たちが行きたいお店', '例：山科のほうも開拓したい。辛いものは苦手')}${box('guest', 'お客様に案内したいお店', '例：年配の方が多い。階段の少ないお店がいい')}
-    <p class="hint">次に届くおすすめから効きます。お店を選んだり、点数や「案内した」をつけたりするほど、好みに近づきます。</p><button class="btn primary block" id="tS">この好みで保存</button></div>`);
+    ${box('own', '自分たちが行きたいお店', '例：山科のほうも開拓したい。辛いものは苦手')}${box('guest', 'お客様に紹介したいお店', '例：年配の方が多い。階段の少ないお店がいい')}
+    <p class="hint">次に届くおすすめから効きます。お店を選んだり、点数や「紹介した」をつけたりするほど、好みに近づきます。</p><button class="btn primary block" id="tS">この好みで保存</button></div>`);
   $$('[data-t]').forEach((el) => { el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const s = t[el.dataset.t].on; s.has(b.dataset.v) ? s.delete(b.dataset.v) : s.add(b.dataset.v); b.classList.toggle('on'); }; });
   $('#tS').onclick = async (e) => {
     const b = e.currentTarget; b.disabled = true; const out = (k) => { const a = [...t[k].on].join('、'), m = $('#t-' + k).value.trim(); return a || m ? a + (m ? '\n' + m : '') : ''; };

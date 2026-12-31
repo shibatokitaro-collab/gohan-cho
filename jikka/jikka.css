@@ -225,3 +225,15 @@ button.way{cursor:pointer}
 .pager{display:flex;align-items:center;justify-content:space-between;margin:10px 0 14px;font-size:14px;color:var(--ink2)}
 .pager button{min-height:42px;padding:4px 14px;border-radius:999px;background:#F1EAF8;color:#54358A;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .pager button:disabled{opacity:.35}
+.duo-b{margin-top:auto;padding-top:10px}
+.duo .qrb{width:100%;min-height:40px;border-radius:12px;background:#744F9E;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.duo .more{padding:6px 0 0;min-height:36px;width:100%;text-align:center}
+.show-t{gap:10px}.show-t .lang{flex:1;min-width:0;margin:0}
+.show .sug .pic{height:190px}.show h2{font-size:26px}.show .qr{margin:10px 0 4px;padding:12px}.show .qr svg{width:180px;height:180px}
+.show .pitch{margin:2px 0}.show .qr-t{margin:0 0 10px;font-weight:700}
+.away{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:12px 0 10px;font-size:15px;color:var(--ink2)}
+.away b{color:var(--ink);display:inline-flex;align-items:center;gap:5px}.away b i{color:#744F9E;font-size:20px}
+.away.ask{color:#54358A;font-weight:700;min-height:40px;gap:6px;cursor:pointer}
+.pkb{cursor:pointer;position:relative}.pkb::after{content:"";position:absolute;inset:-9px 0}.pkb .ti-pencil{opacity:.6}
+#pk:not([hidden]){margin:0 0 10px}#pk[hidden]{display:none}
+.guide .far{margin:0 0 10px}

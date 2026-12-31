@@ -4,10 +4,10 @@
 const LANGS = [['', '日本語'], ['en', 'English'], ['zh', '简体中文'], ['tw', '繁體中文'], ['ko', '한국어']];
 const LANG_TAG = { '': 'ja', en: 'en', zh: 'zh-Hans', tw: 'zh-Hant', ko: 'ko' };
 const WORDS = {
-  en: { far: (s, k) => `About ${k} km from ${s}`, which: 'Which looks good to you?', where: 'Which area?', here: 'Around here', anywhere: 'Anywhere', ask: 'What would you like to eat?', any: 'Anything you recommend', near: (s, m) => `About ${m} min walk from ${s}`, until: (t) => `Scheduled to be open until ${t}`, reserve: 'Reservation needed', qr: 'Scan with your camera to open the map' },
-  zh: { far: (s, k) => `距${s}约${k}公里`, which: '您想去哪一家？', where: '想去哪一带？', here: '就在附近', anywhere: '哪里都可以', ask: '您想吃什么？', any: '请帮我推荐', near: (s, m) => `从${s}步行约${m}分钟`, until: (t) => `预计营业至 ${t}`, reserve: '需要预约', qr: '用相机扫描即可打开地图' },
-  tw: { far: (s, k) => `距${s}約${k}公里`, which: '您想去哪一家？', where: '想去哪一帶？', here: '就在附近', anywhere: '哪裡都可以', ask: '您想吃什麼？', any: '請幫我推薦', near: (s, m) => `從${s}步行約${m}分鐘`, until: (t) => `預計營業至 ${t}`, reserve: '需要預約', qr: '用相機掃描即可開啟地圖' },
-  ko: { far: (s, k) => `${s}에서 약 ${k}km`, which: '어느 쪽이 좋으세요?', where: '어느 지역으로 가시나요?', here: '이 근처', anywhere: '어디든 좋아요', ask: '무엇을 드시고 싶으세요?', any: '추천해 주세요', near: (s, m) => `${s}에서 걸어서 약 ${m}분`, until: (t) => `${t}까지 영업 예정`, reserve: '예약 필요', qr: '카메라로 스캔하면 지도가 열립니다' },
+  en: { far: (s, k) => `About ${k} km from ${s}`, which: 'Which looks good to you?', map: 'Get map', where: 'Where are you going?', here: 'Around here', anywhere: 'Anywhere', ask: 'What would you like to eat?', any: 'Anything you recommend', near: (s, m) => `About ${m} min walk from ${s}`, until: (t) => `Scheduled to be open until ${t}`, reserve: 'Reservation needed', qr: 'Scan with your phone camera to open the map' },
+  zh: { far: (s, k) => `距${s}约${k}公里`, which: '您想去哪一家？', map: '获取地图', where: '您要去哪里？', here: '就在附近', anywhere: '哪里都可以', ask: '您想吃什么？', any: '请帮我推荐', near: (s, m) => `从${s}步行约${m}分钟`, until: (t) => `预计营业至 ${t}`, reserve: '需要预约', qr: '用手机相机扫描即可打开地图' },
+  tw: { far: (s, k) => `距${s}約${k}公里`, which: '您想去哪一家？', map: '取得地圖', where: '您要去哪裡？', here: '就在附近', anywhere: '哪裡都可以', ask: '您想吃什麼？', any: '請幫我推薦', near: (s, m) => `從${s}步行約${m}分鐘`, until: (t) => `預計營業至 ${t}`, reserve: '需要預約', qr: '用手機相機掃描即可開啟地圖' },
+  ko: { far: (s, k) => `${s}에서 약 ${k}km`, which: '어느 쪽이 좋으세요?', map: '지도 받기', where: '어디로 가시나요?', here: '이 근처', anywhere: '어디든 좋아요', ask: '무엇을 드시고 싶으세요?', any: '추천해 주세요', near: (s, m) => `${s}에서 걸어서 약 ${m}분`, until: (t) => `${t}까지 영업 예정`, reserve: '예약 필요', qr: '휴대폰 카메라로 스캔하면 지도가 열립니다' },
 };
 // 名前と、どんな食べものかの短い説明
 const FOOD = {
@@ -32,6 +32,7 @@ const PLACES = {
   '二条城': ['Nijo Castle', '二条城', '二條城', '니조성'], '伏見稲荷大社': ['Fushimi Inari Shrine', '伏见稻荷大社', '伏見稻荷大社', '후시미 이나리 신사'], '錦市場': ['Nishiki Market', '锦市场', '錦市場', '니시키 시장'],
 };
 const AREA_NAMES = {
+  '清水寺': ['Kiyomizu-dera Temple', '清水寺', '清水寺', '기요미즈데라'], '祇園・八坂神社': ['Gion & Yasaka Shrine', '祇园・八坂神社', '祇園・八坂神社', '기온・야사카 신사'],
   '祇園・清水': ['Gion & Kiyomizu', '祇园・清水寺', '祇園・清水寺', '기온・기요미즈'], '河原町': ['Kawaramachi (downtown)', '河原町（市中心）', '河原町（市中心）', '가와라마치 (시내)'], '京都駅': ['Kyoto Station', '京都站', '京都車站', '교토역'],
   '嵐山': ['Arashiyama', '岚山', '嵐山', '아라시야마'], '金閣寺': ['Kinkaku-ji', '金阁寺', '金閣寺', '금각사'], '銀閣寺': ['Ginkaku-ji', '银阁寺', '銀閣寺', '은각사'], '二条城': ['Nijo Castle', '二条城', '二條城', '니조성'], '伏見稲荷': ['Fushimi Inari', '伏见稻荷', '伏見稻荷', '후시미 이나리'],
 };
