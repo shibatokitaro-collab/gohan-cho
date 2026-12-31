@@ -46,22 +46,21 @@ const nearSpot = (p, area) => { const s = spotOf(p); return s ? `${s.k}から歩
 function renderGuide() {
   const v = $('#view-guide'), l = G.lang, top = v.scrollTop, sub = (t) => (l ? `<small lang="${LANG_TAG[l]}">${esc(t)}</small>` : '');
   const areas = [['', '今いる場所', l && WORDS[l].here], [ANY, 'どこでもよい', l && WORDS[l].anywhere], ...AREAS.map((a) => [a.k, a.k, l && AREA_NAMES[a.k][LI[l]]])];
-  const chips = `<div class="${G.genre == null ? 'areas' : 'scroll-x'}" id="gA">${areas.map(([k, t, f]) => `<button class="chip ${G.area === k ? 'on' : ''}" data-v="${k}" aria-pressed="${G.area === k}">${k ? '' : '<i class="ti ti-current-location"></i>'}<span>${t}${sub(f)}</span></button>`).join('')}</div>`;
+  const chips = `<div class="areas" id="gA">${areas.map(([k, t, f]) => `<button class="chip ${G.area === k ? 'on' : ''}" data-v="${k}" aria-pressed="${G.area === k}">${k ? '' : '<i class="ti ti-current-location"></i>'}<span>${t}${sub(f)}</span></button>`).join('')}</div>`;
   const step = (n, t, f) => `<h3 class="stp"><b>${n}</b><span>${t}${sub(f)}</span></h3>`;
   const grid = (kyo) => `<div class="g-grid">${GENRES.filter((g) => !!g.kyo === kyo).map((g) => `<button data-g="${g.k}"><span>${g.e}</span><b>${g.k}${sub(foodName(g.k, l))}</b></button>`).join('')}</div>`;
   const body = G.genre == null
     ? `${step(2, '何を食べたい？', l && WORDS[l].ask)}<button class="big-any" data-g=""><i class="ti ti-sparkles"></i><b>おまかせ${sub(l && WORDS[l].any)}</b></button><h4>京都らしいもの</h4>${grid(true)}<h4>普通においしいもの</h4>${grid(false)}`
-    : `<button class="btn line" id="gB"><i class="ti ti-chevron-left"></i>${G.genre || 'おまかせ'}を選び直す</button><div style="height:12px"></div>
+    : `<button class="picked" id="gB"><i class="ti ti-chevron-left"></i><span>${areas.find((a) => a[0] === G.area)[1]}<em>／</em>${G.genre || 'おまかせ'}${sub(l && `${areas.find((a) => a[0] === G.area)[2]} / ${G.genre ? foodName(G.genre, l) : WORDS[l].any}`)}</span><b>変える</b></button>
       ${G.list.map((p) => placeById(p.id) || p).map(sugCard).join('') || (G.busy ? '' : '<div class="empty"><i class="ti ti-mood-puzzled"></i>近くに、いま開いていそうな候補がありません。<br>場所かジャンルを変えてみてください</div>')}${G.busy ? '<div class="empty"><i class="ti ti-loader-2 spin"></i>ほかのおすすめも探しています</div>' : elsewhere()}`;
-  const keepX = ['gA', 'gL'].map((k) => [k, $('#' + k)?.scrollLeft || 0]);
-  v.innerHTML = `<div class="guide"><h2>お客様向けのお店</h2><p class="small muted" style="margin:-6px 0 8px">車を動かす前に使ってください</p>${langBar('gL', l)}${G.genre == null ? step(1, 'どのあたりで？', l && WORDS[l].where) : ''}${chips}${body}</div>`;
+  const keepX = ['gL'].map((k) => [k, $('#' + k)?.scrollLeft || 0]);
+  v.innerHTML = `<div class="guide"><div class="g-head"><h2>お客様向けのお店</h2>${G.abroad ? '' : langBar('gL', l)}</div>${G.abroad ? langBar('gL', l) : ''}${G.genre == null ? `<p class="small muted g-note">車を動かす前に使ってください</p>${step(1, 'どのあたりで？', l && WORDS[l].where)}${chips}` : ''}${body}</div>`;
   keepX.forEach(([k, x]) => { $('#' + k).scrollLeft = x; }); v.scrollTop = top;
-  { const r = $('#gA'), c = $('.on', r); if (c && (c.offsetLeft - r.offsetLeft < r.scrollLeft || c.offsetLeft - r.offsetLeft + c.offsetWidth > r.scrollLeft + r.clientWidth)) r.scrollLeft = c.offsetLeft - r.offsetLeft - 12; }   // 選んだ方面が 横に隠れないように
   $('#gL').onclick = (e) => { if (pickLang(e)) renderGuide(); };
-  $('#gA').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; G.area = b.dataset.v; if (G.genre != null) pickGenre(G.genre); else renderGuide(); };
+  if ($('#gA')) $('#gA').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; G.area = b.dataset.v; renderGuide(); };
   $$('[data-g]', v).forEach((b) => { b.onclick = () => pickGenre(b.dataset.g); });
   $$('[data-area]', v).forEach((b) => { b.onclick = () => { G.area = b.dataset.area; pickGenre(G.genre); }; });
-  if ($('#gB')) $('#gB').onclick = () => { G.genre = null; renderGuide(); };
+  if ($('#gB')) $('#gB').onclick = () => { G.genre = null; renderGuide(); v.scrollTop = 0; };
   $$('[data-show]', v).forEach((b) => { b.onclick = () => showGuest(placeById(b.dataset.show)); });
   $$('[data-fb]', v).forEach((b) => { b.onclick = () => feedback(placeById(b.dataset.id), b.dataset.fb); });
 }

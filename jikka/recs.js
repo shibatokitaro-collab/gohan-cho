@@ -16,9 +16,9 @@ function lineUp() {
 }
 
 /* ---------- リストに入れるボタン（おすすめ・ご案内・お店の画面で共通） ---------- */
-const INTO = { want: ['bookmark', '行きたい'], guest: ['message-circle', 'お客様向け'] };
+const INTO = { want: ['bookmark', '行きたい'], guest: ['taxi', 'お客様向け'] };
 const inList = (p, k) => (k === 'guest' ? LISTED(p) : p.status === 'want');
-const into = (p, ks = ['want', 'guest']) => { const xs = ks.filter((k) => k !== 'want' || p.status !== 'went'); return xs.length ? `<div class="into" data-p="${p.id}">${xs.map((k) => { const on = inList(p, k); return `<button class="${k}${on ? ' on' : ''}" data-in="${k}" aria-pressed="${on}"><i class="ti ti-${INTO[k][0]}${on ? '-filled' : ''}"></i><span>${INTO[k][1]}<small>${on ? '追加済み' : 'リストに追加'}</small></span><i class="ti ti-${on ? 'check' : 'plus'} mk"></i></button>`; }).join('')}</div>` : ''; };
+const into = (p, ks = ['want', 'guest']) => { const xs = ks.filter((k) => k !== 'want' || p.status !== 'went'); return xs.length ? `<div class="into${ks.length === 1 ? ' one' : ''}" data-p="${p.id}">${xs.map((k) => { const on = inList(p, k); return `<button class="${k}${on ? ' on' : ''}" data-in="${k}" aria-pressed="${on}"><i class="ti ti-${INTO[k][0]}${on ? '-filled' : ''}"></i><span>${INTO[k][1]}<small>${on ? '追加済み' : 'リストに追加'}</small></span><i class="ti ti-${on ? 'check' : 'plus'} mk"></i></button>`; }).join('')}</div>` : ''; };
 function toggleList(id, k, from) {
   const p = placeById(id); if (!p || !S.edit) return;
   if (S.view === 'recs' && p.status === 'new') R.done.set(id, { guest: p.guest ?? null });

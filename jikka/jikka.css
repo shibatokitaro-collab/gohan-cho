@@ -152,3 +152,54 @@
 .tabmark i{font-size:24px;line-height:1.2}
 .pic[data-ph],.thumb[data-ph]{color:rgba(0,0,0,.45)}
 button.way{cursor:pointer}
+
+/* タクシーのしるし（アイコン集にないので自作。色と大きさは文字に合わせる） */
+.ti-taxi::before,.ti-taxi-filled::before{content:"";display:inline-block;width:1em;height:1em;vertical-align:-.125em;background:currentColor;-webkit-mask:var(--taxi) center/contain no-repeat;mask:var(--taxi) center/contain no-repeat}
+:root{--taxi:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 6V3h5v3M5 12l1.7-4.7A2 2 0 0 1 8.6 6h6.8a2 2 0 0 1 1.9 1.3L19 12M5 12h14a2 2 0 0 1 2 2v4H3v-4a2 2 0 0 1 2-2zM5.500 18v2.500M18.500 18v2.500M7 15h.5M16.500 15h.5'/%3E%3C/svg%3E")}
+
+/* 見た目をすっきり：ボタンは低めに。押せる範囲は 上下に少し広げておく */
+.jikka .chip,.abroad,.jikka .fb button,.into.one button,.rec-sub button{position:relative}
+.jikka .chip::after,.abroad::after,.jikka .fb button::after,.into.one button::after{content:"";position:absolute;inset:-4px 0}
+.g-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.guide .g-head h2{margin:0;font-size:21px}
+.g-note{margin:0 0 2px}
+.abroad{min-height:34px;padding:4px 12px;margin:0;font-size:13px;box-shadow:inset 0 0 0 1px var(--line);flex:none}
+.abroad i{font-size:17px}
+.areas{gap:8px}
+.areas .chip,.scroll-x .chip,.else .chip{min-height:36px;padding:4px 13px;font-size:14px;box-shadow:inset 0 0 0 1px var(--line)}
+.areas .chip.on,.scroll-x .chip.on{box-shadow:none}
+.scroll-x{gap:8px;scrollbar-width:none}.scroll-x::-webkit-scrollbar{display:none}
+.chip small{font-size:11px;line-height:1.2}
+.guide .stp{margin:14px 0 8px;font-size:16px}
+.stp>b{width:22px;height:22px;font-size:13px}
+.stp small{font-size:15px}
+.guide h4{font-size:13px;margin:14px 0 6px}
+.big-any{min-height:52px;font-size:18px;border-radius:16px;gap:8px}
+.g-grid button{min-height:50px;padding:6px 12px;border-radius:14px;font-size:15px;box-shadow:0 1px 4px rgba(80,50,20,.08)}
+.g-grid span{font-size:21px}
+.g-grid small,.big-any small{font-size:12px}
+.picked{width:100%;min-height:46px;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;margin:4px 0 12px;border-radius:14px;background:#F1EAF8;text-align:left;font:700 15px/1.35 var(--head);cursor:pointer}
+.picked i{font-size:18px;color:#54358A}.picked span{flex:1;min-width:0}.picked em{font-style:normal;color:#A48CC0;margin:0 4px}
+.picked small{display:block;font-size:12px;font-weight:500;color:var(--ink2)}
+.picked b{font-size:13px;color:#54358A}
+.jikka .sug .in{padding:14px 16px 16px}
+.sug .pitch{font-size:15px;line-height:1.65;margin:4px 0 6px}
+.jikka .sug .in a:not(.btn):not(.badge){color:#54358A}
+.sug .acts{margin-top:12px}
+.sug .acts .btn{min-height:42px;border-radius:12px;font-size:15px;box-shadow:none}
+.sug .acts .btn.line{box-shadow:inset 0 0 0 1px #D9CBE8;color:#54358A}
+.fb{margin-top:8px;gap:8px}
+.fb button{min-height:34px;padding:4px 12px;font-size:13px}
+.into{margin-top:12px}
+.into button{min-height:48px;padding:5px 9px;border-radius:12px;border-width:1.5px}
+.into .want.on,.into .guest.on{border-width:1.5px}
+.into .mk{width:22px;height:22px;font-size:14px}
+.into.one{margin-top:8px}
+.into.one button{flex:none;min-height:34px;padding:4px 10px;border-radius:999px;font-size:13px}
+.into.one button>i:first-child{font-size:16px}
+.into.one small{display:inline;font-size:13px;font-weight:700;color:inherit}
+.into.one .mk{width:18px;height:18px;font-size:12px}
+.taste-row{padding:10px 14px;border-radius:14px}
+.more-row select{min-height:42px}
+.jikka .btn.primary.block{min-height:46px;border-radius:14px;box-shadow:none}
+#toApp{color:#54358A;min-height:34px;padding:4px 12px;font-size:13px}

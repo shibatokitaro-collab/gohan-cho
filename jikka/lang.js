@@ -37,8 +37,8 @@ const AREA_NAMES = {
 };
 const LI = { en: 0, zh: 1, tw: 2, ko: 3 };
 const foodName = (g, l) => (l && FOOD[g] ? FOOD[g][l][0] : '');
-// ふだんは「外国のお客様」ボタンだけ。押すと ことばの列がひらき、日本語を選ぶと閉じる
-const langBar = (id, on) => (!G.abroad ? `<button class="abroad" id="${id}"><i class="ti ti-language"></i>外国のお客様</button>`
+// ふだんは「外国語」ボタンだけ。押すと ことばの列がひらき、日本語を選ぶと閉じる
+const langBar = (id, on) => (!G.abroad ? `<button class="abroad" id="${id}"><i class="ti ti-language"></i>外国語</button>`
   : `<div class="scroll-x lang" id="${id}" aria-label="お客様のことば">${LANGS.map(([k, t]) => `<button class="chip ${k === on ? 'on' : ''}" data-l="${k}" lang="${LANG_TAG[k]}">${t}</button>`).join('')}</div>`);
 function pickLang(e) {
   const b = e.target.closest('button'); if (!b) return false;
