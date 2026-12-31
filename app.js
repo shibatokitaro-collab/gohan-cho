@@ -1873,7 +1873,7 @@ function renderPics(note = '') {
 }
 
 /* ---------- 家族用のリンク（見る・お店を追加する。感想や日付は渡さない） ---------- */
-const guestUrl = (token) => new URL('guest/', location.origin + location.pathname.replace(/[^/]*$/, '')).href + '#k=' + token;
+const guestUrl = (token) => new URL('guest/?openExternalBrowser=1', location.origin + location.pathname.replace(/[^/]*$/, '')).href + '#k=' + token;
 async function renderGuest() {
   const { data, error } = await sb.from('omise_guest').select('token').maybeSingle();
   const box = $('#sGuest'); if (!box) return;

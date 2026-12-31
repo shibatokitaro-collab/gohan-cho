@@ -1873,7 +1873,7 @@ function openSettings() {
 }
 
 /* ---------- ゲスト用リンク（家族などに見せる。レシピと点数だけ・変更はできない） ---------- */
-const guestUrl = (token) => new URL('guest/', location.origin + location.pathname.replace(/[^/]*$/, '')).href + '#k=' + token;
+const guestUrl = (token) => new URL('guest/?openExternalBrowser=1', location.origin + location.pathname.replace(/[^/]*$/, '')).href + '#k=' + token;
 async function renderGuest() {
   const { data, error } = await sb.from('guest_link').select('token').maybeSingle();
   const box = $('#sGuest'); if (!box) return;
