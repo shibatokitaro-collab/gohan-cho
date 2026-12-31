@@ -5,6 +5,7 @@
 // ・guide：ご案内で そのジャンルの手持ちが少ないときに、いま開いているお店をお客様用の候補へ足す（帖に書けるメンバーだけ）
 // ・look ：お店を追加した直後に、その1軒の営業時間・電話・評価を調べる（帖に書けるメンバーだけ）
 // ・menu ：お店をひらいたときに、予算の目安と 口コミに出てくる料理を1回だけ調べて残す（帖に書けるメンバーだけ）
+//   あわせて 食べログのお店のページから「百名店」に選ばれた年を読む（daily も1日30軒ずつ。90日ごとに見直す）
 // ・invite：お父さん・お母さん用のリンクを作る／作り直す／やめる（ふたりだけ）
 // ・enter ：リンクの鍵を確かめて、その人のログインを裏で済ませる
 // 鍵は Supabase の Secrets：GOOGLE_PLACES_KEY / GEMINI_API_KEY（おみせ帖と共通）
@@ -35,9 +36,13 @@ const AREAS: Record<string, { lat: number; lng: number; r: number }> = {
   '嵐山': { lat: 35.013, lng: 135.6778, r: 1500 }, '金閣寺': { lat: 35.0394, lng: 135.7292, r: 1800 }, '銀閣寺': { lat: 35.027, lng: 135.7982, r: 1500 },
   '二条城': { lat: 35.0142, lng: 135.7482, r: 1400 }, '伏見稲荷': { lat: 34.9671, lng: 135.7727, r: 1800 },
 };
-const KYO = ['おばんざい', '湯豆腐・湯葉', 'にしんそば', '抹茶・甘味', '京料理'];
-const COMMON = ['ラーメン', 'うどん・そば', '寿司', '焼肉・すき焼き', '洋食', '喫茶・パン'];
-const GENRES = [...KYO, ...COMMON, '居酒屋', '中華', 'イタリアン', 'その他'];
+const KYO = ['おばんざい', '湯豆腐・湯葉', 'にしんそば', '抹茶・甘味', '京料理', 'すき焼き・しゃぶしゃぶ', '京寿司・鯖寿司', 'うなぎ・川魚', '鶏料理・水炊き', '精進料理'];
+const COMMON = ['ラーメン', 'うどん・そば', '寿司', '焼肉', '洋食', '喫茶・カフェ', '定食・丼', '居酒屋・焼き鳥', '中華', 'イタリアン', 'フレンチ', 'とんかつ・揚げ物', '天ぷら', 'カレー', 'お好み焼き・鉄板焼き', 'パン', 'ハンバーガー', 'アジア・韓国料理'];
+const GENRES = [...KYO, ...COMMON, 'その他'];
+const WAS: Record<string, string> = { '焼肉・すき焼き': '焼肉', '喫茶・パン': '喫茶・カフェ', '居酒屋': '居酒屋・焼き鳥' };   // 前の分類で入っているお店
+// 店名にも口コミにも その料理が出てこないお店は、もとの大きな分類にする
+const PROOF: Record<string, [RegExp, string]> = { 'にしんそば': [/にしん|鰊|ニシン/, 'うどん・そば'], '京寿司・鯖寿司': [/鯖|さば|棒寿|京寿/, '寿司'], 'うなぎ・川魚': [/うなぎ|鰻|川魚|鮎/, '京料理'], '精進料理': [/精進/, '京料理'], '鶏料理・水炊き': [/鶏|鳥|水炊き|親子丼/, '京料理'], 'すき焼き・しゃぶしゃぶ': [/すき焼|すきやき|しゃぶ/, '京料理'] };
+const proven = (g: string, text: string) => (PROOF[g] && !PROOF[g][0].test(text) ? PROOF[g][1] : g);
 
 const fetchT = (url: string, init: RequestInit = {}, ms = 10000) => fetch(url, { ...init, signal: AbortSignal.timeout(ms) });   // 時間切れを必ず付ける
 async function db(path: string, init: RequestInit = {}) {
@@ -126,6 +131,31 @@ async function dishes(name: string, reviews: string[]) {
   return a.map((x: any) => ({ n: String(x?.name ?? '').trim().slice(0, 24), p: Number(x?.price) || 0 }))
     .filter((x) => x.n.length > 1 && all.includes(flat(x.n)) && !seen.has(x.n) && seen.add(x.n))
     .map((x) => (x.p >= 100 && x.p <= 50000 && new RegExp('(^|[^0-9])' + x.p + '(円|えん|yen)|[¥\\\\]' + x.p + '(?![0-9])').test(all) ? x : { n: x.n })).slice(0, 4);
+}
+// 食べログ 百名店：お店のページの「受賞・選出歴」にある年を、過去の分まで読む → [{ g: 'ラーメン', y: [2026, 2025] }]
+function hyaku(html: string) {
+  const by: Record<string, Set<number>> = {};
+  for (const m of html.matchAll(/<a[^>]+rstinfo-table-badge-award__badge-link[^>]*award\.tabelog\.com\/hyakumeiten\/[^>]*>([\s\S]*?)<\/a>/g)) {
+    const t = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').match(/^\s*(.{1,24}?)\s*百名店\s*(20\d\d)/);
+    if (t) (by[t[1].replace(/^食べログ\s*/, '').replace(/\s*(TOKYO|EAST|WEST|KYOTO|OSAKA)$/, '')] ??= new Set()).add(Number(t[2]));
+  }
+  return Object.entries(by).map(([g, y]) => ({ g, y: [...y].sort((a, b) => b - a) }));
+}
+const TB = /^https:\/\/tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\/$/;
+async function awards(p: any) {
+  if (!TB.test(p.tabelog_url ?? '')) return {};
+  const r = await fetchT(p.tabelog_url, { headers: { 'accept-language': 'ja' } }); if (!r.ok) throw new Error('tabelog ' + r.status);
+  const html = await r.text(); if (!html.includes('rstinfo-table')) throw new Error('tabelog page');   // 形が変わったときに「なし」と覚えこまない
+  const row = { awards: hyaku(html), awards_at: new Date().toISOString() };
+  await db('book_places?id=eq.' + p.id, { method: 'PATCH', body: JSON.stringify(row) });
+  return row;
+}
+async function awardsDaily(book: string) {
+  const old = encodeURIComponent(new Date(Date.now() - 90 * 864e5).toISOString());
+  const xs = await db('book_places?select=id,tabelog_url&book_id=eq.' + book + '&tabelog_url=like.https*&status=neq.skipped&or=(awards_at.is.null,awards_at.lt.' + old + ')&order=awards_at.asc.nullsfirst&limit=30');
+  let n = 0;
+  for (const p of xs) { try { await awards(p); n++; } catch (e) { console.error('awards', String((e as Error).message)); break; } }   // 1軒ずつ。断られたら その日はやめる
+  return n;
 }
 async function menu(p: any) {
   const old = { budget: p.budget, menu: p.menu, menu_at: p.menu_at };
@@ -224,9 +254,9 @@ async function choose(cands: any[], mine: any[], n: number, taste: any) {
 function likes(mine: any[]) {
   const out: Record<string, number> = {};
   for (const p of mine) {
-    if (!GENRES.includes(p.genre) || p.genre === 'その他') continue;
+    const g = WAS[p.genre] ?? p.genre; if (!GENRES.includes(g) || g === 'その他') continue;
     const s = p.status === 'want' ? 1 : p.status === 'skipped' ? -1 : p.status === 'went' ? (p.score == null ? 0.5 : p.score >= 70 ? 2 : p.score < 40 ? -2 : 0.5) : 0;
-    out[p.genre] = (out[p.genre] ?? 0) + s + (p.guest === 'yes' ? 1 : p.guest === 'no' ? -1 : 0) + Math.min(3, p.guided || 0);
+    out[g] = (out[g] ?? 0) + s + (p.guest === 'yes' ? 1 : p.guest === 'no' ? -1 : 0) + Math.min(3, p.guided || 0);
   }
   return out;
 }
@@ -282,8 +312,7 @@ async function make(book: string, batch: string, area = '', genre = '') {
   const picked = ai ? ai.filter((x: any) => top[x.i] && !used.has(x.i) && used.add(x.i)).map((x: any) => ({ ...top[x.i], reason: /夫婦|選ばない|候補/.test(String(x.reason)) ? null : String(x.reason).replace(/目的\s*[12１２][のにで]?/g, "").slice(0, 80),   // 見せるのに向かない言い方の理由は出さない
       pitch: String(x.pitch).slice(0, 80), genre: GENRES.includes(x.genre) ? x.genre : top[x.i].genre, fit: ['own', 'guest', 'both'].includes(x.fit) ? x.fit : null }))
     : shuffle(top.slice(0, 12));   // AI が混んでいるときは 評価の高いものから
-  // 口コミにも店名にも「にしん」が出てこないお店は、ふつうの うどん・そば にする
-  for (const c of picked) if (c.genre === 'にしんそば' && !/にしん|鰊|ニシン/.test(c.name + c.reviews.join(' '))) c.genre = 'うどん・そば';
+  for (const c of picked) c.genre = proven(c.genre, c.name + c.reviews.join(' '));
   const cnt: Record<string, number> = {}, main: any[] = [], rest: any[] = [];   // 同じジャンルは2軒まで。足りなければ残りで埋める
   for (const c of picked) { cnt[c.genre] = (cnt[c.genre] ?? 0) + 1; (genre || cnt[c.genre] <= 2 ? main : rest).push(c); }
   // 知る人ぞ知る・定番を 1軒ずつは必ず入れる
@@ -311,7 +340,7 @@ async function guide(book: string, b: any, near = false) {
   const done = await db('book_places?select=created_at,book_id&batch=eq.guide&created_at=gte.' + encodeURIComponent(month));
   if (done.length >= GUIDE.month || done.filter((x: any) => x.book_id === book && Date.parse(x.created_at) >= Date.parse(dayStart())).length >= GUIDE.day) return 0;
   const known = new Set((await db('book_places?select=name&book_id=eq.' + book)).map((p: any) => norm(p.name)));
-  const gs = GENRES.includes(b.genre) ? [b.genre as string] : [...shuffle(KYO).slice(0, 2), ...shuffle(COMMON).slice(0, 2)];
+  const gs = GENRES.includes(b.genre) ? [b.genre as string] : [...shuffle(KYO).slice(0, 2), ...shuffle(COMMON.slice(0, 8)).slice(0, 2)];
   const found = await Promise.allSettled(gs.map(async (g) => ({ g, res: await search('京都 ' + g.replace('・', ' '), A, !near) })));
   if (found.every((f) => f.status === 'rejected')) throw new Error('いまお店を探せません');
   const seen = new Set<string>(), piles = found.map((f) => (f.status !== 'fulfilled' ? [] : f.value.res.filter((p: any) => {
@@ -329,7 +358,7 @@ async function guide(book: string, b: any, near = false) {
     const name = p.displayName.text as string, reviews = (p.reviews ?? []).map((v: any) => String(v.text?.text ?? '').replace(/\s+/g, ' ').slice(0, 200)).filter((x: string) => x).slice(0, 5);
     const f: any = await dishPhoto({ name, photos: p.photos, reviews }, GUIDE.photos), h: any = hoursOf(p.regularOpeningHours?.periods);
     return { book_id: book, source: 'google', batch: 'guide', status: 'pool', fit: 'guest', kind: kindOf(p.rating, p.userRatingCount), name: name.slice(0, 120), lat: p.location.latitude, lng: p.location.longitude,
-      address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''), genre: g === 'にしんそば' && !/にしん|鰊|ニシン/.test(name + reviews.join(' ')) ? 'うどん・そば' : g,
+      address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''), genre: proven(g, name + reviews.join(' ')),
       gmaps_url: p.googleMapsUri ?? null, place_id: p.id, phone: p.nationalPhoneNumber ?? null, biz: 'open', checked_at: new Date().toISOString(), hours: h.hours ?? null, closed_days: h.closed_days ?? [],
       rating: p.rating, rating_count: p.userRatingCount, budget: budgetOf(p.priceRange), photo_url: f.url ?? null, photo_by: f.by ?? null, photo_food: f.food, dish: f.dish ?? null, pitch: f.pitch ?? null };
   }));
@@ -406,7 +435,9 @@ Deno.serve(async (req) => {
             const n = await make(id, 'daily'); out[id] += n; pile += n; done += PICK; }
         } catch (e) { console.error('daily', id, String((e as Error).message)); }
       }
-      return json({ made: out, checked });
+      const awarded: Record<string, number> = {};
+      for (const id of Object.keys(out)) { try { awarded[id] = await awardsDaily(id); } catch (e) { console.error('awards', String((e as Error).message)); } }
+      return json({ made: out, checked, awarded });
     }
     if (b.action === 'near') {   // 候補の少ない行き先のお店を まとめて集める（毎朝の分と同じ鍵が必要。上限は guide と同じ）
       const key = (await db('app_secrets?select=value&name=eq.jikka-cron'))?.[0]?.value;
@@ -424,10 +455,11 @@ Deno.serve(async (req) => {
       return json({ ok: true, checked: await check(p.book_id, id) });
     }
     if (b.action === 'menu') {
-      const id = String(b.place ?? ''), p = /^[0-9a-f-]{36}$/.test(id) ? (await db('book_places?select=id,book_id,name,place_id,budget,menu,menu_at&id=eq.' + id))[0] : null;
+      const id = String(b.place ?? ''), p = /^[0-9a-f-]{36}$/.test(id) ? (await db('book_places?select=id,book_id,name,place_id,budget,menu,menu_at,tabelog_url,awards_at&id=eq.' + id))[0] : null;
       const cron = req.headers.get('x-cron-key'), key = cron ? (await db('app_secrets?select=value&name=eq.jikka-cron'))?.[0]?.value : '';   // 動きを確かめるときは 毎朝の分と同じ鍵でも
       if (!p || !((key && cron === key) || (await canEdit(req, p.book_id)))) return json({ error: 'この帖では使えません' }, 403);
-      return json(await menu(p));
+      const [m, a] = await Promise.all([menu(p), p.awards_at ? {} : awards(p).catch((e) => { console.error('awards', String(e.message)); return {}; })]);
+      return json({ ...m, ...a });
     }
     if (b.action === 'guide') {
       const book = String(b.book ?? '');

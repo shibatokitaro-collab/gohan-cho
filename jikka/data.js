@@ -16,22 +16,50 @@ async function enterByLink() {
   const r = await sb.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' }); if (r.error) throw r.error;
 }
 
+// more：選ぶ画面では「もっと見る」の中 up：その大きな分類を選んだときにも出す
 const GENRES = [
   { k: 'おばんざい', e: '🍲', kyo: true, re: /おばんざい|お番菜|家庭料理/ },
   { k: '湯豆腐・湯葉', e: '♨️', kyo: true, re: /湯豆腐|豆腐|湯葉|ゆば/ },
-  { k: 'にしんそば', e: '🐟', kyo: true, re: /にしん|ニシン|鰊/ },
+  { k: 'にしんそば', e: '🐟', kyo: true, up: 'うどん・そば', re: /にしん|ニシン|鰊/ },
   { k: '抹茶・甘味', e: '🍵', kyo: true, re: /抹茶|甘味|甘いもの|パフェ|和菓子|スイーツ|デザート|かき氷/ },
   { k: '京料理', e: '🍱', kyo: true, re: /京料理|懐石|会席|割烹|日本料理|和食/ },
+  { k: 'すき焼き・しゃぶしゃぶ', e: '🥘', kyo: true, re: /すき焼き|すきやき|しゃぶ/ },
+  { k: '京寿司・鯖寿司', e: '🍙', kyo: true, more: true, up: '寿司', re: /京寿司|京寿し|京鮨|(鯖|さば|棒)(寿|ず|す|鮨)/ },
+  { k: 'うなぎ・川魚', e: '🐠', kyo: true, more: true, re: /うなぎ|鰻|川魚|鮎/ },
+  { k: '鶏料理・水炊き', e: '🐔', kyo: true, more: true, re: /水炊き|鶏料理|鳥料理|とり料理|親子丼|地鶏/ },
+  { k: '精進料理', e: '🥬', kyo: true, more: true, up: '京料理', re: /精進/ },
   { k: 'ラーメン', e: '🍜', re: /ラーメン|らーめん|拉麺|つけ麺|中華そば/ },
   { k: 'うどん・そば', e: '🥢', re: /うどん|そば|蕎麦|麺類/ },
   { k: '寿司', e: '🍣', re: /寿司|すし|鮨/ },
-  { k: '焼肉・すき焼き', e: '🥩', re: /焼肉|焼き肉|すき焼き|すきやき|しゃぶ|お肉|肉料理/ },
-  { k: '洋食', e: '🍛', re: /洋食|ハンバーグ|オムライス|カレー|ステーキ|とんかつ/ },
-  { k: '喫茶・パン', e: '☕️', re: /喫茶|カフェ|コーヒー|珈琲|パン|ベーカリー|お茶/ },
+  { k: '焼肉', e: '🥩', re: /焼肉|焼き肉|ホルモン|お肉|肉料理/ },
+  { k: '洋食', e: '🍳', re: /洋食|ハンバーグ|オムライス|ステーキ/ },
+  { k: '喫茶・カフェ', e: '☕️', re: /喫茶|カフェ|コーヒー|珈琲|お茶/ },
+  { k: '定食・丼', e: '🍚', more: true, re: /定食|食堂|丼|海鮮/ },
+  { k: '居酒屋・焼き鳥', e: '🏮', more: true, re: /居酒屋|焼き鳥|焼鳥|酒場|立ち飲み/ },
+  { k: '中華', e: '🥟', more: true, re: /中華|中国料理|餃子|チャイニーズ/ },
+  { k: 'イタリアン', e: '🍝', more: true, re: /イタリア|パスタ|ピザ|ピッツァ/ },
+  { k: 'フレンチ', e: '🍷', more: true, re: /フレンチ|フランス料理|ビストロ/ },
+  { k: 'とんかつ・揚げ物', e: '🍖', more: true, re: /とんかつ|トンカツ|豚カツ|串カツ|串かつ|串揚げ|揚げ物|フライ(?!パン)/ },
+  { k: '天ぷら', e: '🍤', more: true, re: /天ぷら|天麩羅|てんぷら|天丼/ },
+  { k: 'カレー', e: '🍛', more: true, re: /カレー/ },
+  { k: 'お好み焼き・鉄板焼き', e: '🍥', more: true, re: /お好み焼|鉄板|たこ焼|焼きそば/ },
+  { k: 'パン', e: '🥐', more: true, re: /パン(?!ダ)|ベーカリー|ブーランジ|サンドイッチ/ },
+  { k: 'ハンバーガー', e: '🍔', more: true, re: /バーガー/ },
+  { k: 'アジア・韓国料理', e: '🌶️', more: true, re: /韓国|タイ料理|ベトナム|インド料理|アジア|エスニック|台湾/ },
 ];
-const OTHER = [{ k: '居酒屋', e: '🏮', re: /居酒屋|焼き鳥|焼鳥/ }, { k: '中華', e: '🥟', re: /中華|餃子/ }, { k: 'イタリアン', e: '🍝', re: /イタリア|パスタ|ピザ/ }, { k: 'その他', e: '🍽️', re: /$^/ }];
-const ALLG = [...GENRES, ...OTHER];
-const genreOf = (t) => ALLG.find((g) => g.re.test(t || ''))?.k || '';
+const ALLG = [...GENRES, { k: 'その他', e: '🍽️', re: /$^/ }];
+// 言葉から分類を決める。「鯖寿司」や「焼きそば」のような こまかい分類を先に見る
+const FIRST = ['にしんそば', '京寿司・鯖寿司', 'うなぎ・川魚', '精進料理', '湯豆腐・湯葉', 'ラーメン', 'お好み焼き・鉄板焼き', 'うどん・そば', '天ぷら', 'とんかつ・揚げ物', 'カレー', 'ハンバーガー', 'すき焼き・しゃぶしゃぶ', '鶏料理・水炊き', '居酒屋・焼き鳥', 'フレンチ', 'イタリアン', '中華', 'アジア・韓国料理'];
+const BYWORD = [...FIRST.map((k) => GENRES.find((g) => g.k === k)), ...GENRES.filter((g) => !FIRST.includes(g.k))];
+const genreOf = (t) => BYWORD.find((g) => g.re.test(t || ''))?.k || '';
+// 前の大きな分類で入っているお店を、店名と名物から いまの分類に読みかえる（帖のデータはそのまま）
+const SPLIT = { '焼肉・すき焼き': [['すき焼き・しゃぶしゃぶ'], '焼肉'], '喫茶・パン': [['パン'], '喫茶・カフェ'], '居酒屋': [[], '居酒屋・焼き鳥'], '洋食': [['とんかつ・揚げ物', 'カレー', 'ハンバーガー'], '洋食'], '寿司': [['京寿司・鯖寿司'], '寿司'] };
+function genreNow(p) {
+  const t = `${p.name} ${p.dish || ''}`, s = SPLIT[p.genre];
+  if (s) return s[0].find((k) => GENRES.find((g) => g.k === k).re.test(t)) || s[1];
+  return (!p.genre || p.genre === 'その他') && genreOf(t) ? genreOf(t) : p.genre;
+}
+const genreOpts = (on = '') => [['京都らしいもの', (g) => g.kyo], ['普通においしいもの', (g) => !g.kyo]].map(([t, f]) => `<optgroup label="${t}">${ALLG.filter(f).map((g) => `<option${g.k === on ? ' selected' : ''}>${g.k}</option>`).join('')}</optgroup>`).join('');
 const emoji = (g) => ALLG.find((x) => x.k === g)?.e || '🍽️';
 
 // お客様の行き先（だいたいの中心）
@@ -64,7 +92,7 @@ const REC0 = [
   { name: '見本らーめん 一番星', genre: 'ラーメン', lat: 35.0125, lng: 135.7502, rating: 4.1, rating_count: 890, tabelog_score: 3.61, reason: 'ラーメンの記録がまだ少ないので、新しい発見になりそうです', pitch: '二条城の近くの、ラーメンのお店です' },
 ];
 // 補充の動きを見るための在庫
-REC0.push(...[['ふじ', '京料理'], ['もみじ', 'うどん・そば'], ['すみれ', '喫茶・パン'], ['かえで', '洋食'], ['まつ', 'にしんそば'], ['うめ', '寿司'], ['さくら', '焼肉・すき焼き'], ['たけ', '湯豆腐・湯葉'], ['きく', 'おばんざい'], ['はぎ', '抹茶・甘味'], ['ゆず', 'ラーメン'], ['しだれ', '京料理'], ['あおい', '喫茶・パン']]
+REC0.push(...[['ふじ', '京料理'], ['もみじ', 'うどん・そば'], ['すみれ', '喫茶・カフェ'], ['かえで', '洋食'], ['まつ', 'にしんそば'], ['うめ', '寿司'], ['さくら', 'すき焼き・しゃぶしゃぶ'], ['たけ', '湯豆腐・湯葉'], ['きく', 'おばんざい'], ['はぎ', '抹茶・甘味'], ['ゆず', 'ラーメン'], ['しだれ', '京料理'], ['あおい', '喫茶・カフェ']]
   .map(([n, genre], i) => ({ name: `見本${n}`, genre, lat: 35.001 + (i % 4) * 0.004, lng: 135.755 + i * 0.002, rating: 4 + (i % 6) / 10, rating_count: 100 + i * 37, reason: '見本の理由です', pitch: `${genre}のお店です（見本）` })));
 REC0[0].dish = '九条ねぎのおばんざい'; REC0[1].dish = '抹茶パフェ';
 const REC1 = [
@@ -84,9 +112,9 @@ const sample = () => {
       p('s5', '見本ラーメン 駅うら', 'ラーメン', 34.9846, 135.7612, 'went', 76, '11:00–26:00', 'near', '濃いめのしょうゆ味で、夜おそくまで開いています', { biz: 'closed', checked_at: '2026-12-28T00:00:00Z' }),
       p('s6', '見本洋食 レンガ亭', '洋食', 35.0061, 135.7668, 'pool', null, all, 'no', '昔ながらのオムライスが人気です'),
       p('s7', '見本うどん きつね屋', 'うどん・そば', 34.9684, 135.7705, 'pool', null, all, 'yes', 'だしのきいた、きつねうどんのお店です'),
-      p('s8', '見本喫茶 ふくろう', '喫茶・パン', 35.0262, 135.795, 'pool', null, all, 'yes', '厚切りトーストと、深煎りのコーヒーが人気です'),
+      p('s8', '見本喫茶 ふくろう', '喫茶・カフェ', 35.0262, 135.795, 'pool', null, all, 'yes', '厚切りトーストと、深煎りのコーヒーが人気です'),
       p('s9', '見本京料理 つき', '京料理', 35.0051, 135.7741, 'pool', null, '17:00–22:00', 'no', '季節の京料理を、コースで楽しめます', { reserve: true }),
-      p('s10', '見本すき焼き 牛の蔵', '焼肉・すき焼き', 35.0066, 135.7695, 'want', null, all, 'near', '仲居さんが焼いてくれる、すき焼きのお店です'),
+      p('s10', '見本すき焼き 牛の蔵', 'すき焼き・しゃぶしゃぶ', 35.0066, 135.7695, 'want', null, all, 'near', '仲居さんが焼いてくれる、すき焼きのお店です'),
       ...REC0.map((r, i) => ({ id: 'r' + i, status: 'new', photo_food: true, closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: '2026-12-31', hours: all, ...r })),
     ],
     visits: [{ id: 'v1', place_id: 's1', visited_on: '2026-12-14', score: 88, comment: '昼どきは少し並んだ', photos: [], created_by: 'me' }],
@@ -95,12 +123,12 @@ const sample = () => {
 };
 const EXTRA = [   // 見本の「検索」と「写真の場所」で出るお店
   { name: '見本寿司 うお市', genre: '寿司', lat: 35.0046, lng: 135.7655, address: '京都市（見本）' },
-  { name: '見本パン 朝日堂', genre: '喫茶・パン', lat: 35.0129, lng: 135.7497, address: '京都市（見本）' },
+  { name: '見本パン 朝日堂', genre: '喫茶・カフェ', lat: 35.0129, lng: 135.7497, address: '京都市（見本）' },
   { name: '見本中華 龍の間', genre: '中華', lat: 34.9871, lng: 135.7571, address: '京都市（見本）' },
 ];
 
-{ const add = { s1: { guest: 'yes', guided: 2 }, s2: { guest: 'yes' }, s4: { guest: 'yes' }, s6: { guest: 'yes' }, r0: { kind: 'hidden', fit: 'both' }, r1: { kind: 'classic', fit: 'guest' }, r2: { fit: 'own' } }, base = sample; sampleOf = () => { const d = base(); d.places.forEach((p) => Object.assign(p, add[p.id])); return d; }; }
-const KEY = 'jikka-demo-v8';
+{ const add = { s1: { guest: 'yes', guided: 2 }, s2: { guest: 'yes', awards: [{ g: '日本料理', y: [2023, 2021] }] }, s4: { guest: 'yes' }, s6: { guest: 'yes', awards: [{ g: '洋食', y: [2026, 2025, 2024, 2022, 2020] }] }, r0: { kind: 'hidden', fit: 'both', awards: [{ g: '日本料理', y: [2025] }] }, r1: { kind: 'classic', fit: 'guest' }, r2: { fit: 'own' } }, base = sample; sampleOf = () => { const d = base(); d.places.forEach((p) => Object.assign(p, add[p.id])); return d; }; }
+const KEY = 'jikka-demo-v9';
 const uid = () => crypto.randomUUID();
 const DB = DEMO ? {
   d: null,

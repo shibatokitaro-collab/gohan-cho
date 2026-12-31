@@ -48,7 +48,7 @@ function recCard(p) {
   if (R.done.has(p.id)) return `<article class="rec-done" data-r="${p.id}"><h4><i class="ti ti-circle-check-filled"></i>${esc(p.name)}</h4>${into(p)}</article>`;
   return `<article class="card rec sug" data-r="${p.id}"><span class="swipe-tag yes">行きたいリストへ</span><span class="swipe-tag no">見送る</span>
       <div class="pic" data-open="${p.id}"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</div><div class="in"><h4 data-open="${p.id}">${esc(p.name)}</h4>
-      <div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${kindBadge(p)}${stateMark(p)}${rates(p)}</div>
+      <div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${hyakuBadge(p)}${kindBadge(p)}${stateMark(p)}${rates(p)}</div>
       ${p.dish ? `<p style="margin:4px 0"><b>${esc(p.dish)}</b><span class="small muted"> が口コミで話題</span></p>` : ''}<p class="small muted">${esc(nearSpot(p, ''))}${ph && p.photo_by ? ` · 写真：${esc(p.photo_by)}（Google）` : ''}</p>${p.reason ? `<div class="reason">${esc(p.reason)}</div>` : ''}
       <div class="row gap12 rec-links small"><a href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタで見る</a><button data-open="${p.id}"><i class="ti ti-list-details"></i>くわしく</button></div>
       ${S.edit ? `${into(p)}<div class="rec-sub"><button data-to="skipped">見送る</button><button data-to="went">もう行った</button></div>` : ''}</div></article>`;
@@ -58,7 +58,7 @@ function renderRecs() {
   const opt = (list, on, all) => `<option value="">${all}</option>` + list.map((k) => `<option ${k === on ? 'selected' : ''}>${k}</option>`).join('');
   v.innerHTML = `<div class="guide"><h2>おすすめ</h2>
     ${xs.map(recCard).join('') || `<div class="empty"><i class="ti ti-sparkles"></i>${R.filling ? '京都のお店を集めています。少しお待ちください' : '新しいおすすめはありません'}</div>`}
-    ${S.edit ? `<div class="more-row"><select id="rA" aria-label="場所">${opt(AREAS.map((a) => a.k), R.area, 'どこでも')}</select><select id="rG" aria-label="ジャンル">${opt(GENRES.map((g) => g.k), R.genre, '何でも')}</select></div>
+    ${S.edit ? `<div class="more-row"><select id="rA" aria-label="場所">${opt(AREAS.map((a) => a.k), R.area, 'どこでも')}</select><select id="rG" aria-label="ジャンル"><option value="">何でも</option>${genreOpts(R.genre)}</select></div>
     <button class="btn primary block" id="rM" ${R.busy ? 'disabled' : ''}><i class="ti ti-${R.busy ? 'loader-2 spin' : 'sparkles'}"></i>${R.busy ? '探しています' : 'もっと探す'}</button>${R.busy ? '<p class="hint" style="text-align:center">少し時間がかかります。ほかの画面を見ていても大丈夫です</p>' : ''}` : ''}
 </div>`;
   v.scrollTop = top;

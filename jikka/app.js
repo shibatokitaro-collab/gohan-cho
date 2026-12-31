@@ -10,6 +10,10 @@ const bikeTime = (d) => { const m = bikeMin(d); return m < 60 ? `${m}分` : `${M
 const placeById = (id) => S.places.find((p) => p.id === id);
 const LISTED = (p) => p.guest === 'yes';   // お客様向けリスト。行きたい・行った とは別の印で、両方に入っていてもよい
 const kindBadge = (p) => (p.kind === 'hidden' ? '<span class="badge hid">知る人ぞ知る</span>' : p.kind === 'classic' ? '<span class="badge cls">京都の定番</span>' : '');
+// 食べログ 百名店：いちばん新しい年を印に、ぜんぶの年は くわしい画面に出す
+const hyakuOf = (p) => (Array.isArray(p.awards) ? p.awards : []).filter((x) => x?.g && Array.isArray(x.y) && x.y.length);
+const HYAKU = { en: 'Tabelog Top 100', zh: 'Tabelog百名店', tw: 'Tabelog百名店', ko: '타베로그 백명점' };
+const hyakuBadge = (p, l) => { const y = Math.max(0, ...hyakuOf(p).flatMap((x) => x.y).map(Number).filter(Boolean)); return y ? `<span class="badge hyk"><i class="ti ti-award"></i>${HYAKU[l] || '食べログ百名店'} ${y}</span>` : ''; };
 const KEPT = (p) => p.status === 'want' || p.status === 'went';   // 自分たちの帖に入っているお店
 const PARK = { yes: '駐車場あり', near: '近くに駐車場', no: '駐車場なし' };
 const bg = (u) => `background-image:url('${esc(u)}')`;
@@ -38,7 +42,7 @@ const locate = () => new Promise((res) => {
 // 前回の中身を端末に控えておき、次にひらいたときは すぐ出してから 新しい中身に入れかえる（家族のリンクのときだけ）
 const SNAP = LINK ? 'jikka-snap-' + LINK.slice(0, 12) : '';
 function saveSnap() { if (!SNAP) return; try { localStorage.setItem(SNAP, JSON.stringify({ v: 1, db: DB.memo(), d: { places: S.places, visits: S.visits, members: S.members, home: S.home, taste: S.taste, edit: S.edit, me: S.me } })); } catch { try { localStorage.removeItem(SNAP); } catch { /* 使えない */ } } }
-function readSnap() { if (!SNAP) return false; try { const s = JSON.parse(localStorage.getItem(SNAP)); if (s?.v !== 1) return false; DB.recall(s.db, s.d); Object.assign(S, s.d); return true; } catch { return false; } }
+function readSnap() { if (!SNAP) return false; try { const s = JSON.parse(localStorage.getItem(SNAP)); if (s?.v !== 1) return false; DB.recall(s.db, s.d); s.d.places.forEach((p) => { p.genre = genreNow(p); }); Object.assign(S, s.d); return true; } catch { return false; } }
 const dropSnap = () => { try { localStorage.removeItem(SNAP); } catch { /* 使えない */ } };
 // あとから始めた読みこみだけを使う（古い中身で 上書きしない）。保存の途中のものは 上から重ねる
 let seq = 0, latest = null, saving = 0, chain = Promise.resolve(); const pend = new Map();
@@ -47,6 +51,7 @@ function reload() {
   return latest = (async () => {
     const d = await DB.load(); if (n !== seq) return latest;
     d.places.forEach((p) => { if (pend.has(p.id)) Object.assign(p, pend.get(p.id)); });
+    d.places = d.places.map((p) => ({ ...p, genre: genreNow(p) }));   // 前の分類は いまの分類に読みかえて出す
     Object.assign(S, d); saveSnap(); render();
   })();
 }
@@ -135,7 +140,7 @@ function card(p) {
   const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km${S.ride === 'bike' ? ` · 約${bikeTime(distM(base, p))}` : ''}</span>` : '';
   return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}"${pho(ph, 240)}>${phoIn(ph, 240, `<span class="emo">${emoji(p.genre)}</span>`)}</div>
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.genre, shortArea(p.address)].filter(Boolean).join(' · '))}</div>
-    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${LISTED(p) ? '<span class="badge gd">お客様向け</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
+    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${hyakuBadge(p)}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${LISTED(p) ? '<span class="badge gd">お客様向け</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
     ${p.status === 'went' && p.score != null ? `<div class="score">${p.score}<small>点</small></div>` : ''}</button>`;
 }
 function render() {
@@ -195,9 +200,9 @@ const tbMenu = (p) => (/^https:\/\/tabelog\.com\/[a-z]+\/A\d+\/A\d+\/\d+\/$/.tes
 const asked = new Map();   // 調べているお店：busy 調べ中 / done 終わった（だめだったときも この画面のあいだは もう聞かない）
 // ひらいたお店のメニューと予算を 1回だけ調べる（調べたことは帖に残り、次からはすぐ出る）
 async function openFacts(p) {
-  if (p.menu_at || !S.edit || asked.has(p.id)) return; asked.set(p.id, 'busy');
+  if ((p.menu_at && (p.awards_at || !p.tabelog_url)) || !S.edit || asked.has(p.id)) return; asked.set(p.id, 'busy');
   let got = null; try { got = await DB.menu(p.id); } catch (e) { console.warn('menu', e); }
-  asked.set(p.id, 'done'); const now = placeById(p.id) || p; if (got?.menu_at) Object.assign(now, got);
+  asked.set(p.id, 'done'); const now = placeById(p.id) || p; if (got?.menu_at || got?.awards_at) { Object.assign(now, got); if (hyakuOf(got).length && $('#sheetBody [data-facts]')?.dataset.facts === p.id && !$('#sheetBody .hyk')) $('#sheetBody .d-meta')?.insertAdjacentHTML('beforeend', hyakuBadge(now)); }
   const box = $('#sheetBody [data-facts]'); if (box?.dataset.facts === p.id) box.innerHTML = factsIn(now);
 }
 const facts = (p) => `<div data-facts="${p.id}">${factsIn(p)}</div>`;
@@ -206,15 +211,16 @@ function factsIn(p) {
   const days = (l) => (l.match(/^[日月火水木金土]+(?= )/) || [''])[0];
   const hrs = (p.hours || '').split(/\s+\/\s+/).filter(Boolean).map((l) => { const d = days(l), t = esc(d ? l.slice(d.length + 1) : l); return `<div class="${d.includes(now) ? 'now' : ''}">${d ? `<span>${d.length === 7 ? '毎日' : [...d].join('・')}</span>` : ''}${t}</div>`; }).join('');
   const ds = dishesOf(p), wait = !p.menu_at && S.edit && asked.get(p.id) !== 'done' ? '<span class="wait">調べています…</span>' : '';
-  const rows = [['メニュー', ds.map((x) => `<div>${esc(x.n)}${Number(x.p) > 0 ? `<b class="yen">${Number(x.p).toLocaleString()}円</b>` : ''}</div>`).join('') + wait + (tbMenu(p) ? `<a href="${esc(tbMenu(p))}" target="_blank" rel="noopener">食べログで品書きを見る</a>` : '')],
-    ['予算', esc(p.budget || '')], ['営業時間', hrs], ['定休日', off.length && off.length < 7 ? off.join('・') : ''], ['場所', [esc(nearSpot(p, '')), esc(p.address || '')].filter(Boolean).join('<br>')]].filter((x) => x[1]);
+  const pair = [['メニュー', ds.map((x) => `<div>${esc(x.n)}${Number(x.p) > 0 ? `<b class="yen">${Number(x.p).toLocaleString()}円</b>` : ''}</div>`).join('') + wait + (tbMenu(p) ? `<a href="${esc(tbMenu(p))}" target="_blank" rel="noopener">食べログで品書きを見る</a>` : '')],
+    ['予算', esc(p.budget || '')]].filter((x) => x[1]);   // メニューと予算は 横に並べる
+  const rows = [['百名店', hyakuOf(p).map((x) => `<div>${esc(x.g)}<span class="yrs">${x.y.map(Number).filter(Boolean).join('・')}</span></div>`).join('')], ['営業時間', hrs], ['定休日', off.length && off.length < 7 ? off.join('・') : ''], ['場所', [esc(nearSpot(p, '')), esc(p.address || '')].filter(Boolean).join('<br>')]].filter((x) => x[1]);
   const note = [p.checked_at ? `${fmtDate(p.checked_at.slice(0, 10))} に Google で確認。祝日や年末年始は変わることがあります` : '', ds.length || p.budget ? 'メニューは口コミから、予算は Google の目安です。値段は変わっていることがあります' : ''].filter(Boolean);
-  return rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${note.length ? `<p class="hint">${note.join('。')}</p>` : ''}` : '';
+  return rows.length || pair.length ? `${pair.length ? `<div class="pair">${pair.map(([k, v]) => `<div><h4>${k}</h4>${v}</div>`).join('')}</div>` : ''}<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${note.length ? `<p class="hint">${note.join('。')}</p>` : ''}` : '';
 }
 function openPlace(id) {
   const p = placeById(id); if (!p) return;
   const vs = S.visits.filter((v) => v.place_id === id), ph = photoOf(p);
-  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${kindBadge(p)}${S.edit ? `<button class="badge pkb ${p.parking === 'no' ? 'nopark' : p.parking ? 'park' : 'plain'}" id="pkB" aria-expanded="false"><i class="ti ti-parking"></i>${p.parking ? PARK[p.parking] : '駐車場は？'}<i class="ti ti-pencil"></i></button>` : parkBadge(p)}${rates(p)}</div></div>
+  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${hyakuBadge(p)}${kindBadge(p)}${S.edit ? `<button class="badge pkb ${p.parking === 'no' ? 'nopark' : p.parking ? 'park' : 'plain'}" id="pkB" aria-expanded="false"><i class="ti ti-parking"></i>${p.parking ? PARK[p.parking] : '駐車場は？'}<i class="ti ti-pencil"></i></button>` : parkBadge(p)}${rates(p)}</div></div>
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
     ${S.edit ? `<div class="choice" id="pk" hidden>${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     ${ph ? `<div class="d-pic"${pho(ph)}></div>${ph === p.photo_url && p.photo_by ? `<p class="hint cr">写真：${esc(p.photo_by)}（Google）</p>` : ''}` : ''}
@@ -344,13 +350,13 @@ function addForm(s, extra) {
   const r = shopRow(s); let st = extra.status === 'pool' ? '' : 'want', gd = extra.status === 'pool', g = r.genre;
   openSheet(`<div class="sheet-title"><h2>${esc(s.name)}</h2>${closeBtn}</div><div class="form">
     <div class="field"><span>どのリストに入れる？（両方でもかまいません）</span><div class="choice coral" id="fS"><button data-v="want">行きたいリスト</button><button data-v="went">行った</button><button data-v="guest">お客様向けリスト</button></div></div>
-    <div class="field"><span>ジャンル</span><div class="choice" id="fG">${ALLG.map((x) => `<button data-v="${x.k}">${x.e} ${x.k}</button>`).join('')}</div></div>
+    <div class="field"><span>ジャンル</span><select id="fG" class="pick" aria-label="ジャンル"><option value="">えらぶ</option>${genreOpts()}</select></div>
     <label class="field"><span>お客様に伝えるひとこと</span><input id="fP" maxlength="60" placeholder="例：だしがおいしい、うどんのお店です" value="${esc(old?.pitch || '')}"></label>
     <label class="field"><span>メモ</span><input id="fM" value="${esc(old?.memo || '')}"></label><button class="btn primary block" id="fOk">追加</button></div>`);
-  const paint = () => { $$('#fS button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'guest' ? gd : b.dataset.v === st)); $('#fOk').disabled = !st && !gd; $$('#fG button').forEach((b) => b.classList.toggle('on', b.dataset.v === g)); };
+  const paint = () => { $$('#fS button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'guest' ? gd : b.dataset.v === st)); $('#fOk').disabled = !st && !gd; $('#fG').value = g || ''; };
   paint();
   $('#fS').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'guest') gd = !gd; else st = st === b.dataset.v ? '' : b.dataset.v; paint(); };
-  $('#fG').onclick = (e) => { const b = e.target.closest('button'); if (b) { g = b.dataset.v; paint(); } };
+  $('#fG').onchange = (e) => { g = e.target.value; };
   $('#fOk').onclick = async (e) => {
     e.currentTarget.disabled = true; const { status, ...src } = extra;
     const row = { source: 'own', ...src, status: st ? 'want' : 'pool', ...(gd ? { guest: 'yes' } : {}), genre: g, pitch: $('#fP').value.trim() || null, memo: $('#fM').value.trim() || null };
