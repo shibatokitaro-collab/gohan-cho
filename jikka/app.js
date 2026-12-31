@@ -44,8 +44,8 @@ async function begin() {
     $('#list').innerHTML = `<div class="empty"><i class="ti ti-lock"></i>この帖をひらけませんでした。<br>${esc(e.message || '')}</div>`; return;
   }
   $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit && !(LINK && Object.keys(localStorage).some((k) => /^sb-[a-z0-9]+-auth-token$/.test(k)));   // ふたりの端末でだけ「ふたりの帖へ」を出す
-  homeTip();
-  const pid = new URLSearchParams(location.search).get('p'); if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname + location.hash); }   // おみせ帖の地図から来たとき
+  const pid = new URLSearchParams(location.search).get('p'); if (!pid) welcome();
+  if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname + location.hash); }   // おみせ帖の地図から来たとき
   checkPhotos().then(() => Promise.all([fillFood(), fillTabelog()])).then(keepFull);
   await MapKit.ready;
 }
@@ -54,15 +54,41 @@ function linkTrouble(dead) {
   $('#list').innerHTML = `<div class="empty"><i class="ti ti-${dead ? 'link-off' : 'wifi-off'}"></i>${dead ? 'このリンクは使えなくなりました。<br>新しいリンクを送ってもらってください' : 'ひらけませんでした。<br>電波のよいところで、もう一度どうぞ'}<br><button class="btn line" id="lkR" style="margin-top:14px">もう一度ひらく</button></div>`;
   $('#lkR').onclick = () => location.reload();
 }
-// ホーム画面に置くとアプリのように使える。Safari で開いているあいだだけ案内を出す
-function homeTip() {
-  const seen = 'jikka-tip', alone = navigator.standalone || matchMedia('(display-mode: standalone)').matches, inLine = / Line\//i.test(navigator.userAgent);
-  if (!LINK || alone || (!inLine && localStorage.getItem(seen))) return;
-  const d = document.createElement('div'); d.className = 'home-tip';
-  d.innerHTML = inLine ? '<b>Safari でひらくと、ホーム画面に置けます</b><p>画面のメニューから「ブラウザで開く」を押してください。</p>'
-    : '<b>ホーム画面に置くと、次からすぐひらけます</b><p>1. 共有ボタン（四角に上向きの矢印）を押す<br>2.「ホーム画面に追加」を選ぶ<br>3.「追加」を押す</p><button class="btn soft sm">とじる</button>';
-  $('#demoBar').after(d);
-  const b = $('button', d); if (b) b.onclick = () => { localStorage.setItem(seen, '1'); d.remove(); };
+/* ---------- はじめての案内 ---------- */
+const ALONE = navigator.standalone || matchMedia('(display-mode: standalone)').matches, IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent), IN_LINE = / Line\//i.test(navigator.userAgent);
+const once = (k) => { try { if (localStorage.getItem(k)) return false; localStorage.setItem(k, '1'); return true; } catch { return false; } };
+// Safari で初めて → ホーム画面に置く案内。置いたアイコンで初めて → 使い方（覚えている場所が Safari とアイコンで別なので、この順なら2度見せずにすむ）
+function welcome() {
+  if (!S.edit || !(LINK || DEMO)) return;
+  if (LINK && IN_LINE) {
+    const d = document.createElement('div'); d.className = 'home-tip';
+    d.innerHTML = '<b>Safari でひらくと、ホーム画面に置けます</b><p>画面のメニューから「ブラウザで開く」を押してください。</p>'; $('#demoBar').after(d); return;
+  }
+  if (LINK && IPHONE && !ALONE && once('jikka-tip')) return openHome(true);
+  if (once('jikka-tour')) openTour();
+}
+function openHome(first) {
+  const li = (n, icon, t, sub = '') => `<li><b class="n">${n}</b><i class="ti ti-${icon}"></i><span>${t}${sub ? `<small>${sub}</small>` : ''}</span></li>`;
+  openSheet(`<div class="sheet-title"><h2>ホーム画面に置く</h2>${closeBtn}</div><p>一度置くと、次からはアイコンを押すだけでひらけます。</p>
+    <ol class="steps">${li(1, 'share-2', '共有ボタンを押す', '画面の下か上にあります。見えないときは「…」を押して「共有」')}${li(2, 'square-plus', '「ホーム画面に追加」を選ぶ', '見えないときは、下へ動かすか「もっと見る」')}${li(3, 'check', '右上の「追加」を押す')}</ol>
+    ${DEMO ? '<p class="hint">これはお試し版です。実際に置くのは、送られてきたリンクをひらいた画面からにしてください。</p>' : ALONE ? '<p class="hint">いまは、ホーム画面のアイコンからひらいています。</p>' : '<p class="hint">このあと、ホーム画面にできた「おみせ帖」からひらいてください。アイコンのリンクは家族専用なので、ほかの人には送らないでください。</p>'}
+    ${first ? '<button class="btn ghost block" id="hL">あとにして、このまま使う</button>' : ''}`);
+  if ($('#hL')) $('#hL').onclick = () => { closeSheet(); if (once('jikka-tour')) openTour(); };
+}
+const TOUR = [
+  ['list-details', '二人のお店の帖です', '行きたいお店と、行ったお店をためていきます。お父さん・お母さんの、どちらが入れても同じ帖に入ります。'],
+  ['sparkles', 'おすすめが届きます', 'いつも10軒くらい並びます。気になったら「行きたい」、お客様によさそうなら「ご案内」、違うなと思ったら「見送る」。選ぶほど、好みに近づきます。'],
+  ['message-circle', 'お客様に聞かれたら「ご案内」', '場所と食べたいものを選ぶと、今日ひらいていそうなお店が出ます。運転の前に「運転モード」を押すと、声で使えます。'],
+  ['plus', 'お店は「＋」で足せます', '店名で探すほか、前に撮った写真からも足せます。インスタの画面を写したものでも大丈夫です。'],
+];
+function openTour(i = 0) {
+  const [icon, t, x] = TOUR[i], last = i === TOUR.length - 1;
+  openSheet(`<div class="tour"><button class="btn ghost sm skip" data-close>とばす</button><div class="tour-i"><i class="ti ti-${icon}"></i></div><h2>${t}</h2><p>${x}</p>
+    <div class="dots" aria-label="${TOUR.length}枚中${i + 1}枚目">${TOUR.map((_, n) => `<i class="${n === i ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="tour-b">${i ? '<button class="btn line" id="tB">もどる</button>' : ''}<button class="btn primary" id="tN">${last ? 'はじめる' : 'つぎへ'}</button></div>${last ? '<button class="btn ghost block" id="tT">先に好みを教える</button>' : ''}</div>`);
+  $('#tN').onclick = () => (last ? closeSheet() : openTour(i + 1));
+  if ($('#tB')) $('#tB').onclick = () => openTour(i - 1);
+  if ($('#tT')) $('#tT').onclick = openTaste;
 }
 async function init() {
   if (DEMO) return begin();
@@ -363,7 +389,9 @@ function openTaste() {
 $('#setBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>設定</h2>${closeBtn}</div><div class="form">
     ${S.edit ? `<button class="btn line block" id="sT"><i class="ti ti-heart-cog"></i>好みを教える</button><button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
+    ${S.edit ? '<button class="btn line block" id="sU"><i class="ti ti-help-circle"></i>使い方を見る</button><button class="btn line block" id="sA"><i class="ti ti-device-mobile-plus"></i>ホーム画面に置く方法</button>' : ''}
     ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit && !LINK ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
+  if ($('#sU')) { $('#sU').onclick = () => openTour(); $('#sA').onclick = () => openHome(); }
   if ($('#sT')) $('#sT').onclick = openTaste;
   if ($('#sH')) $('#sH').onclick = async () => { const h = await locate(); if (!h) return toast('今いる場所を読めませんでした'); try { await DB.setHome(h); await reload(); closeSheet(); toast('家の場所を決めました'); } catch (x) { fail(x); } };
   if ($('#sR')) $('#sR').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
