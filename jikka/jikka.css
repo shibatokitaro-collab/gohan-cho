@@ -257,3 +257,4 @@ button.way{cursor:pointer}
 .gm-foot{position:sticky;bottom:0;padding:10px 0;background:inherit}
 .w-copy{display:grid;gap:8px;margin:8px 0}.w-copy button{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:8px 14px;background:var(--card);border-radius:var(--r-sm);box-shadow:inset 0 0 0 1.5px var(--line);font-weight:700;text-align:left;cursor:pointer}.w-copy i{color:#54358A;font-size:20px}
 .gm-steps small{display:block;color:var(--ink2);font-size:13px}
+.sug .into button{gap:4px;padding:5px 6px;font-size:13px}.sug .into button span{white-space:nowrap}.sug .into button>i:first-child{font-size:18px}.sug .into .mk{width:19px;height:19px;font-size:12px}
