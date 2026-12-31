@@ -683,6 +683,15 @@ async function guest(b: any) {
   });
 }
 
+// ふたりかどうか（家族のログインでは ふたりの記録に関わることを使えないようにする。supabase/books.sql が先に必要）
+const isDuo = async (req: Request) => {
+  const r = await fetch(Deno.env.get('SUPABASE_URL') + '/rest/v1/rpc/is_duo', {
+    method: 'POST', body: '{}',
+    headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '', 'Content-Type': 'application/json' },
+  });
+  return r.ok && (await r.json()) === true;
+};
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -696,6 +705,7 @@ Deno.serve(async (req) => {
       headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '' },
     });
     if (!who.ok) return json({ error: 'ログインが必要です' }, 401);
+    if (!(await isDuo(req))) return json({ error: 'この機能は使えません' }, 403);
     if (b.action === 'creators') return json(await creators(String(b.pick ?? '')));
     if (b.action === 'import') return json(await importRecipe(b));
     if (b.action === 'thumb') return json(await keepThumb(b));

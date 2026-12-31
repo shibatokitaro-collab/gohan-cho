@@ -63,3 +63,8 @@
 .rec.sug .reason{font-size:14px;background:var(--honey-soft);border-radius:12px;padding:8px 10px;margin:8px 0}
 .tab{position:relative}
 .cnt{position:absolute;top:6px;left:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:#D43C5E;color:#fff;font-size:11px;line-height:18px;padding:0 4px;text-align:center}
+
+.badge.off{background:#F6E7C8;color:#7A5200}
+.badge.gone{background:#F3D9D6;color:#8C2B21}
+.pcard.is-gone .thumb{filter:grayscale(1);opacity:.6}
+.pcard.is-gone .name{color:var(--ink2)}

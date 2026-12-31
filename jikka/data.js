@@ -54,6 +54,10 @@ const REC0 = [
   { name: '見本茶寮 みどり', genre: '抹茶・甘味', lat: 34.9992, lng: 135.7802, rating: 4.3, rating_count: 510, reason: '清水寺の帰りに寄りやすい場所です', pitch: '抹茶の甘いものでひと休みできるお店です' },
   { name: '見本らーめん 一番星', genre: 'ラーメン', lat: 35.0125, lng: 135.7502, rating: 4.1, rating_count: 890, tabelog_score: 3.61, reason: 'ラーメンの記録がまだ少ないので、新しい発見になりそうです', pitch: '二条城の近くの、ラーメンのお店です' },
 ];
+// 補充の動きを見るための在庫
+REC0.push(...[['ふじ', '京料理'], ['もみじ', 'うどん・そば'], ['すみれ', '喫茶・パン'], ['かえで', '洋食'], ['まつ', 'にしんそば'], ['うめ', '寿司'], ['さくら', '焼肉・すき焼き'], ['たけ', '湯豆腐・湯葉'], ['きく', 'おばんざい'], ['はぎ', '抹茶・甘味'], ['ゆず', 'ラーメン'], ['しだれ', '京料理'], ['あおい', '喫茶・パン']]
+  .map(([n, genre], i) => ({ name: `見本${n}`, genre, lat: 35.001 + (i % 4) * 0.004, lng: 135.755 + i * 0.002, rating: 4 + (i % 6) / 10, rating_count: 100 + i * 37, reason: '見本の理由です', pitch: `${genre}のお店です（見本）` })));
+REC0[0].dish = '九条ねぎのおばんざい'; REC0[1].dish = '抹茶パフェ';
 const REC1 = [
   { name: '見本湯葉 しらゆき', genre: '湯豆腐・湯葉', lat: 35.0138, lng: 135.679, rating: 4.5, rating_count: 260, tabelog_score: 3.48, reason: '嵐山で車でも寄りやすい場所です', pitch: '湯葉は、豆乳を温めてできる膜をすくった、京都らしい食べものです' },
   { name: '見本鮨 はなれ', genre: '寿司', lat: 35.0059, lng: 135.7705, rating: 4.2, rating_count: 140, reason: '寿司の記録がまだないので選びました', pitch: '河原町の近くの、お寿司屋さんです' },
@@ -65,15 +69,15 @@ const sample = () => {
     places: [
       p('s1', '見本そば 川ばた', 'にしんそば', 34.9985, 135.7805, 'went', 88, all, 'near', '甘く炊いたにしんがのった、京都名物のおそばです'),
       p('s2', '見本おばんざい まる', 'おばんざい', 35.0032, 135.7702, 'went', 92, all, 'no', '京野菜のおかずを、少しずつ選べます', { reserve: true }),
-      p('s3', '見本甘味 よつば', '抹茶・甘味', 35.0022, 135.7768, 'want', null, all, 'no', '抹茶パフェが名物の甘味処です'),
+      p('s3', '見本甘味 よつば', '抹茶・甘味', 35.0022, 135.7768, 'want', null, all, 'no', '抹茶パフェが名物の甘味処です', { closed_days: [new Date().getDay()], checked_at: '2026-12-28T00:00:00Z' }),
       p('s4', '見本湯豆腐 竹のにわ', '湯豆腐・湯葉', 35.0145, 135.676, 'went', 81, '11:00–16:00', 'yes', 'お庭を見ながら、湯豆腐を食べられます'),
-      p('s5', '見本ラーメン 駅うら', 'ラーメン', 34.9846, 135.7612, 'went', 76, '11:00–26:00', 'near', '濃いめのしょうゆ味で、夜おそくまで開いています'),
+      p('s5', '見本ラーメン 駅うら', 'ラーメン', 34.9846, 135.7612, 'went', 76, '11:00–26:00', 'near', '濃いめのしょうゆ味で、夜おそくまで開いています', { biz: 'closed', checked_at: '2026-12-28T00:00:00Z' }),
       p('s6', '見本洋食 レンガ亭', '洋食', 35.0061, 135.7668, 'pool', null, all, 'no', '昔ながらのオムライスが人気です'),
       p('s7', '見本うどん きつね屋', 'うどん・そば', 34.9684, 135.7705, 'pool', null, all, 'yes', 'だしのきいた、きつねうどんのお店です'),
       p('s8', '見本喫茶 ふくろう', '喫茶・パン', 35.0262, 135.795, 'pool', null, all, 'yes', '厚切りトーストと、深煎りのコーヒーが人気です'),
       p('s9', '見本京料理 つき', '京料理', 35.0051, 135.7741, 'pool', null, '17:00–22:00', 'no', '季節の京料理を、コースで楽しめます', { reserve: true }),
       p('s10', '見本すき焼き 牛の蔵', '焼肉・すき焼き', 35.0066, 135.7695, 'want', null, all, 'near', '仲居さんが焼いてくれる、すき焼きのお店です'),
-      ...REC0.map((r, i) => ({ id: 'r' + i, status: 'new', closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: '2026-12-31', hours: all, ...r })),
+      ...REC0.map((r, i) => ({ id: 'r' + i, status: 'new', photo_food: true, closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: '2026-12-31', hours: all, ...r })),
     ],
     visits: [{ id: 'v1', place_id: 's1', visited_on: '2026-12-14', score: 88, comment: '昼どきは少し並んだ', photos: [], created_by: 'me' }],
     home: null,
@@ -85,7 +89,7 @@ const EXTRA = [   // 見本の「検索」と「写真の場所」で出るお�
   { name: '見本中華 龍の間', genre: '中華', lat: 34.9871, lng: 135.7571, address: '京都市（見本）' },
 ];
 
-const KEY = 'jikka-demo-v3';
+const KEY = 'jikka-demo-v5';
 const uid = () => crypto.randomUUID();
 const DB = DEMO ? {
   d: null,
@@ -108,7 +112,7 @@ const DB = DEMO ? {
   async more({ area, genre }) {
     const near = (r) => { const a = AREAS.find((x) => x.k === area); return !a || distM(a, r) < 2500; };
     const xs = REC1.filter((r) => !this.d.places.some((p) => p.name === r.name) && near(r) && (!genre || r.genre === genre));
-    xs.forEach((r) => this.d.places.unshift({ id: uid(), status: 'new', closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: new Date().toISOString(), hours: '7:00–23:30', ...r }));
+    xs.forEach((r) => this.d.places.unshift({ id: uid(), status: 'new', photo_food: true, closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: new Date().toISOString(), hours: '7:00–23:30', ...r }));
     this.put(); return xs.length;
   },
   async setHome(h) { this.d.home = h; this.put(); },
@@ -160,11 +164,22 @@ const DB = DEMO ? {
     }
     const { error } = await sb.from('book_visits').insert({ ...row, photos, book_id: this.book }); if (error) throw error;
   },
-  async more({ area, genre }) {
-    const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'more', book: this.book, area, genre } });
+  async more({ area, genre, auto }) {
+    const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: auto ? 'auto' : 'more', book: this.book, area, genre } });
     if (error) { let m = ''; try { m = (await error.context.json()).error; } catch { /* 返事が読めない */ } throw new Error(m || '探せませんでした'); }
     return data.made;
   },
   async setHome(h) { const { error } = await sb.from('books').update({ home_lat: h.lat, home_lng: h.lng }).eq('id', this.book); if (error) throw error; },
   async find(body) { const { data, error } = await sb.functions.invoke('find-place', { body }); if (error) throw error; if (data?.error) throw new Error(data.error); return data; },
 };
+
+/* ---------- 今日休み・閉店 ---------- */
+// 今日は一度も開かないお店か（営業時間外なだけのお店は入れない）。営業時間が分からないときは false
+function offToday(p) {
+  const o = openState(p); if (!o || o.open) return false;
+  const d = new Date(); d.setHours(5, 0, 0, 0);
+  const m = openState(p, d); return !!m && !m.open && !m.next;
+}
+const isGone = (p) => p.biz === 'closed' || p.biz === 'temp';
+const stateMark = (p) => (p.biz === 'closed' ? '<span class="badge gone">閉店</span>' : p.biz === 'temp' ? '<span class="badge gone">しばらく休業</span>' : offToday(p) ? '<span class="badge off">今日休み</span>' : '');
+const stateBadge = (p) => stateMark(p) || openBadge(p);

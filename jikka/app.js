@@ -1,7 +1,7 @@
 /* 実家の帖：一覧・地図・追加・記録（shop.js / map.js / data.js のあとに読む） */
 'use strict';
 
-const S = { places: [], visits: [], members: {}, home: null, edit: false, me: null, here: null, filter: 'all', ride: '', q: '', map: null, view: 'list' };
+const S = { places: [], visits: [], members: {}, home: null, edit: false, me: null, here: null, filter: 'all', ride: '', state: '', q: '', map: null, view: 'list' };
 const placeById = (id) => S.places.find((p) => p.id === id);
 const KEPT = (p) => p.status === 'want' || p.status === 'went';   // 自分たちの帖に入っているお店
 const PARK = { yes: '駐車場あり', near: '近くに駐車場', no: '駐車場なし' };
@@ -36,7 +36,7 @@ async function begin() {
     $('#list').innerHTML = `<div class="empty"><i class="ti ti-lock"></i>この帖をひらけませんでした。<br>${esc(e.message || '')}</div>`; return;
   }
   $('#addBtn').hidden = !S.edit;
-  fillFood(); fillTabelog();
+  checkPhotos().then(() => Promise.all([fillFood(), fillTabelog()])).then(keepFull);
   await MapKit.ready;
 }
 async function init() {
@@ -57,6 +57,7 @@ $('#loginForm').onsubmit = async (e) => {
 function shown() {
   let xs = S.places.filter((p) => KEPT(p) && (S.filter === 'all' || p.status === S.filter));
   if (S.q) xs = xs.filter((p) => [p.name, p.genre, p.address, p.memo].join(' ').toLowerCase().includes(S.q.toLowerCase()));
+  if (S.state) xs = xs.filter(S.state === 'gone' ? isGone : (p) => !isGone(p) && offToday(p));
   const base = S.home || S.here;
   if (S.ride && base) {
     xs = xs.filter((p) => p.lat != null).map((p) => ({ p, d: distM(base, p) })).filter((x) => S.ride === 'car' || x.d <= 3000).sort((a, b) => a.d - b.d).map((x) => x.p);
@@ -66,14 +67,15 @@ function shown() {
 function card(p) {
   const base = S.home || S.here, ph = photoOf(p);
   const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km</span>` : '';
-  return `<button class="card pcard" data-id="${p.id}"><div class="thumb ${p.status}" style="${ph ? bg(ph) : ''}">${ph ? '' : `<span class="emo">${emoji(p.genre)}</span>`}</div>
+  return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}" style="${ph ? bg(ph) : ''}">${ph ? '' : `<span class="emo">${emoji(p.genre)}</span>`}</div>
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.genre, shortArea(p.address)].filter(Boolean).join(' · '))}</div>
-    <div class="tags">${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
+    <div class="tags">${stateMark(p)}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
     ${p.status === 'went' && p.score != null ? `<div class="score">${p.score}<small>点</small></div>` : ''}</button>`;
 }
 function render() {
-  const xs = shown();
-  $('#list').innerHTML = xs.map(card).join('') || `<div class="empty"><i class="ti ti-tools-kitchen-2"></i>${S.ride === 'bike' ? '3km以内のお店はまだありません' : S.q ? '見つかりませんでした' : 'まだお店がありません。下の＋から追加できます'}</div>`;
+  const xs = shown(), kept = S.places.filter(KEPT), cnt = { off: kept.filter((p) => !isGone(p) && offToday(p)).length, gone: kept.filter(isGone).length };
+  $$('button', $('#state')).forEach((b) => { b.classList.toggle('on', b.dataset.v === S.state); $('b', b).textContent = cnt[b.dataset.v] || ''; });
+  $('#list').innerHTML = xs.map(card).join('') || `<div class="empty"><i class="ti ti-tools-kitchen-2"></i>${S.state === 'off' ? '今日休みと分かっているお店はありません' : S.state === 'gone' ? '閉店・休業と分かっているお店はありません' : S.ride === 'bike' ? '3km以内のお店はまだありません' : S.q ? '見つかりませんでした' : 'まだお店がありません。下の＋から追加できます'}</div>`;
   $('#rideNote').hidden = !S.ride;
   $('#rideNote').textContent = S.ride === 'bike' ? `${S.home ? '家' : '今いる場所'}から3km以内を、近い順に出しています（直線距離）` : `${S.home ? '家' : '今いる場所'}から近い順です（直線距離）`;
   if (S.view === 'map') drawMap();
@@ -96,6 +98,7 @@ $('#tabs').onclick = async (e) => {
 $('#locBtn').onclick = async () => { const h = await locate(); if (h) { S.map.me(h); S.map.setView(h, 15); } else toast('今いる場所を読めませんでした'); };
 $('#q').oninput = (e) => { S.q = e.target.value.trim(); render(); };
 $('#filter').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.filter = b.dataset.v; $$('button', $('#filter')).forEach((x) => x.classList.toggle('on', x === b)); render(); };
+$('#state').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.state = S.state === b.dataset.v ? '' : b.dataset.v; render(); };
 $('#ride').onclick = async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const v = S.ride === b.dataset.v ? '' : b.dataset.v;
@@ -113,7 +116,7 @@ const dirLinks = (p) => {
 function openPlace(id) {
   const p = placeById(id); if (!p) return;
   const vs = S.visits.filter((v) => v.place_id === id);
-  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${openBadge(p)}${parkBadge(p)}${rates(p)}</div></div>
+  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${parkBadge(p)}${rates(p)}</div>${p.checked_at && (isGone(p) || p.hours) ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認</p>` : ''}</div>
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
     ${dirLinks(p)}
     ${S.edit ? `<button class="btn primary block" id="went"><i class="ti ti-check"></i>${vs.length ? 'また行った' : '行った'}</button>
@@ -210,14 +213,14 @@ function results(ps, q, extra) {
   box.innerHTML = ps.map((p, i) => `<button data-i="${i}">${esc(p.name)}<small>${esc(p.address || '')}</small></button>`).join('') + (q ? `<button data-i="-1">「${esc(q)}」の名前だけで追加<small>場所はあとで分かります</small></button>` : '');
   $$('button', box).forEach((b) => { b.onclick = () => addForm(ps[b.dataset.i] || { name: q }, extra); });
 }
-const shopRow = (s) => ({ name: s.name, lat: s.lat ?? null, lng: s.lng ?? null, address: s.address || null, genre: s.genre && ALLG.some((g) => g.k === s.genre) ? s.genre : genreOf(`${s.type || ''} ${s.name}`) || null, gmaps_url: s.gmaps_url || null, hours: s.hours || null, closed_days: s.closed_days || [] });
+const shopRow = (s) => ({ name: s.name, ...(/^[\w-]{10,}$/.test(s.id || '') ? { place_id: s.id } : {}), lat: s.lat ?? null, lng: s.lng ?? null, address: s.address || null, genre: s.genre && ALLG.some((g) => g.k === s.genre) ? s.genre : genreOf(`${s.type || ''} ${s.name}`) || null, gmaps_url: s.gmaps_url || null, hours: s.hours || null, closed_days: s.closed_days || [] });
 const same = (s) => S.places.find((p) => p.name === s.name && (p.lat == null || s.lat == null || distM(p, s) < 200));
 // 写真と営業時間は 保存したあとに うしろで足す
 async function enrich(id, s) {
   if (DEMO || s.lat == null) return;
   try {
     const [h, f] = await Promise.all([s.id ? DB.find({ action: 'hours', id: s.id }).catch(() => ({})) : {}, DB.find({ action: 'photo', name: s.name, lat: s.lat, lng: s.lng }).catch(() => ({}))]);
-    const row = { ...(h.hours ? { hours: h.hours, closed_days: h.closed_days || [] } : {}), ...(f.url ? { photo_url: f.url, photo_by: f.by || null } : {}) };
+    const row = { ...(h.hours ? { hours: h.hours, closed_days: h.closed_days || [] } : {}), ...(f.url ? { photo_url: f.url, photo_by: f.by || null, photo_food: f.food ?? null } : {}) };
     if (Object.keys(row).length) { await DB.savePlace(row, id); await reload(); }
   } catch (e) { console.warn('enrich', e); }
 }

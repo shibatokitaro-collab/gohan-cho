@@ -420,7 +420,7 @@ async function guest(b: any, req: Request): Promise<Response> {
   const key = String(b.key ?? '');
   const link = /^[0-9a-f]{64}$/.test(key) ? (await db('omise_guest?select=day,uses&token=eq.' + key))?.[0] : null;
   // 鍵がないとき：ログイン中の ふたりが 家族の画面を見ている
-  const owner = !link && !key && (await fetch(SB_URL + '/auth/v1/user', { headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '' } })).ok;
+  const owner = !link && !key && await isDuo(req);
   if (!link && !owner) return json({ error: 'リンクが使えません' }, 403);
 
   if (b.action === 'guest-list') {
@@ -470,6 +470,15 @@ async function guest(b: any, req: Request): Promise<Response> {
   }
   return json({ error: '使えない操作です' }, 400);
 }
+
+// ふたりかどうか（家族のログインでは ふたりの記録に関わることを使えないようにする。supabase/books.sql が先に必要）
+const isDuo = async (req: Request) => {
+  const r = await fetch(Deno.env.get('SUPABASE_URL') + '/rest/v1/rpc/is_duo', {
+    method: 'POST', body: '{}',
+    headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '', 'Content-Type': 'application/json' },
+  });
+  return r.ok && (await r.json()) === true;
+};
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });

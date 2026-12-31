@@ -8,11 +8,11 @@ const untilOf = (p) => { const o = openState(p); return o?.open ? o.until : ''; 
 function suggest({ genre = '', area = '' } = {}, n = 5) {
   const a = AREAS.find((x) => x.k === area), base = a || S.here;
   const fit = (p) => !genre || p.genre === genre || (genre === 'うどん・そば' && p.genre === 'にしんそば');
-  let xs = S.places.filter((p) => p.lat != null && p.status !== 'skipped' && fit(p) && !(p.status === 'went' && p.score != null && p.score < 40))
+  let xs = S.places.filter((p) => p.lat != null && p.status !== 'skipped' && !isGone(p) && fit(p) && !(p.status === 'went' && p.score != null && p.score < 40))
     .map((p) => ({ p, o: openState(p), d: base ? distM(base, p) : null })).filter((x) => !x.o || x.o.open);
   const wide = [1500, 3000, 6000].find((r) => base && xs.some((x) => x.d <= r));
   if (base) xs = wide ? xs.filter((x) => x.d <= wide) : [];
-  const pt = (x) => (x.p.status === 'went' ? 20 + (x.p.score ?? 60) / 2 : x.p.status === 'want' ? 20 : 15) + ((x.p.rating || 4) - 4) * 10 + (x.o ? 10 : 0) - (x.p.reserve ? 15 : 0)
+  const pt = (x) => (x.p.status === 'went' ? 20 + (x.p.score ?? 60) / 2 : x.p.status === 'want' ? 20 : 15) + ((x.p.rating || 4) - 4) * 10 + (x.o ? 10 : 0) + (photoOf(x.p) ? 8 : 0) - (x.p.reserve ? 15 : 0)
     + (!genre && GENRES.find((g) => g.k === x.p.genre)?.kyo ? 20 : 0) - (x.d || 0) / 150;
   xs.sort((x, y) => pt(y) - pt(x));
   if (!genre) { const seen = new Set(), a1 = [], a2 = []; xs.forEach((x) => { (seen.has(x.p.genre) ? a2 : a1).push(x); seen.add(x.p.genre); }); xs = [...a1, ...a2]; }   // おまかせは いろいろなジャンルから
