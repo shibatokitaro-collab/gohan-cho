@@ -40,6 +40,9 @@ const TH={
  dome:{f:tile('#c9bba9','#a99a86',2),w:panel('#efe2c4','#cbb98f',(g,w,h)=>{g.fillStyle='#9d4a33';g.fillRect(0,h*.62,w,h*.38);g.fillStyle='#efe6d6';g.fillRect(0,h*.6,w,12)}),c:'#f6edd6',li:'#fff0c8',bg:'#e6d9bd'},
  kaikan:{f:carpet(),w:photo('oak','#86552f',1.7,(g,w,h)=>{g.fillStyle='rgba(20,8,3,.75)';for(let i=0;i<4;i++)g.fillRect(i*w/4,0,5,h);g.fillStyle='#c79a4a';g.fillRect(0,h*.955,w,9)},()=>wood('#7a4c2c',1)),c:'#c9ab84',cm:ceil('#cdb08a','#8a6a4a'),li:'#ffe6b4',bg:'#b08a68'},
  plat:{f:tile('#a3a4a3','#8f908f',2),w:panel('#d5d9da','#b9bebf'),c:'#e3e6e7',li:'#fff',bg:'#c9d2d6'}};
+ // 総武地下: 白い石に茶と黒の帯の床、ベージュの小さなタイルの壁。ホームの階段は赤れんがの壁
+TH.sobu={f:tex(1024,1024,(g,w,h)=>{g.fillStyle='#e6e4df';g.fillRect(0,0,w,h);for(let i=0;i<16;i++){g.fillStyle=`rgba(120,116,110,${rnd()*.10})`;g.fillRect((i%4)*256,(i>>2)*256,256,256)}g.fillStyle='#6d5148';g.fillRect(0,0,128,h);g.fillStyle='#45464a';g.fillRect(512,0,128,h);noise(g,w,h,5000,.05);g.strokeStyle='#b5b1a9';g.lineWidth=2;for(let i=0;i<4;i++){g.strokeRect(i*256,-2,256,h+4);g.strokeRect(-2,i*256,w+4,256)}},1),w:tex(512,512,(g,w,h)=>{g.fillStyle='#a39b8a';g.fillRect(0,0,w,h);for(let y=0;y<32;y++)for(let x=-1;x<12;x++){g.fillStyle=`hsl(${40+rnd()*6},${20+rnd()*8}%,${74+rnd()*9}%)`;g.fillRect(x*42.67+(y%2)*21.3+1,y*16+1,40.5,14)}},1),c:'#f1f1ee',cm:louver('#f0f0ed','#d2d2ce'),li:'#fff',bg:'#dcdad4'};
+TH.brk={...TH.jr,w:brick(),c:'#efeeea'};
 const FONT='"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif';
 const ARR={u:0,r:Math.PI/2,l:-Math.PI/2,d:Math.PI};
 const signTex=s=>{const st={y:['#f8b515','#191512'],m:['#f7c600','#161310'],r:['#ffffff','#1a1a1a'],k:['#191817','#fff']}[s.c]||['#ffd21f','#191512'];
@@ -227,7 +230,7 @@ const inPoly=(x,y,P)=>{let c=false;for(const r of P)for(let i=0,j=r.length-1;i<r
 const box=(G,c,s,r,m)=>{const b=new T.Mesh(new T.BoxGeometry(s[0],s[2],s[1]),m);b.position.copy(V3(...c));b.rotation.y=r;G.add(b);return b};
 const VC=o=>M({vertexColors:true,side:T.DoubleSide,...o});
 function buildRoute(W,line){seed=77;const inn=new T.Group,out=new T.Group,A={};const add=(k,o)=>(A[k]=A[k]||[]).push(o),addO={};const ado=(k,o)=>(addO[k]=addO[k]||[]).push(o);
- const seg=W.path.slice(1).map((b,i)=>{const a=W.path[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);return{a,b,L,u:[(b[0]-a[0])/L,(b[1]-a[1])/L],k:W.legs[i][0],th:W.legs[i][1],d:W.legs[i][2],w:W.legs[i][4],h:W.legs[i][5],mw:W.legs[i][7]}});
+ const seg=W.path.slice(1).map((b,i)=>{const a=W.path[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);return{a,b,L,u:[(b[0]-a[0])/L,(b[1]-a[1])/L],k:W.legs[i][0],th:W.legs[i][1],d:W.legs[i][2],w:W.legs[i][4],h:W.legs[i][5],mw:W.legs[i][7],lay:W.legs[i][8]}});
  const near=(x,y,z)=>{let m=1e9;for(const s of seg){if(Math.min(Math.abs(s.a[2]-z),Math.abs(s.b[2]-z))>1.5)continue;const t=Math.max(0,Math.min(s.L,(x-s.a[0])*s.u[0]+(y-s.a[1])*s.u[1]));m=Math.min(m,Math.hypot(x-s.a[0]-s.u[0]*t,y-s.a[1]-s.u[1]*t))}return m};
  const MK=(W.marks||[]).map(([i,k,t,o,x,t1])=>{const s=seg[i];return{s,k,t,o,x,t1,p:[s.a[0]+s.u[0]*s.L*t-s.u[1]*o*s.w/2,s.a[1]+s.u[1]*s.L*t+s.u[0]*o*s.w/2]}});const busy=(x,y,z,r)=>MK.some(m=>{if(Math.abs(m.s.a[2]-z)>1)return false;if(m.k=='skin'){const q=(x-m.s.a[0])*m.s.u[0]+(y-m.s.a[1])*m.s.u[1],v=(-(x-m.s.a[0])*m.s.u[1]+(y-m.s.a[1])*m.s.u[0])*m.o;return m.x!='brick'&&v>m.s.w/2-1&&v<m.s.w/2+1&&q>m.t*m.s.L-2&&q<m.t1*m.s.L+2}return FS[m.k]&&Math.hypot(x-m.p[0],y-m.p[1])<r+FS[m.k][0]/2-2});
  const Q={},push=(k,m,q)=>{(Q[k]=Q[k]||{m,q:[]}).q.push(q)};const shade=[],glow=[];
@@ -278,18 +281,21 @@ function buildRoute(W,line){seed=77;const inn=new T.Group,out=new T.Group,A={};c
   }
   if(s.k=='st'||s.k=='es'){const H=s.h,w=s.w/2,z0=s.a[2],z1=s.b[2],r=yaw(...s.u),thS=TH[({plat:'jr'})[s.th]||s.th]||TH.jr;
    const n=Math.round(Math.abs(z1-z0)/.17),run=s.L/n,es=s.k=='es',dark=line.k=='m'||s.th=='jr';
-   const lanes=es?[[-w,-.75,0],[.75,w,0],[-.6,.6,1]]:[[-w,w,0]];
+   const lanes=s.lay?{EES:[[-2.15,-.95,1],[-.6,.6,1],[1,w,0]],SE:[[-w,1.25,0],[1.6,2.8,1]],EEE:[[-2.4,-1.2,1],[-.6,.6,1],[1.2,2.4,1]]}[s.lay]:es?[[-w,-.75,0],[.75,w,0],[-.6,.6,1]]:[[-w,w,0]];
    for(const [a,b,E] of lanes){const g=new T.BoxGeometry(b-a,.6,run+.02),m=new T.InstancedMesh(g,flat(E?'#5a5f64':'#b8b4ad'),n),nose=new T.InstancedMesh(new T.BoxGeometry(b-a,.025,.06),flat(E?'#e8c33a':'#5c5852'),n),face=new T.InstancedMesh(new T.PlaneGeometry(b-a,.17),flat(E?'#3d4145':'#8f8b84',{side:T.DoubleSide}),n),X=new T.Matrix4,q=new T.Quaternion().setFromAxisAngle(YA,r),one=new T.Vector3(1,1,1);const up=z1>z0;
     for(let i=0;i<n;i++){const t=(i+.5)*run,zz=z0+(z1-z0)*((up?i+1:i)/n)-(up?0:.0),[x,y]=P(s,t,-(a+b)/2),e=P(s,up?i*run:(i+1)*run,-(a+b)/2);X.compose(V3(x,y,zz-.3),q,one);m.setMatrixAt(i,X);X.compose(V3(e[0]+s.u[0]*(up?.04:-.04),e[1]+s.u[1]*(up?.04:-.04),zz+.004),q,one);nose.setMatrixAt(i,X);X.compose(V3(e[0]-s.u[0]*(up?.012:-.012),e[1]-s.u[1]*(up?.012:-.012),zz-.085),q,one);face.setMatrixAt(i,X)}
     for(const k of[m,nose,face]){k.frustumCulled=false;inn.add(k)}}
    for(const g of[-1,1]){const [x0,y0]=P(s,0,g*w),[x1,y1]=P(s,s.L,g*w);push('w'+s.th+'s',VC({map:thS.w}),quad([V3(x0,y0,z0-.3),V3(x1,y1,z1-.3),V3(x1,y1,z1+H),V3(x0,y0,z0+H)],[[0,0],[s.L/3,0],[s.L/3,1],[0,1]],[.86,.86,.95,.95]))}
    {const [a,b]=P(s,0,-w),[c,d]=P(s,0,w),[e,f]=P(s,s.L,w),[g,h]=P(s,s.L,-w);push('c'+s.th,VC({color:thS.c}),quad([V3(a,b,z0+H),V3(c,d,z0+H),V3(e,f,z1+H),V3(g,h,z1+H)],0,[.95,.95,.95,.95]));
-    for(const [X,Y,X2,Y2,zz] of[[a,b,c,d,z0],[e,f,g,h,z1]])push('h'+s.th,VC({map:thS.w}),quad([V3(X,Y,zz+H),V3(X2,Y2,zz+H),V3(X2,Y2,zz+H+3.2),V3(X,Y,zz+H+3.2)],[[0,.7],[1,.7],[1,.95],[0,.95]],[.9,.9,.9,.9]));
+    for(const [X,Y,X2,Y2,zz] of[[a,b,c,d,z0],[e,f,g,h,z1]])push('h'+s.th,VC({map:s.th=='brk'?TH.jr.w:thS.w}),quad([V3(X,Y,zz+H),V3(X2,Y2,zz+H),V3(X2,Y2,zz+H+3.2),V3(X,Y,zz+H+3.2)],[[0,.7],[1,.7],[1,.95],[0,.95]],[.9,.9,.9,.9]));
     for(let t=2;t<s.L-1;t+=3.4){const zz=z0+(z1-z0)*t/s.L+H-.04,z2=z0+(z1-z0)*(t+.2)/s.L+H-.04,[a1,b1]=P(s,t,-w*.5),[c1,d1]=P(s,t,w*.5),[e1,f1]=P(s,t+.2,w*.5),[g1,h1]=P(s,t+.2,-w*.5);glow.push(quad([V3(a1,b1,zz),V3(c1,d1,zz),V3(e1,f1,z2),V3(g1,h1,z2)],0,Array(4).fill([1,1,.96,1])))}}
    // 手すり
    const L3=Math.hypot(s.L,z1-z0),pitch=Math.atan2(z1-z0,s.L);const rail=(o,c,rr,hh)=>{const [x,y]=P(s,s.L/2,o),m=new T.Mesh(new T.BoxGeometry(rr,rr*.9,L3),flat(c)),e=new T.Euler(pitch,r,0,'YXZ');m.rotation.copy(e);m.position.copy(V3(x,y,(z0+z1)/2+hh));inn.add(m)};
-   if(es){for(const o of[-.68,.68]){rail(o,['jr','corr','keiyo'].includes(s.th)?'#1f5fc4':'#17191b',.11,.98);const [x0,y0]=P(s,0,o),[x1,y1]=P(s,s.L,o);push('glass',VC({color:'#cfe0e3',transparent:true,opacity:.42,depthWrite:false}),quad([V3(x0,y0,z0),V3(x1,y1,z1),V3(x1,y1,z1+.95),V3(x0,y0,z0+.95)]))}}
-   for(const o of[-w+.12,w-.12])rail(o,'#c4c9cc',.06,.86);
+   if(s.lay){ // エスカレーターの間と両脇の ステンレスの仕切り
+    const H9=.88,e=[-w,...lanes.flatMap(l=>[l[0],l[1]]),w];for(let i=0;i<e.length;i+=2){const a=e[i],b=e[i+1];if(b-a<.05)continue;const q=(t,o,h)=>{const [x,y]=P(s,t*s.L,-o);return V3(x,y,z0+(z1-z0)*t+h)},c=VC({color:'#a4a8ab'});push('par',c,quad([q(0,a,H9),q(1,a,H9),q(1,b,H9),q(0,b,H9)],0,[1.1,1.1,1.1,1.1]));for(const o of[a,b])push('par',c,quad([q(0,o,-.2),q(1,o,-.2),q(1,o,H9),q(0,o,H9)],0,[.62,.62,.85,.85]));for(const t of[0,1])push('par',c,quad([q(t,a,-.2),q(t,b,-.2),q(t,b,H9),q(t,a,H9)],0,[.75,.75,.95,.95]))}
+    for(const [a,b,E] of lanes)if(E)for(const o of[a-.05,b+.05])rail(-o,'#1f5fc4',.11,.95);else for(const o of[a+.12,b-.12])rail(-o,'#c4c9cc',.06,.95)}
+   else if(es){for(const o of[-.68,.68]){rail(o,['jr','corr','keiyo'].includes(s.th)?'#1f5fc4':'#17191b',.11,.98);const [x0,y0]=P(s,0,o),[x1,y1]=P(s,s.L,o);push('glass',VC({color:'#cfe0e3',transparent:true,opacity:.42,depthWrite:false}),quad([V3(x0,y0,z0),V3(x1,y1,z1),V3(x1,y1,z1+.95),V3(x0,y0,z0+.95)]))}}
+   if(!s.lay)for(const o of[-w+.12,w-.12])rail(o,'#c4c9cc',.06,.86);
   }
   if(s.k=='out'||s.k=='x'){const w=s.w/2,z=.0;if(s.k=='out'){const e=3,[a,b]=P(s,-e,-w),[c,d]=P(s,-e,w),[f,g]=P(s,s.L+e,w),[h,i]=P(s,s.L+e,-w);const q=quad([V3(a,b,z),V3(h,i,z),V3(f,g,z),V3(c,d,z)],[[0,0],[(s.L+e)/3,0],[(s.L+e)/3,s.w/3],[0,s.w/3]]);(out.pv=out.pv||[]).push(q)}
    else{{const e=2.2,wd=s.w/2+5,[a,b]=P(s,-e,-wd),[c,d]=P(s,-e,wd),[f,g]=P(s,s.L+e,wd),[h,i]=P(s,s.L+e,-wd);(out.av=out.av||[]).push(quad([V3(a,b,-.02),V3(h,i,-.02),V3(f,g,-.02),V3(c,d,-.02)],[[0,0],[1,0],[1,1],[0,1]]))}const n=Math.floor(s.L/1.0);for(let i=0;i<n;i+=1){if(i%2)continue;const [x,y]=P(s,i*1.0+.5,0);box(out,[x,y,-.012],[s.w,.5,.006],yaw(...s.u),flat('#d9d8d3'))}

@@ -11,7 +11,7 @@ window.LINES=[
   {id:'tokaidoline',n:'東海道線',c:'#f68b1e',y:'JT',route:'jr'},
   {id:'ueno',n:'上野東京ライン',c:'#8a5aa8',y:'JU',route:'jr',d:'宇都宮・高崎・常磐'},
   {id:'yokosuka',n:'横須賀線',c:'#0a5fa8',y:'JO',route:'yokosuka'},
-  {id:'sobu',n:'総武線快速',c:'#0a5fa8',y:'JO',route:'yokosuka',d:'成田エクスプレスも'},
+  {id:'sobu',n:'総武線快速',c:'#0a5fa8',y:'JO',route:'sobu',d:'成田エクスプレスも'},
   {id:'keiyo',n:'京葉線',c:'#c9252f',y:'JE',route:'keiyo'},
   {id:'musashino',n:'武蔵野線',c:'#f15a22',y:'JM',route:'keiyo'},
   {id:'yurakucho',n:'JR有楽町駅',c:'#80c241',y:'有',route:'yurakucho',d:'山手・京浜東北'}]},

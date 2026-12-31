@@ -84,12 +84,29 @@ J0=[g(244,226,6),g(234,196,6,k='plat',w=10,line='yamanote',st=S('ホームの階
 M1=[g(124,158,0,w=8,th='dome',h=4.5,st=S('正面右の 地下入口「M1」へ','改札のすぐ前です。エレベーター（1番）も近くにあります','up','丸の内南口 前',sg('d','M1　地下広場','To underground'))),
     g(100,164.6,B1,k='st',w=5,st=S('階段で 地下広場へ','ここから先は 会場まで地下で行けます','down','M1 出入口',None)),
     g(29,184,B1,w=18,th='plaza',st=S('地下広場を まっすぐ','目指すのは左奥の「有楽町方面」','up','丸の内地下広場',sg('l','有楽町方面','For Yurakucho')))]
-YK=[g(94,212,-22),g(108,230,-22,k='plat',w=10,line='yokosuka',st=S('ホームの階段・エスカレーターへ','横須賀線・総武快速線は地下深いホームです','up','総武地下ホーム（地下5階）',sg('u','丸の内地下南口','Marunouchi South Underground'))),
-    g(133,262,B1,k='es',w=6,st=S('長いエスカレーターを上る','地下1階まで上がります','esc','総武地下ホーム',None)),
-    g(138,268.5,B1,w=9,th='jr',st=S('上がったら Uターン','「丸の内地下南口」の案内の方へ','left','地下1階',sg('l','丸の内地下南口','Marunouchi South Underground'))),
-    g(126,277,B1,w=9,th='jr'),
-    g(82,214,B1,w=10,th='mstone',gate=.6,st=S('「丸の内地下南口」の改札を出る','出ると 大きな動輪が飾られた広場です','gate','地下1階',sg('u','丸の内地下南口','Marunouchi South Underground'))),
+# 総武地下ホーム。3・4番線(総武快速)が皇居側、1・2番線(横須賀線)が八重洲側。どちらも階段は南西へ上がり、地下4階で折り返して
+# 間にある3基並びの長いエスカレーターに乗る。a=北東へ b=皇居側へ (m)
+B4=-17
+Yq=lambda a,b:(round(88+.573*a-.82*b,2),round(208+.82*a+.573*b,2))
+def sobu(b,plat,up,mid):
+  return [g(*Yq(64,b),-22),
+    g(*Yq(41.5,b),-22,k='plat',w=10,line='yokosuka',st=plat),
+    g(*Yq(32,b),B4,w=6,th='brk',**up),
+    g(*Yq(24,b),B4,w=8,th='sobu',st=mid),
+    g(*Yq(24,8.5),B4,w=14,th='sobu'),
+    g(*Yq(34,8.5),B4,w=8,th='sobu'),
+    g(*Yq(56,8.5),B1,k='es',w=6,th='sobu',lay='EEE',st=S('長いエスカレーターで 地下1階へ','3基並んだ長いエスカレーターです','esc','総武地下 コンコース（地下4階）',None)),
+    g(*Yq(62,8.5),B1,w=9,th='mstone',st=S('上がったら 右へUターン','「丸の内地下南口」の案内の方へ','right','地下1階',sg('r','丸の内地下南口','Marunouchi South Underground'))),
+    g(*Yq(62,0),B1,w=9,th='mstone'),
+    g(88,208,B1,w=9,th='mstone',gate=.6,st=S('「丸の内地下南口」の改札を出る','出ると 大きな動輪が飾られた広場です','gate','地下1階',sg('u','丸の内地下南口','Marunouchi South Underground'))),
     g(29,184,B1,w=18,th='plaza',wheels=.3,st=S('動輪の広場を通って 奥へ','「有楽町方面」の案内を目指します','right','動輪の広場',sg('l','有楽町方面','For Yurakucho')))]
+OUTS=sg('u','丸の内方面 出口','Marunouchi Side')
+SB=sobu(17,S('「18」の柱の横の 階段へ','左にエスカレーター2基、右に階段が 並んでいます','up','総武地下ホーム 3・4番線（地下5階）',OUTS),
+  dict(k='es',lay='EES',st=S('エスカレーターで 地下4階へ','ここは まだ途中の階です','esc','総武地下ホーム',None)),
+  S('左へ Uターン','折り返して、長いエスカレーターの乗り場へ','left','総武地下 コンコース（地下4階）',None))
+YK=sobu(0,S('「18」の柱の横の 階段へ','左に広い階段、右にエスカレーターが 1基あります','up','総武地下ホーム 1・2番線（地下5階）',OUTS),
+  dict(k='st',lay='SE',st=S('地下4階へ上がる','右のエスカレーターでも 同じ場所に出ます','upst','総武地下ホーム',None)),
+  S('右へ Uターン','太い柱を回りこんで、長いエスカレーターの乗り場へ','right','総武地下 コンコース（地下4階）',None))
 MR=[g(89,345,B2),g(83,285,B2,k='plat',w=8,line='marunouchi',st=S('ホームの階段を上がる','丸ノ内線を降りて、JR線・丸の内南口の方へ','up','丸ノ内線ホーム',sg('u','JR線　丸の内南口','JR Lines','m'))),
     g(80.6,264,B1,k='st',w=5,st=S('階段を上る','上がると改札です','upst','丸ノ内線ホーム',None)),
     g(76,214,B1,w=10,th='metro',gate=.3,st=S('改札を出て まっすぐ','丸の内の地下広場に出ます','gate','丸ノ内線 東京駅',sg('u','有楽町方面','For Yurakucho','m'))),
@@ -129,6 +146,7 @@ ROUTES={
  ('tohoku','u'):corr(dg(H1)),('tohoku','s'):street(dg(Hs)),
  ('jr','u'):fix(dg(J0+M1[:-1])+dg(south(M1[-1]))),('jr','s'):street(dg(J0)),
  ('yokosuka','u'):fix(dg(YK[:-1])+dg(south(YK[-1]))),('yokosuka','s'):street(dg(YK[:-1]+M1up)),
+ ('sobu','u'):fix(dg(SB[:-1])+dg(south(SB[-1]))),('sobu','s'):street(dg(SB[:-1]+M1up)),
  ('marunouchi','u'):fix(dg(MR[:-1])+dg(south(MR[-1]))),('marunouchi','s'):street(dg(MR[:-1]+M1up)),
  ('keiyo','u'):dg(KY)+dg(keiyo_tail()),
  ('chiyoda','u'):b5(dg(CH)),('hibiya','u'):b5(dg(HB)),('yurakucho-metro','u'):b5(dg(YL)),('yurakucho','s'):dg(YU)}
@@ -139,7 +157,7 @@ def build(l):
     n=l[i];a,b=P[i-1],P[i];L=math.dist(a[:2],b[:2]);U=u(a,b)
     H=n.get('h') or {'plat':4.2,'st':3,'es':3}.get(n['k'],3.6 if n['th'] in('plaza','keiyo') else 3)
     if n.get('st'): steps.append(dict(n['st'],d=round(d,1)))
-    legs.append([n['k'],n['th'],round(d,1),round(L,1),n['w'],H,n.get('line',''),n.get('mw',0)])
+    legs.append([n['k'],n['th'],round(d,1),round(L,1),n['w'],H,n.get('line',''),n.get('mw',0)]+([n['lay']] if n.get('lay') else []))
     pt=lambda t:[round(a[0]+U[0]*L*t,2),round(a[1]+U[1]*L*t,2),a[2]]
     if n.get('gate'): gates.append([*pt(n['gate']),*U,n['w'],round(d+L*n['gate'],1),n['th']])
     if n.get('door'): doors.append([*pt(n['door']),*U,n['w'],H])
