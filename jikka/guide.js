@@ -10,24 +10,24 @@ const WALK = 1200;   // 歩いて20分くらいまで（直線）
 const guestLike = (g) => Math.max(-3, Math.min(3, S.places.filter((p) => p.genre === g).reduce((a, p) => a + (LISTED(p) ? 1 : p.guest === 'no' ? -1 : 0) + 2 * (p.guided || 0), 0)));
 const untilOf = (p) => { const o = openState(p); return o?.open ? o.until : ''; };
 
-// 条件に合うお店を選ぶ。閉まっていそうなお店と、家族の点数が低いお店は出さない
+// 家族がいいと思っているお店（行った・行きたい・お客様向けリスト）。「出さない」にしたお店は除く
+const MINE = (p) => p.guest !== 'no' && (KEPT(p) || LISTED(p));
+// 条件に合うお店を選ぶ。家族のお店を先に、ほかのおすすめをあとに。閉まっていそうなお店と、家族の点数が低いお店は出さない
 function suggest({ genre = '', area = '' } = {}, n = 12) {
   const a = DEST.find((x) => x.k === area), base = area === ANY ? null : a || S.here;
   const fit = (p) => !genre || p.genre === genre || GENRES.find((g) => g.k === p.genre)?.up === genre;
-  let xs = S.places.filter((p) => p.lat != null && !isGone(p) && (LISTED(p) || (p.guest !== 'no' && !KEPT(p) && p.status !== 'skipped' && (DEMO || photoOf(p)))) && fit(p) && !(p.status === 'went' && p.score != null && p.score < 40))
+  let xs = S.places.filter((p) => p.lat != null && !isGone(p) && (MINE(p) || (p.guest !== 'no' && p.status !== 'skipped' && (DEMO || photoOf(p)))) && fit(p) && !(p.status === 'went' && p.score != null && p.score < 40))
     .map((p) => ({ p, o: openState(p), d: base ? distM(base, p) : null })).filter((x) => !x.o || x.o.open);
   // 行き先から歩けるお店だけを出す。2軒もないときだけ 範囲を広げる
   const wide = [WALK, 3000, 6000].find((r) => xs.filter((x) => x.d <= r).length >= 2) || 6000;
-  if (base) return xs.filter((x) => x.d <= wide).sort((x, y) => x.d - y.d).slice(0, n).map((x) => x.p);   // 場所があるときは 近い順だけで並べる
+  const both = (ys) => { const own = ys.filter((x) => MINE(x.p)).slice(0, n); return [...own, ...ys.filter((x) => !MINE(x.p)).slice(0, Math.max(4, n - own.length))].map((x) => x.p); };
+  if (base) return both(xs.filter((x) => x.d <= wide).sort((x, y) => x.d - y.d));   // 場所があるときは それぞれ近い順
   // どこでもよいとき：おすすめ度で並べる
-  const pt = (x) => (LISTED(x.p) ? 20 : 15) + 6 * Math.min(5, x.p.guided || 0) + (x.p.status === 'went' ? (x.p.score ?? 60) / 5 : 0) + 4 * guestLike(x.p.genre) - (x.p.fit === 'own' ? 12 : 0) + ((x.p.rating || 4) - 4) * 10 + (x.o ? 10 : 0) + (photoOf(x.p) ? 8 : 0) - (x.p.reserve ? 15 : 0)
+  const pt = (x) => (MINE(x.p) ? 20 : 15) + 6 * Math.min(5, x.p.guided || 0) + (x.p.status === 'went' ? (x.p.score ?? 60) / 5 : 0) + 4 * guestLike(x.p.genre) - (x.p.fit === 'own' ? 12 : 0) + ((x.p.rating || 4) - 4) * 10 + (x.o ? 10 : 0) + (photoOf(x.p) ? 8 : 0) - (x.p.reserve ? 15 : 0)
     + (!genre && GENRES.find((g) => g.k === x.p.genre)?.kyo ? 20 : 0);
   xs.sort((x, y) => pt(y) - pt(x));
   if (!genre) { const seen = new Set(), a1 = [], a2 = []; xs.forEach((x) => { (seen.has(x.p.genre) ? a2 : a1).push(x); seen.add(x.p.genre); }); xs = [...a1, ...a2]; }   // おまかせは いろいろなジャンルから
-  // お客様向けリストのお店1軒 → おすすめ2軒 の順に混ぜる
-  const own = xs.filter((x) => LISTED(x.p)), rec = xs.filter((x) => !LISTED(x.p)), out = [];
-  while (own.length || rec.length) out.push(...own.splice(0, 1), ...rec.splice(0, 2));
-  return out.slice(0, n).map((x) => x.p);
+  return both(xs);
 }
 // おすすめが少ないときに その場で京都のお店を探して足す。同じ探し方は ひらいているあいだ1回だけ
 let seeking = Promise.resolve();   // 続けて押しても1つずつ探す（同じお店を2回足さないように）
@@ -35,7 +35,7 @@ function seek(q) { const r = seeking.then(() => seekNow(q)); seeking = r.catch((
 async function seekNow(q) {
   if (q.area === ANY) q = { ...q, area: '河原町' };   // どこでもよいのに手持ちが少ないときは 街なかで探す
   const at = q.area ? {} : S.here ? { lat: +S.here.lat.toFixed(3), lng: +S.here.lng.toFixed(3) } : null, key = [q.genre, q.area || `${at?.lat},${at?.lng}`].join('/');
-  if (!S.edit || !at || G.asked.has(key) || suggest(q).filter((p) => !LISTED(p) && distM(DEST.find((x) => x.k === q.area) || S.here, p) <= WALK).length >= 3) return false;
+  if (!S.edit || !at || G.asked.has(key) || suggest(q).filter((p) => distM(DEST.find((x) => x.k === q.area) || S.here, p) <= WALK).length >= 3) return false;
   G.asked.add(key);
   try { const n = await DB.guide({ genre: q.genre || '', area: DEST.find((x) => x.k === q.area)?.up || q.area || '', ...at }); if (n) await reload(); return n > 0; } catch (e) { G.asked.delete(key); console.warn('guide', e); return false; }
 }
@@ -68,7 +68,7 @@ function shopCard(p) {
 function shops() {
   const xs = G.list.map((p) => placeById(p.id) || p), d = DEST.find((x) => x.k === G.area); if (!xs.length) return '';
   const all = baseOf() ? xs : [...xs.filter(photoOf), ...xs.filter((p) => !photoOf(p))];   // どこでもよいときは 写真のないお店を うしろに
-  return `${d && xs.every((p) => distM(d, p) > WALK) ? `<p class="hint far">${d.k}から歩けるお店がまだ少ないので、少し離れたお店です</p>` : ''}${baseOf() && !G.lang ? `<p class="hint far">${d ? d.k : '今いる場所'}から近い順です</p>` : ''}${all.map(shopCard).join('')}`;
+  return `${d && xs.every((p) => distM(d, p) > WALK) ? `<p class="hint far">${d.k}から歩けるお店がまだ少ないので、少し離れたお店です</p>` : ''}${baseOf() && !G.lang ? `<p class="hint far">${d ? d.k : '今いる場所'}から近い順です</p>` : ''}${[[true, '運転手のおすすめ', 'ours'], [false, 'ほかのおすすめ', 'others']].map(([m, t, k]) => { const ys = all.filter((p) => MINE(p) === m); return ys.length ? `<h3 class="by"${G.lang ? ` lang="${LANG_TAG[G.lang]}"` : ''}>${G.lang ? WORDS[G.lang][k] : t}</h3>${ys.map(shopCard).join('')}` : ''; }).join('')}`;
 }
 // 運転手用のくわしい情報（電話・地図・紹介した・出さない）
 function details(p) {
@@ -117,14 +117,26 @@ async function pickGenre(g) {
   G.genre = g; G.list = suggest(q); G.busy = true; renderGuide(); $('#view-guide').scrollTop = 0;
   const got = await seek(q); if (!mine()) return;
   // 見つかったお店を足す。場所があるときは 近い順の場所に入れる
-  G.busy = false; if (got) { const has = new Set(G.list.map((p) => p.id)); G.list.push(...suggest(q).filter((p) => !has.has(p.id))); const b = baseOf(); if (b) G.list.sort((x, y) => distM(b, x) - distM(b, y)); }
+  G.busy = false; if (got) { const has = new Set(G.list.map((p) => p.id)); G.list.push(...suggest(q).filter((p) => !has.has(p.id))); const b = baseOf(); G.list.sort((x, y) => MINE(y) - MINE(x) || (b ? distM(b, x) - distM(b, y) : 0)); }
   renderGuide();
-  fillFood(); fillTabelog();
+  await fillShown(mine); fillTabelog();
+}
+// 読み込んだばかりのお店は 写真も営業時間もまだない。出したお店から先に調べ、閉まっていたお店は下げる
+async function fillShown(mine) {
+  if (DEMO || !S.edit) return fillFood();
+  const xs = G.list.filter((p) => MINE(p) && !p.checked_at).slice(0, 6);
+  if (xs.length) {
+    await Promise.all(xs.map((p) => DB.look(p.id).catch((e) => console.warn('look', e))));
+    await reload().catch((e) => console.warn('reload', e));
+    if (mine()) { G.list = G.list.filter((p) => { const q = placeById(p.id), o = q && openState(q); return !q || (!isGone(q) && (!o || o.open)); }); if (S.view === 'guide' && $('#sheet').hidden) renderGuide(); }
+  }
+  await fillFood(G.list.slice(0, 6).map((p) => p.id));
+  if (mine() && S.view === 'guide' && $('#sheet').hidden) renderGuide();
 }
 function sugCard(p) {   // 「くわしく」の中。写真と地図のQRは 前の画面にあるので出さない
   const u = untilOf(p);
   return `<article class="sug"><div class="in"><h4>${esc(p.name)}</h4>
-    <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}${LISTED(p) ? '<span class="badge gd">お客様向けリスト</span>' : '<span class="badge plain">おすすめ</span>'}${hyakuBadge(p)}${kindBadge(p)}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
+    <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}${p.status === 'want' ? '<span class="badge want">家族の行きたい店</span>' : ''}${LISTED(p) ? '<span class="badge gd">お客様向けリスト</span>' : MINE(p) ? '' : '<span class="badge plain">おすすめ</span>'}${hyakuBadge(p)}${kindBadge(p)}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
     ${about({ ...p, reason: '' }) || `<p>${esc(p.genre || '')}</p>`}<p class="small muted">${esc(walkOf(p))}</p>
     <div class="acts two"><a class="btn line" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a>${telOf(p) ? `<a class="btn line" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>${S.edit ? into(p) : ''}${facts(p)}${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>紹介した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>` : ''}</div></article>`;
 }
