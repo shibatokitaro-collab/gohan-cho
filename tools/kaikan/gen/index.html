@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>東京會舘までの歩き方</title>
+<meta name="claude:search" content="東京駅の各線のホームから丸の内の東京會舘まで、3Dの駅や街を一人称で歩いて予習できる道案内。乗ってくる路線を選ぶと、床の矢印と案内カードが曲がり角ごとに道を示します。地下と地上の切り替え、上から見た全体図、文字だけの道順つき。結婚式の列席者向けアクセスガイド、3Dウォークスルー。">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#8f1230">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;700&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl" aria-label="東京駅から東京會舘までの3Dモデル"></canvas>
+<div id="fade" aria-hidden="true"></div>
+<div id="wait" role="status" hidden>道を準備しています</div>
+
+<main id="home">
+  <header>
+    <h1>東京會舘までの<br>歩き方</h1>
+    <p>何線でいらっしゃいますか。ホームから会場まで、3Dで歩いて予習できます。</p>
+  </header>
+  <div id="lines"></div>
+  <details id="info">
+    <summary>入口が開く時間・段差・タクシー</summary>
+    <ul>
+      <li><b>入口が開く時間</b>　土日祝は8:30、平日は10:00から（1階・地下1階とも）。</li>
+      <li><b>段差を避けたい方</b>　大名小路の地下通路は階段だけです。車いす・ベビーカー・大きな荷物の方は「地上から」の道が安心です。</li>
+      <li><b>タクシー</b>　東京駅 丸の内南口の乗り場から約5分。</li>
+      <li><b>会場の場所</b>　東京都千代田区丸の内3-2-1　<a href="https://www.google.com/maps/search/?api=1&query=%E6%9D%B1%E4%BA%AC%E6%9C%83%E8%88%98%20%E4%B8%B8%E3%81%AE%E5%86%853-2-1" target="_blank" rel="noopener">地図をひらく</a></li>
+      <li><b>電話</b>　<a href="tel:0332152111">03-3215-2111</a>（東京會舘 代表）</li>
+    </ul>
+  </details>
+  <footer>
+    <p>駅の中とお店はイメージです。工事などで道や案内が変わることがあるので、当日は現地の案内表示を優先してください。</p>
+    <p>道順：<a href="https://www.kaikan.co.jp/access/" target="_blank" rel="noopener">東京會舘 アクセス</a> ほか。建物：国土交通省 <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">PLATEAU</a>（千代田区 2025年度・CC BY 4.0）を加工。道路・通路：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, Overture Maps Foundation。</p>
+  </footer>
+</main>
+
+<section id="walk" hidden aria-label="道案内">
+  <div class="top">
+    <button id="back" aria-label="路線を選びなおす"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="ttl"><b id="rname"></b><span id="place"></span></div>
+    <button id="mapb" aria-pressed="false">全体図</button>
+  </div>
+  <div class="modes" role="group" aria-label="道の種類"><button id="mu">地下から<small>雨でも安心</small></button><button id="ms">地上から<small>段差が少ない</small></button></div>
+  <div class="card" id="card">
+    <div class="msg"><i id="ic"></i><div aria-live="polite"><b id="t"></b><p id="s"></p></div></div>
+    <input id="bar" type="range" min="0" max="1000" value="0" aria-label="道のりの位置">
+    <div class="ctl">
+      <button id="prev" aria-label="前の案内へ"><svg viewBox="0 0 24 24"><path d="M18 6l-8 6 8 6zM6 6v12"/></svg></button>
+      <button id="play" aria-label="再生・停止"><svg viewBox="0 0 24 24"><path/></svg></button>
+      <button id="next" aria-label="次の案内へ"><svg viewBox="0 0 24 24"><path d="M6 6l8 6-8 6zM18 6v12"/></svg></button>
+      <button id="spd" aria-label="速さ">1×</button>
+      <span id="left"></span>
+      <button id="txt" aria-expanded="false">文字で見る</button>
+    </div>
+    <ol id="list" hidden></ol>
+  </div>
+</section>
+<div id="load"><div><b>街を組み立てています</b><progress id="pg" max="100" value="5"></progress></div></div>
+<script src="../../../kaikan/lines.js"></script>
+<script src="boot.js"></script>
+</body>
+</html>
