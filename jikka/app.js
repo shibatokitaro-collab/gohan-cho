@@ -311,7 +311,8 @@ $('#addBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>お店を追加</h2>${closeBtn}</div><div class="add-ways">
     <div class="search"><i class="ti ti-search"></i><input id="aQ" type="search" enterkeyhint="search" placeholder="店名で探す" aria-label="店名で探す。お店のリンクも貼れます"><button type="button" class="paste" id="aL"><i class="ti ti-clipboard"></i>リンクを貼る</button></div><p class="hint add-note">食べログ・Googleマップのお店のリンクも使えます</p><div class="geo-results" id="aR"></div>
     <label class="way"><i class="ti ti-photo-search"></i><span><b>撮った写真から、行った店を追加</b><span>日付と場所を読み取ります。前の写真もまとめて選べます</span></span><input type="file" id="aP" accept="image/*" multiple hidden></label>
-    <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、行きたい・お客様向けリストに入れます。好みの手がかりにもなります</span></span><input type="file" id="aI" accept="image/*" hidden></label></div>`);
+    <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、行きたい・お客様向けリストに入れます。好みの手がかりにもなります</span></span><input type="file" id="aI" accept="image/*" hidden></label>
+    <button type="button" class="way" id="aG"><i class="ti ti-map-pin-plus"></i><span><b>Googleマップに保存したお店を、まとめて追加</b><span>お気に入りやスターをつけたお店を、一度に入れられます</span></span></button></div>`);
   $('#aQ').onkeydown = async (e) => {
     if (!isEnter(e)) return; const q = e.target.value.trim(); if (!q) return;
     if (/https?:\/\//.test(q)) return fromLink(q);
@@ -326,6 +327,7 @@ $('#addBtn').onclick = () => {
   };
   $('#aP').onchange = (e) => fromPhotos([...e.target.files]);
   $('#aI').onchange = (e) => fromInsta(e.target.files[0]);
+  $('#aG').onclick = openGmaps;
 };
 function results(ps, q, extra) {
   const box = $('#aR'); if (!box) return;
