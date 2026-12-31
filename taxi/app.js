@@ -474,7 +474,7 @@ function vSettings() {
   <section><h2>位置記録</h2><p class="sub">乗車・降車を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
   <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
-  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p></section>`;
+  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 第${version}版）` : ''}</p></section>`;
 }
 
 /* ---- 入力画面 ---- */
@@ -784,7 +784,7 @@ document.addEventListener('click', e => {
   }
 });
 /* 書きかけの日の記録から乗車へ移るとき、黙って捨てない */
-let dirty = false;
+let dirty = false, version = 0;
 const leaveOk = () => !sheet.open || !dirty || confirm('入力中の内容を破棄しますか？');
 sheet.addEventListener('input', e => { if (e.target.name === 'q') { $('#found').innerHTML = find(e.target.value); return; } dirty = true; calc(); });
 sheet.addEventListener('cancel', e => { if (!leaveOk()) e.preventDefault(); });
@@ -900,4 +900,21 @@ function sample() {
 S = load();
 render(); Wx.load();
 if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+/* 開いたとき・画面に戻ったときに最新版を確かめ、届いたら読み直す。
+   入力中と、操作から20秒（位置の取得は最長15秒）は待つ。記録は localStorage にあるので消えない */
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller; let reg, ready = false, asked = Date.now(), touched = 0;
+  const swap = () => {
+    if (!ready || sheet.open || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || Date.now() - touched < 20000) return;
+    ready = false; try { sessionStorage.setItem('taxi-updated', '1'); } catch { /* 知らせを省く */ } location.reload();
+  };
+  const ask = gap => { if (reg && !document.hidden && navigator.onLine && Date.now() - asked > gap) { asked = Date.now(); reg.update().catch(() => {}); } };
+  for (const n of ['pointerdown', 'keydown', 'input']) addEventListener(n, () => { touched = Date.now(); }, true);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { ready = true; swap(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { reg = r; }).catch(() => {});
+  document.addEventListener('visibilitychange', () => { swap(); ask(10000); });
+  addEventListener('online', () => ask(10000));
+  setInterval(() => { swap(); ask(1800e3); }, 5000);
+  caches.keys().then(a => { version = Math.max(0, ...a.map(k => +(k.match(/^taxi-kiroku-(\d+)$/) || [])[1] || 0)); if (tab === 'settings') render(); }).catch(() => {});
+  try { if (sessionStorage.getItem('taxi-updated')) { sessionStorage.removeItem('taxi-updated'); toast('最新版に更新しました'); } } catch { /* 知らせを省く */ }
+}
