@@ -1,0 +1,170 @@
+/* 実家の帖：データの出し入れ
+   ?demo=1 … 架空の見本。端末の中だけに保存し、サーバーとはやりとりしない
+   それ以外 … Supabase（supabase/books.sql を実行してから） */
+'use strict';
+
+const DEMO = new URLSearchParams(location.search).has('demo');
+const cfg = window.GOHAN_CONFIG;
+const sb = DEMO ? null : supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+
+const GENRES = [
+  { k: 'おばんざい', e: '🍲', kyo: true, re: /おばんざい|お番菜|家庭料理/ },
+  { k: '湯豆腐・湯葉', e: '♨️', kyo: true, re: /湯豆腐|豆腐|湯葉|ゆば/ },
+  { k: 'にしんそば', e: '🐟', kyo: true, re: /にしん|ニシン|鰊/ },
+  { k: '抹茶・甘味', e: '🍵', kyo: true, re: /抹茶|甘味|甘いもの|パフェ|和菓子|スイーツ|デザート|かき氷/ },
+  { k: '京料理', e: '🍱', kyo: true, re: /京料理|懐石|会席|割烹|日本料理|和食/ },
+  { k: 'ラーメン', e: '🍜', re: /ラーメン|らーめん|拉麺|つけ麺|中華そば/ },
+  { k: 'うどん・そば', e: '🥢', re: /うどん|そば|蕎麦|麺類/ },
+  { k: '寿司', e: '🍣', re: /寿司|すし|鮨/ },
+  { k: '焼肉・すき焼き', e: '🥩', re: /焼肉|焼き肉|すき焼き|すきやき|しゃぶ|お肉|肉料理/ },
+  { k: '洋食', e: '🍛', re: /洋食|ハンバーグ|オムライス|カレー|ステーキ|とんかつ/ },
+  { k: '喫茶・パン', e: '☕️', re: /喫茶|カフェ|コーヒー|珈琲|パン|ベーカリー|お茶/ },
+];
+const OTHER = [{ k: '居酒屋', e: '🏮', re: /居酒屋|焼き鳥|焼鳥/ }, { k: '中華', e: '🥟', re: /中華|餃子/ }, { k: 'イタリアン', e: '🍝', re: /イタリア|パスタ|ピザ/ }, { k: 'その他', e: '🍽️', re: /$^/ }];
+const ALLG = [...GENRES, ...OTHER];
+const genreOf = (t) => ALLG.find((g) => g.re.test(t || ''))?.k || '';
+const emoji = (g) => ALLG.find((x) => x.k === g)?.e || '🍽️';
+
+// お客さんの行き先（だいたいの中心）
+const AREAS = [
+  { k: '祇園・清水', lat: 35.0005, lng: 135.779, re: /祇園|清水|八坂|東山|ぎおん|きよみず/ },
+  { k: '河原町', lat: 35.0037, lng: 135.769, re: /河原町|四条|錦|先斗町|かわらまち/ },
+  { k: '京都駅', lat: 34.9858, lng: 135.7588, re: /京都駅|駅の近く|駅前/ },
+  { k: '嵐山', lat: 35.013, lng: 135.6778, re: /嵐山|渡月橋|嵯峨|あらしやま/ },
+  { k: '金閣寺', lat: 35.0394, lng: 135.7292, re: /金閣|きんかく/ },
+  { k: '銀閣寺', lat: 35.027, lng: 135.7982, re: /銀閣|哲学の道|ぎんかく/ },
+  { k: '二条城', lat: 35.0142, lng: 135.7482, re: /二条/ },
+  { k: '伏見稲荷', lat: 34.9671, lng: 135.7727, re: /伏見|稲荷|いなり/ },
+];
+const SPOTS = [
+  ['清水寺', 34.9949, 135.785], ['八坂神社', 35.0037, 135.7785], ['京都駅', 34.9858, 135.7588], ['渡月橋', 35.0129, 135.6777], ['金閣寺', 35.0394, 135.7292],
+  ['銀閣寺', 35.027, 135.7982], ['二条城', 35.0142, 135.7482], ['伏見稲荷大社', 34.9671, 135.7727], ['錦市場', 35.005, 135.7649],
+].map(([k, lat, lng]) => ({ k, lat, lng }));
+
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+function distM(a, b) {
+  const t = Math.PI / 180, dLat = (b.lat - a.lat) * t, dLng = (b.lng - a.lng) * t;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(dLng / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+
+// 架空のお店（実在しない）
+const REC0 = [
+  { name: '見本おばんざい 小路', genre: 'おばんざい', lat: 35.0049, lng: 135.7672, rating: 4.4, rating_count: 320, tabelog_score: 3.52, reason: '点数が高かった「見本おばんざい まる」と同じおばんざいです', pitch: '京都の家庭料理、おばんざいのお店です' },
+  { name: '見本茶寮 みどり', genre: '抹茶・甘味', lat: 34.9992, lng: 135.7802, rating: 4.3, rating_count: 510, reason: '清水寺の帰りに寄りやすい場所です', pitch: '抹茶の甘いものでひと休みできるお店です' },
+  { name: '見本らーめん 一番星', genre: 'ラーメン', lat: 35.0125, lng: 135.7502, rating: 4.1, rating_count: 890, tabelog_score: 3.61, reason: 'ラーメンの記録がまだ少ないので、新しい発見になりそうです', pitch: '二条城の近くの、ラーメンのお店です' },
+];
+const REC1 = [
+  { name: '見本湯葉 しらゆき', genre: '湯豆腐・湯葉', lat: 35.0138, lng: 135.679, rating: 4.5, rating_count: 260, tabelog_score: 3.48, reason: '嵐山で車でも寄りやすい場所です', pitch: '湯葉は、豆乳を温めてできる膜をすくった、京都らしい食べものです' },
+  { name: '見本鮨 はなれ', genre: '寿司', lat: 35.0059, lng: 135.7705, rating: 4.2, rating_count: 140, reason: '寿司の記録がまだないので選びました', pitch: '河原町の近くの、お寿司屋さんです' },
+];
+const sample = () => {
+  const p = (id, name, genre, lat, lng, status, score, hours, parking, pitch, x = {}) => ({ id, name, genre, lat, lng, status, score, hours, closed_days: [], parking, pitch, address: '京都市（見本）', created_at: '2026-12-01', source: 'instagram', ...x });
+  const all = '7:00–23:30';
+  return {
+    places: [
+      p('s1', '見本そば 川ばた', 'にしんそば', 34.9985, 135.7805, 'went', 88, all, 'near', '甘く炊いたにしんがのった、京都名物のおそばです'),
+      p('s2', '見本おばんざい まる', 'おばんざい', 35.0032, 135.7702, 'went', 92, all, 'no', '京野菜のおかずを、少しずつ選べます', { reserve: true }),
+      p('s3', '見本甘味 よつば', '抹茶・甘味', 35.0022, 135.7768, 'want', null, all, 'no', '抹茶パフェが名物の甘味処です'),
+      p('s4', '見本湯豆腐 竹のにわ', '湯豆腐・湯葉', 35.0145, 135.676, 'went', 81, '11:00–16:00', 'yes', 'お庭を見ながら、湯豆腐を食べられます'),
+      p('s5', '見本ラーメン 駅うら', 'ラーメン', 34.9846, 135.7612, 'went', 76, '11:00–26:00', 'near', '濃いめのしょうゆ味で、夜おそくまで開いています'),
+      p('s6', '見本洋食 レンガ亭', '洋食', 35.0061, 135.7668, 'pool', null, all, 'no', '昔ながらのオムライスが人気です'),
+      p('s7', '見本うどん きつね屋', 'うどん・そば', 34.9684, 135.7705, 'pool', null, all, 'yes', 'だしのきいた、きつねうどんのお店です'),
+      p('s8', '見本喫茶 ふくろう', '喫茶・パン', 35.0262, 135.795, 'pool', null, all, 'yes', '厚切りトーストと、深煎りのコーヒーが人気です'),
+      p('s9', '見本京料理 つき', '京料理', 35.0051, 135.7741, 'pool', null, '17:00–22:00', 'no', '季節の京料理を、コースで楽しめます', { reserve: true }),
+      p('s10', '見本すき焼き 牛の蔵', '焼肉・すき焼き', 35.0066, 135.7695, 'want', null, all, 'near', '仲居さんが焼いてくれる、すき焼きのお店です'),
+      ...REC0.map((r, i) => ({ id: 'r' + i, status: 'new', closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: '2026-12-31', hours: all, ...r })),
+    ],
+    visits: [{ id: 'v1', place_id: 's1', visited_on: '2026-12-14', score: 88, comment: '昼どきは少し並んだ', photos: [], created_by: 'me' }],
+    home: null,
+  };
+};
+const EXTRA = [   // 見本の「検索」と「写真の場所」で出るお店
+  { name: '見本寿司 うお市', genre: '寿司', lat: 35.0046, lng: 135.7655, address: '京都市（見本）' },
+  { name: '見本パン 朝日堂', genre: '喫茶・パン', lat: 35.0129, lng: 135.7497, address: '京都市（見本）' },
+  { name: '見本中華 龍の間', genre: '中華', lat: 34.9871, lng: 135.7571, address: '京都市（見本）' },
+];
+
+const KEY = 'jikka-demo-v3';
+const uid = () => crypto.randomUUID();
+const DB = DEMO ? {
+  d: null,
+  put() { try { localStorage.setItem(KEY, JSON.stringify(this.d)); } catch { throw new Error('端末の空きが足りません'); } },
+  async load() {
+    try { this.d = JSON.parse(localStorage.getItem(KEY)); } catch { /* こわれていたら作り直す */ }
+    this.d ||= sample();
+    return { ...this.d, edit: true, members: { me: 'お父さん' }, me: 'me' };
+  },
+  async savePlace(row, id) {
+    if (id) Object.assign(this.d.places.find((p) => p.id === id), row);
+    else { id = uid(); this.d.places.unshift({ id, closed_days: [], created_at: new Date().toISOString(), created_by: 'me', ...row }); }
+    this.put(); return id;
+  },
+  async delPlace(id) { this.d.places = this.d.places.filter((p) => p.id !== id); this.d.visits = this.d.visits.filter((v) => v.place_id !== id); this.put(); },
+  async saveVisit(row, blobs = []) {
+    const photos = await Promise.all(blobs.map((b) => new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); })));
+    this.d.visits.unshift({ id: uid(), created_by: 'me', ...row, photos }); this.put();
+  },
+  async more({ area, genre }) {
+    const near = (r) => { const a = AREAS.find((x) => x.k === area); return !a || distM(a, r) < 2500; };
+    const xs = REC1.filter((r) => !this.d.places.some((p) => p.name === r.name) && near(r) && (!genre || r.genre === genre));
+    xs.forEach((r) => this.d.places.unshift({ id: uid(), status: 'new', closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: new Date().toISOString(), hours: '7:00–23:30', ...r }));
+    this.put(); return xs.length;
+  },
+  async setHome(h) { this.d.home = h; this.put(); },
+  async find(b) {
+    const pool = [...EXTRA, ...sample().places];
+    if (b.action === 'nearby') return { places: pool.filter((p) => distM(p, b) < 400) };
+    if (b.action === 'search') return { places: pool.filter((p) => (p.name + p.genre).includes(b.q)) };
+    if (b.action === 'screenshot' || b.action === 'post') return { found: [{ name: EXTRA[0].name, by: '見本の投稿者' }], places: [EXTRA[0]] };
+    return {};
+  },
+} : {
+  book: null, me: null,
+  async load() {
+    const { data: { user } } = await sb.auth.getUser();
+    this.me = user.id;
+    const mb = await sb.from('book_members').select('book_id,user_id,label,can_edit');
+    if (mb.error) throw mb.error;
+    const mine = mb.data.filter((m) => m.user_id === user.id).sort((a, b) => b.can_edit - a.can_edit)[0];
+    if (!mine) throw new Error('この帖のメンバーではありません');
+    this.book = mine.book_id;
+    const [bk, p, v] = await Promise.all([
+      sb.from('books').select('home_lat,home_lng').eq('id', this.book).single(),
+      sb.from('book_places').select('*').eq('book_id', this.book).order('created_at', { ascending: false }),
+      sb.from('book_visits').select('*').eq('book_id', this.book).order('visited_on', { ascending: false, nullsFirst: false }),
+    ]);
+    for (const r of [bk, p, v]) if (r.error) throw r.error;
+    const paths = v.data.flatMap((x) => x.photos || []), url = {};
+    for (let i = 0; i < paths.length; i += 100) {
+      const { data } = await sb.storage.from('book-photos').createSignedUrls(paths.slice(i, i + 100), 86400);
+      (data || []).forEach((x) => { if (x.signedUrl) url[x.path] = x.signedUrl; });
+    }
+    return {
+      places: p.data, visits: v.data.map((x) => ({ ...x, photos: (x.photos || []).map((k) => url[k]).filter(Boolean) })), edit: mine.can_edit, me: user.id,
+      members: Object.fromEntries(mb.data.filter((m) => m.book_id === this.book).map((m) => [m.user_id, m.label])),
+      home: bk.data.home_lat != null ? { lat: bk.data.home_lat, lng: bk.data.home_lng } : null,
+    };
+  },
+  async savePlace(row, id) {
+    const q = id ? sb.from('book_places').update(row).eq('id', id) : sb.from('book_places').insert({ ...row, book_id: this.book });
+    const { data, error } = await q.select('id').single(); if (error) throw error; return data.id;
+  },
+  async delPlace(id) { const { error } = await sb.from('book_places').delete().eq('id', id); if (error) throw error; },
+  async saveVisit(row, blobs = []) {
+    const photos = [];
+    for (const b of blobs) {
+      const path = `${this.book}/${row.place_id}/${uid()}.jpg`;
+      const { error } = await sb.storage.from('book-photos').upload(path, b, { contentType: 'image/jpeg', cacheControl: '31536000' });
+      if (error) throw error; photos.push(path);
+    }
+    const { error } = await sb.from('book_visits').insert({ ...row, photos, book_id: this.book }); if (error) throw error;
+  },
+  async more({ area, genre }) {
+    const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'more', book: this.book, area, genre } });
+    if (error) { let m = ''; try { m = (await error.context.json()).error; } catch { /* 返事が読めない */ } throw new Error(m || '探せませんでした'); }
+    return data.made;
+  },
+  async setHome(h) { const { error } = await sb.from('books').update({ home_lat: h.lat, home_lng: h.lng }).eq('id', this.book); if (error) throw error; },
+  async find(body) { const { data, error } = await sb.functions.invoke('find-place', { body }); if (error) throw error; if (data?.error) throw new Error(data.error); return data; },
+};

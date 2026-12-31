@@ -1,0 +1,85 @@
+/* 実家の帖：届いたおすすめ（右：行きたい 左：見送る ／ お客さん用に残すこともできる） */
+'use strict';
+
+const R = { area: '', genre: '', busy: false, swiped: 0 };
+const newOnes = () => S.places.filter((p) => p.status === 'new');
+function drawCount() { const n = newOnes().length, c = $('#recCnt'); c.hidden = !n; c.textContent = n; }
+const instaUrl = (p) => 'https://www.instagram.com/explore/search/keyword/?q=' + encodeURIComponent(p.name + ' 京都');
+
+function renderRecs() {
+  const v = $('#view-recs'), xs = newOnes(), top = v.scrollTop;
+  const opt = (list, on, all) => `<option value="">${all}</option>` + list.map((k) => `<option ${k === on ? 'selected' : ''}>${k}</option>`).join('');
+  v.innerHTML = `<div class="guide"><h2>おすすめ</h2><p class="small muted" style="margin:-6px 0 12px">毎朝、京都のお店が5軒届きます</p>
+    ${S.edit ? `<div class="more-row"><select id="rA" aria-label="場所">${opt(AREAS.map((a) => a.k), R.area, 'どこでも')}</select><select id="rG" aria-label="ジャンル">${opt(GENRES.map((g) => g.k), R.genre, '何でも')}</select></div>
+    <button class="btn primary block" id="rM" ${R.busy ? 'disabled' : ''}><i class="ti ti-${R.busy ? 'loader-2 spin' : 'sparkles'}"></i>${R.busy ? '探しています' : 'もっと探す'}</button>` : ''}
+    <div style="height:14px"></div>
+    ${xs.map((p) => { const ph = photoOf(p), u = untilOf(p); return `<article class="card rec sug" data-r="${p.id}"><span class="swipe-tag yes">行きたい</span><span class="swipe-tag no">見送る</span>
+      <div class="pic" style="${ph ? bg(ph) : ''}">${ph ? '' : emoji(p.genre)}</div><div class="in"><h4>${esc(p.name)}</h4>
+      <div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${rates(p)}${u ? `<span class="badge open">${u}まで営業予定</span>` : openBadge(p)}</div>
+      <p class="small muted">${esc(nearSpot(p, ''))}${ph && p.photo_by ? ` · 写真：${esc(p.photo_by)}（Google）` : ''}</p>${p.reason ? `<div class="reason">${esc(p.reason)}</div>` : ''}
+      <div class="row gap12 rec-links small"><a href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタで見る</a><a href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a></div>
+      ${S.edit ? `<div class="acts" style="margin-top:12px"><button class="btn line" data-to="skipped">見送る</button><button class="btn line" data-to="pool">お客さん用</button><button class="btn honey" data-to="want">行きたい</button></div><button class="btn ghost block" data-to="went">もう行った</button>` : ''}</div></article>`; }).join('')
+      || '<div class="empty"><i class="ti ti-sparkles"></i>新しいおすすめはありません</div>'}</div>`;
+  v.scrollTop = top;
+  if (!S.edit) return;
+  $('#rA').onchange = (e) => { R.area = e.target.value; }; $('#rG').onchange = (e) => { R.genre = e.target.value; };
+  $('#rM').onclick = async () => {
+    R.busy = true; renderRecs();
+    try { const n = await DB.more(R); await reload(); toast(n ? `${n}軒見つかりました` : '新しいお店が見つかりませんでした。場所かジャンルを変えてみてください', null, null, 4000); fillFood(); fillTabelog(); } catch (e) { console.error(e); toast(e.message, null, null, 4500); }
+    R.busy = false; if (S.view === 'recs') renderRecs();
+  };
+}
+const TOLD = { skipped: '見送りました', pool: 'お客さん用に入れました', want: '行きたいに入れました' };
+async function decide(id, to) {
+  const p = placeById(id); if (!p) return;
+  if (to === 'went') return visitForm(p);   // 記録を保存したときに「行った」へ移る
+  try {
+    await DB.savePlace({ status: to }, id); await reload();
+    toast(TOLD[to], '元に戻す', () => DB.savePlace({ status: 'new' }, id).then(reload).catch(fail), 5000);
+  } catch (e) { fail(e); render(); }
+}
+$('#view-recs').addEventListener('click', (e) => { const b = e.target.closest('[data-to]'); if (b && Date.now() - R.swiped > 400) decide(b.closest('[data-r]').dataset.r, b.dataset.to); });
+(() => {
+  const v = $('#view-recs'); let c = null, x0 = 0, y0 = 0, dx = 0, mode = '';
+  v.addEventListener('pointerdown', (e) => { const k = e.target.closest('.card.rec'); if (!S.edit || !k || e.button || e.target.closest('a,button')) return; c = k; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = ''; });
+  v.addEventListener('pointermove', (e) => {
+    if (!c) return; const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!mode) { if (Math.hypot(mx, my) < 10) return; mode = Math.abs(mx) > Math.abs(my) ? 'x' : 'y'; if (mode === 'x') { c.classList.add('dragging'); c.setPointerCapture?.(e.pointerId); } }
+    if (mode !== 'x') return; dx = mx; c.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
+    $('.yes', c).style.opacity = Math.max(0, Math.min(1, dx / 90)); $('.no', c).style.opacity = Math.max(0, Math.min(1, -dx / 90));
+  });
+  const end = (e) => {
+    if (!c) return; const k = c; c = null; k.classList.remove('dragging'); if (mode !== 'x') return; R.swiped = Date.now();
+    if (e.type === 'pointerup' && Math.abs(dx) > 90) { k.classList.add('flying'); k.style.transform = `translateX(${dx > 0 ? 120 : -120}vw)`; k.style.opacity = 0; setTimeout(() => decide(k.dataset.r, dx > 0 ? 'want' : 'skipped'), 220); } else { k.classList.add('back'); k.style.transform = ''; $$('.swipe-tag', k).forEach((t) => { t.style.opacity = 0; }); }
+  };
+  v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
+})();
+
+// 届いたお店の写真を 料理の写真に取りかえる（ひらくたびに4軒まで。find-place の photo を使う）
+let filling = false;
+async function fillFood() {
+  if (DEMO || filling || !S.edit) return; filling = true;
+  try {
+    let done = 0;
+    for (const p of S.places.filter((x) => x.source === 'google' && x.photo_food == null && x.lat != null && x.status !== 'skipped').slice(0, 4)) {
+      try { const f = await DB.find({ action: 'photo', name: p.name, lat: p.lat, lng: p.lng }); if (f.url && f.food == null) continue; await DB.savePlace({ photo_food: !!f.food, ...(f.food ? { photo_url: f.url, photo_by: f.by || null } : {}) }, p.id); done++; } catch (e) { console.warn('photo', e); }
+    }
+    if (done && $('#sheet').hidden) await reload();
+  } finally { filling = false; }
+}
+
+// 食べログの点数を調べる（ひらくたびに12軒まで。1軒ずつ。find-place の tabelog を使う）
+let tbBusy = false;
+async function fillTabelog() {
+  if (DEMO || tbBusy || !S.edit) return; tbBusy = true;
+  try {
+    let done = 0;
+    for (const p of S.places.filter((x) => x.tabelog_url == null && x.lat != null && x.status !== 'skipped').sort((a, b) => (b.status === 'new') - (a.status === 'new')).slice(0, 12)) {
+      try {
+        const d = await DB.find({ action: 'tabelog', name: p.name, lat: p.lat, lng: p.lng });
+        await DB.savePlace({ tabelog_url: d.url || '', tabelog_score: d.score ?? null, ...(d.reservation === 'required' ? { reserve: true } : {}), ...(!p.hours && d.hours ? { hours: d.hours, closed_days: d.closed_days || [] } : {}) }, p.id); done++;
+      } catch (e) { console.warn('tabelog', e); break; }   // 混んでいるときは また今度
+    }
+    if (done && $('#sheet').hidden) await reload();
+  } finally { tbBusy = false; }
+}
