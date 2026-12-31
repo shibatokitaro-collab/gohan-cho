@@ -146,7 +146,7 @@ function vToday() {
   const y = salesOf(k), prev = Object.keys(S.days).filter(x => x < k && x >= addDays(k, -7) && S.days[x].start && !S.days[x].end).sort().pop();
   const min = cur ? span(cur.on, hm(new Date())) : 0;
   const noAmt = rs.filter(r => r.off && r.amt == null).length;
-  return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>
+  return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
@@ -292,7 +292,7 @@ function shortText() {
   const t = today(), m = monthOf(t), ms = [-5, -4, -3, -2, -1, 0].map(i => shiftMonth(m, i)).map(k => [k, summary(k)]).filter(([, s]) => s.sales);
   const all = Object.keys(S.days).filter(k => k <= t && (k !== t || day(t).end) && k >= addDays(t, -380) && salesOf(k) != null && day(k).kind === 'work').sort().reverse();
   const near = all.filter(k => k >= addDays(t, -180)), wd = [1, 2, 3, 4, 5, 6, 0].map(i => { const a = near.filter(k => toDate(k).getDay() === i); return a.length ? `${WD[i]}${yen(Math.round(a.reduce((q, k) => q + salesOf(k), 0) / a.length))}` : ''; }).filter(Boolean).join(' ');
-  const noted = k => day(k).memo || day(k).busy || day(k).tags.length, line = k => { const d = day(k); return [`${md(k)}${WD[toDate(k).getDay()]}`, salesOf(k), d.km && d.occ != null ? `${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); };
+  const noted = k => day(k).memo || day(k).busy || day(k).tags.length, line = k => { const d = day(k); return [`${md(k)}${WD[toDate(k).getDay()]}`, salesOf(k), Wx.text(k).replace(' ', ''), d.km && d.occ != null ? `${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); };
   const rides = rideText(10);
   const make = ks => `${askHead(rides)}
 
@@ -301,8 +301,9 @@ ${ms.map(([k, s]) => `${k} ${s.sales}/${s.n}/${rate(s) ? rate(s).toFixed(1) + '%
 
 曜日別の日平均(円)
 ${wd}
-${rides ? `\n${rides}\n` : ''}
-主な日(売上円 実車率 メモ)
+
+${Wx.ask()}${rides ? `\n${rides}\n` : ''}
+主な日(売上円 天気と最高気温 実車率 メモ)
 ${ks.slice().sort().reverse().map(line).join('\n')}`;
   const pick = []; for (const k of [...all.filter(noted), ...all.filter(k => !noted(k))]) { if (encodeURIComponent(make([...pick, k])).length > 5500) break; pick.push(k); }
   return make(pick);
@@ -320,7 +321,7 @@ ${rides ? `【${rides.replace('\n', '】\n')}\n\n` : ''}
 ${ms.map(([k, s]) => `${k} 売上${yen(s.sales)}円 出勤${s.n}日 日平均${yen(perDay(s) || 0)}円 実車率${rate(s) ? rate(s).toFixed(1) + '%' : '不明'}${s.goal && s.goal.own ? ` 目標${yen(s.goal.yen)}円` : ''}`).join('\n')}
 
 【日別 直近90日と、過去1年のメモがある日】
-${ks.map(k => { const d = day(k); return [`${k}(${WD[toDate(k).getDay()]})`, d.start && `${d.start}-${d.end}`, `${yen(salesOf(k))}円`, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); }).join('\n')}`;
+${ks.map(k => { const d = day(k); return [`${k}(${WD[toDate(k).getDay()]})`, Wx.full(k), d.start && `${d.start}-${d.end}`, `${yen(salesOf(k))}円`, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); }).join('\n')}`;
 }
 function openAI() {
   open(`<form data-form="ai">${head('ChatGPTに送る内容')}<label class="field"><span>「ChatGPTに聞く」で送る要約</span><textarea class="tall" readonly>${esc(shortText())}</textarea></label>
@@ -380,6 +381,7 @@ function vDash() {
   <div class="months" role="img" aria-label="${mt}の6か月推移">${six.map(([k, q], i) => `<div class="${k === m ? 'now' : ''}"><div class="col">${metric === 'sales' && q.goal && vals[i] ? `<u style="bottom:${q.goal.yen / top * 100}%"></u>` : ''}${vals[i] ? `<b style="bottom:${vals[i] / top * 100}%">${mfmt(vals[i])}</b><i style="height:${vals[i] / top * 100}%"></i>` : ''}</div><span>${+k.slice(5)}月</span></div>`).join('')}</div>
   <p class="sub">単位 ${unit}${metric === 'sales' && six.some(([, q]) => q.goal) ? '、横線は目標' : ''}</p></section>
   <section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>
+  ${Wx.box()}
   <section class="panel"><h2>時間帯別売上</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${yen(hr[h])}円　${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint('乗車時刻で集計、棒を押すと金額を表示')}</figure>` : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>
   ${area.length ? `<section class="panel"><h2>乗車地別売上</h2>${hbars(area, v => yen(v) + '円')}</section>` : ''}
   <section class="panel"><h2>乗車方法別</h2>${wayBox(rideFacts(s.ks[0], to))}</section></div></div>`;
@@ -389,7 +391,7 @@ function vMonth() {
   const item = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
   const rows = s.ks.filter(k => S.days[k] || S.rides.some(r => r.day === k)).reverse().map(k => {
     const d = day(k), y = salesOf(k), w = toDate(k).getDay(), kind = { off: '休日', paid: '有給' }[d.kind];
-    const info = [kind || (isEmpty(k) ? '出勤予定' : ''), d.busy === '普通' ? '' : d.busy, ...d.tags, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.memo].filter(Boolean).join('、');
+    const info = [kind || (isEmpty(k) ? '出勤予定' : ''), Wx.text(k), d.busy === '普通' ? '' : d.busy, ...d.tags, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.memo].filter(Boolean).join('、');
     return `<li><button data-day="${k}"><span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${md(k)}（${WD[w]}）</span><span class="sub">${esc(info)}</span>${y != null ? `<strong>${yen(y)}円</strong>` : '<strong class="none">－</strong>'}</button></li>`;
   }).join('');
   return `${monthNav(m, s)}
@@ -406,7 +408,8 @@ function vSettings() {
   <section><h2>基本出勤日</h2><p class="sub">目標までの残日数の計算に使用。個別の休日は、日別記録で設定。</p><fieldset class="seg tight" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-work="${i}" ${S.set.work.includes(i) ? 'checked' : ''}><span>${WD[i]}</span></label>`).join('')}</fieldset></section>
   <section><h2>位置記録</h2><p class="sub">乗車・降車を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
-  <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>`;
+  <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
+  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p></section>`;
 }
 
 /* ---- 入力画面 ---- */
@@ -484,7 +487,7 @@ function openDay(k, closing) {
   const lastRest = Object.keys(S.days).filter(x => x < k && S.days[x].rest != null).sort().pop();
   const miss = rs.filter(r => r.off && r.amt == null).length;
   const sales = field('日計売上', 'sales', d.sales, `inputmode="numeric" placeholder="${sum != null && !miss ? yen(sum) : ''}"`, '円') + (sum == null ? '' : `<p class="sub">${miss ? `金額のない乗車が${miss}回あります。1日の合計を入力してください` : `未入力の場合、乗車ごとの合計 ${yen(sum)}円 を使用`}</p>`);
-  open(`<form data-form="day" data-k="${k}">${head(label(k))}
+  open(`<form data-form="day" data-k="${k}">${head(label(k))}${Wx.of(k) ? `<p class="wx">京都 ${Wx.full(k)}</p>` : ''}
   ${closing ? `<div class="first">${sales}</div>` : ''}
   <fieldset class="seg field">${[['work', '出勤'], ['off', '休日'], ['paid', '有給']].map(([v, t]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
   <div class="two">${field('開始', 'start', d.start, 'type="time"')}${field('終了', 'end', d.end || (closing ? hm(new Date()) : ''), 'type="time"')}</div>
@@ -612,9 +615,9 @@ function csv() {
   // 先頭が = などのメモを、表計算ソフトが式として動かさないようにする
   const q = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = `'${v}`; return `"${v.replace(/"/g, '""')}"`; };
   const ks = [...new Set([...Object.keys(S.days), ...S.rides.map(r => r.day)])].sort();
-  const rows = [['日付', '曜日', '区分', '開始時間', '終了時間', '休憩時間', '営業時間', '個人売上', '走行距離', '実車距離', '実車率', '乗車回数', '車両番号', '繁閑', '出来事', 'チップ', 'メモ']];
+  const rows = [['日付', '曜日', '区分', '開始時間', '終了時間', '休憩時間', '営業時間', '個人売上', '走行距離', '実車距離', '実車率', '乗車回数', '車両番号', '繁閑', '出来事', 'チップ', 'メモ', '天気', '最高気温', '最低気温']];
   for (const k of ks) { const d = day(k), w = workMin(d);
-    rows.push([k, WD[toDate(k).getDay()], { work: '出勤', off: '休日', paid: '有給' }[d.kind], d.start, d.end, d.rest, w == null ? '' : (w / 60).toFixed(2), salesOf(k), d.km, d.occ, d.km && d.occ != null ? (d.occ / d.km).toFixed(4) : '', ridesOf(k).filter(r => r.off).length, d.car, d.busy, d.tags.join('・'), tipOf(k), d.memo]); }
+    rows.push([k, WD[toDate(k).getDay()], { work: '出勤', off: '休日', paid: '有給' }[d.kind], d.start, d.end, d.rest, w == null ? '' : (w / 60).toFixed(2), salesOf(k), d.km, d.occ, d.km && d.occ != null ? (d.occ / d.km).toFixed(4) : '', ridesOf(k).filter(r => r.off).length, d.car, d.busy, d.tags.join('・'), tipOf(k), d.memo, ...(Wx.of(k) || ['', '', ''])]); }
   return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n');
 }
 
@@ -740,8 +743,8 @@ for (const ev of ['pointerover', 'click']) document.addEventListener(ev, e => {
   f.querySelectorAll('.pick').forEach(x => x.classList.remove('pick')); t.classList.add('pick');
 });
 /* 画面に戻ったときと1分ごとに、経過時間と日付を合わせる。入力中は触らない */
-addEventListener('online', naming);
-const tick = () => { naming(); if (!document.hidden && !sheet.open && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && tab === 'today') render(); };
+addEventListener('online', () => { naming(); Wx.load(); });
+const tick = () => { naming(); Wx.load(); if (!document.hidden && !sheet.open && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && tab === 'today') render(); };
 document.addEventListener('visibilitychange', tick); setInterval(tick, 30000);
 
 /* ---- お試し用の架空データ ---- */
@@ -772,6 +775,6 @@ function sample() {
 }
 
 S = load();
-render();
+render(); Wx.load();
 if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
