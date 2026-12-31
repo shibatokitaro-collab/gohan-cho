@@ -136,8 +136,9 @@ function render() {
     + { today: vToday, dash: vDash, month: vMonth, settings: vSettings }[tab]();
 }
 const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+const BIN = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const amount = r => r.amt != null ? `<strong>${yen(r.amt)}円</strong>` : '<strong class="none">金額未入力</strong>';
-const rideRow = r => `<li><button data-ride="${esc(r.id)}"><span>${showT(r.on)}〜${showT(r.off)}</span><span class="sub">${r.off ? esc([r.from || r.to ? `${r.from || '－'}→${r.to || '－'}` : '', dur(span(r.on, r.off)), r.how, ...(r.tags || []), r.memo].filter(Boolean).join('、')) : '乗車中'}</span>${r.off ? amount(r) : '<strong></strong>'}</button></li>`;
+const rideRow = r => `<li><button data-ride="${esc(r.id)}"><span>${showT(r.on)}〜${showT(r.off)}</span><span class="sub">${r.off ? esc([r.from || r.to ? `${r.from || '－'}→${r.to || '－'}` : '', dur(span(r.on, r.off)), r.how, ...(r.tags || []), r.memo].filter(Boolean).join('、')) : '乗車中'}</span>${r.off ? amount(r) : '<strong></strong>'}</button><button type="button" class="trash" data-del="${esc(r.id)}" aria-label="${showT(r.on)}の乗車を削除">${BIN}</button></li>`;
 
 function vToday() {
   const k = today(), d = day(k), cur = openRide(), rs = ridesOf(k), last = rs.filter(r => r.off).pop(), s = summary(monthOf(k));
@@ -146,8 +147,9 @@ function vToday() {
   const noAmt = rs.filter(r => r.off && r.amt == null).length;
   return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
-  <div class="lamp ${cur ? 'on' : ''}"><div class="sign"><span class="led">${cur ? '実車' : '空車'}</span><p>${cur ? `${showT(cur.on)} 乗車<br><b>${dur(min)}</b>` : `本日<br><b>${rs.filter(r => r.off).length}回</b>`}</p></div>
-  <button class="press" data-act="press">${cur ? '降車' : '乗車'}</button></div>
+  <div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)} 乗車` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
+  <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? dur(min) : 'タップで記録'}</small></button>
+  ${cur ? `<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
   ${!cur && last && last.amt == null && d.sales == null ? `<div class="quick"><label for="qa">${showT(last.on)}〜${showT(last.off)} 金額 <span class="sub">後入力可</span></label><form data-form="quick" data-id="${esc(last.id)}"><input id="qa" name="amt" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></div>` : ''}
   <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
@@ -396,7 +398,8 @@ function openDay(k, closing) {
   ${cars.length ? `<p class="cars">${cars.map(c => `<button type="button" class="btn" data-car="${esc(c)}">${esc(c)}</button>`).join('')}</p>` : ''}
   ${memoField(d.memo, '例 駅前が混雑、午後から閑散')}
   <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button></div>
-  <section><div class="row"><h2>乗車履歴</h2><span>${rs.some(r => r.onPos) ? `<button type="button" class="link" data-mapday="${k}">地図</button>　` : ''}<button type="button" class="link" data-addride="${k}">乗車追加</button></span></div>${rs.length ? `<ul class="list rides">${rs.map(rideRow).join('')}</ul>` : ''}</section></form>`);
+  <section><div class="row"><h2>乗車履歴</h2><span>${rs.some(r => r.onPos) ? `<button type="button" class="link" data-mapday="${k}">地図</button>　` : ''}<button type="button" class="link" data-addride="${k}">乗車追加</button></span></div>${rs.length ? `<ul class="list rides">${rs.map(rideRow).join('')}</ul>` : ''}</section>
+  ${S.days[k] || rs.length ? `<section class="stack"><button type="button" class="btn bad wide" data-delday="${k}">この日の記録を削除</button></section>` : ''}</form>`);
   calc();
 }
 function calc() {
@@ -407,7 +410,7 @@ function calc() {
 }
 const gmap = r => r.onPos ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/${r.offPos ? `dir/?api=1&travelmode=driving&origin=${r.onPos.lat},${r.onPos.lng}&destination=${r.offPos.lat},${r.offPos.lng}` : `search/?api=1&query=${r.onPos.lat},${r.onPos.lng}`}">Googleマップで${r.offPos ? '道順' : '場所'}を表示</a>` : '';
 /* ---- 動線地図 ---- */
-const PAL = ['#D98E04', '#D2432B', '#7B2382'];
+const PAL = ['#00A0DC', '#1557FF', '#C2188F'];
 const COLORS = {
   amt: ['金額', [['〜1,500円', r => r.amt != null && r.amt <= 1500], ['〜3,000円', r => r.amt != null && r.amt <= 3000], ['3,000円超', r => r.amt > 3000]]],
   time: ['時間帯', [['〜9時台', r => +r.on.slice(0, 2) < 10], ['10〜13時台', r => +r.on.slice(0, 2) < 14], ['14時台〜', () => true]]]
@@ -438,7 +441,7 @@ function openRideSheet(r, isNew) {
   ${field('チップ', 'tip', r.tip, 'inputmode="numeric"', '円')}
   ${memoField(r.memo, '')}
   ${gmap(r)}
-  <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button>${isNew ? '' : `<button type="button" class="btn bad wide" data-del="${esc(r.id)}">削除</button>`}</div></form>`);
+  <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button>${r.off && !isNew && !openRide() && ridesOf(today()).pop() === r ? `<button type="button" class="btn wide" data-reopen="${esc(r.id)}">降車を取消（乗車中に戻す）</button>` : ''}${isNew ? '' : `<button type="button" class="btn bad wide" data-del="${esc(r.id)}">この乗車を削除</button>`}</div></form>`);
 }
 function openGoal(m) {
   const g = goalOf(m);
@@ -547,7 +550,13 @@ document.addEventListener('click', e => {
   else if (d.move) { shown = shiftMonth(shown || monthOf(today()), +d.move); render(); }
   else if (d.ride) { const r = S.rides.find(x => x.id === d.ride); if (r && leaveOk()) openRideSheet(r); }
   else if (d.addride) { if (leaveOk()) openRideSheet({ id: `${Date.now()}`, day: d.addride, on: '', off: '', amt: null, how: '', memo: '' }, true); }
-  else if (d.del) { const done = withUndo('削除しました'); S.rides = S.rides.filter(r => r.id !== d.del); sheet.close(); done(); }
+  else if (d.del) { if (!b.closest('[data-form=ride]') && !leaveOk()) return; const done = withUndo('乗車を削除しました'); S.rides = S.rides.filter(r => r.id !== d.del); sheet.close(); done(); }
+  else if (d.reopen) { const done = withUndo('乗車中に戻しました'), r = S.rides.find(x => x.id === d.reopen); Object.assign(r, { off: '', offPos: null, to: '' }); sheet.close(); done(); }
+  else if (d.delday) {
+    const k = d.delday, n = S.rides.filter(r => r.day === k).length;
+    if (!confirm(`${label(k)}の記録${n ? `と乗車${n}回` : ''}を削除しますか？`)) return;
+    const done = withUndo(`${label(k)}の記録を削除しました`); delete S.days[k]; S.rides = S.rides.filter(r => r.day !== k); sheet.close(); done();
+  }
 });
 /* 書きかけの日の記録から乗車へ移るとき、黙って捨てない */
 let dirty = false;
