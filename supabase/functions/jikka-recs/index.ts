@@ -412,6 +412,46 @@ async function enter(key: string) {
   return json({ token_hash: g.hashed_token ?? g.properties?.hashed_token });
 }
 
+/* ---------- Apple Watch（iPhone の「ショートカット」から呼ぶ） ---------- */
+// リンクの鍵そのものは渡さず、鍵から作った別の文字を使う。読めるのは近くのお店だけで、帖には入れない。リンクをやめると これも使えなくなる
+const watchKey = async (token: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('jikka-watch:' + token)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+// いま開いているか（null：営業時間が分からない）
+function openAt(hours: string, closed: number[], now: Date) {
+  const j = new Date(now.getTime() + 9 * 3600e3), dow = j.getUTCDay(), prev = (dow + 6) % 7, t = j.getUTCHours() * 60 + j.getUTCMinutes();
+  if (/24時間/.test(hours)) return { open: !closed.includes(dow), until: '' };
+  const by: [number, number][][] = [[], [], [], [], [], [], []]; let any = false;
+  for (const seg of hours.split('/')) {
+    const ts = [...seg.matchAll(/(\d{1,2}):(\d{2})\s*[-–—−~〜～]\s*(\d{1,2}):(\d{2})/g)]; if (!ts.length) continue; any = true;
+    const ds = [...seg.slice(0, ts[0].index)].map((c) => '日月火水木金土'.indexOf(c)).filter((d) => d >= 0);
+    for (const d of ds.length ? ds : [0, 1, 2, 3, 4, 5, 6]) for (const m of ts) { const o = +m[1] * 60 + +m[2]; let c = +m[3] * 60 + +m[4]; if (c <= o) c += 1440; by[d].push([o, c]); }
+  }
+  if (!any) return closed.includes(dow) ? { open: false, until: '' } : null;
+  const hit = (closed.includes(dow) ? [] : by[dow]).find(([o, c]) => t >= o && t < c) ?? (closed.includes(prev) ? [] : by[prev]).map(([o, c]) => [o - 1440, c - 1440]).find(([, c]) => t < c);
+  return hit ? { open: true, until: Math.floor(((hit[1] + 1440) % 1440) / 60) + ':' + String((hit[1] + 1440) % 60).padStart(2, '0') } : { open: false, until: '' };
+}
+// 近い順に3軒。names は時計に出す言葉、urls は選んだときにひらく地図
+function nearest(xs: any[], lat: number, lng: number, now: Date) {
+  const names: string[] = [], urls: Record<string, string> = {};
+  const near = xs.filter((p) => p.lat != null && p.lng != null && p.biz !== 'closed' && p.biz !== 'temp').map((p) => ({ p, d: distM(lat, lng, p.lat, p.lng), o: openAt(String(p.hours ?? ''), (p.closed_days ?? []).map(Number), now) }))
+    .filter((x) => !x.o || x.o.open).sort((a, b) => a.d - b.d).slice(0, 3);
+  for (const { p, d, o } of near) {
+    const far = d < 950 ? Math.max(50, Math.round(d / 50) * 50) + 'm' : d < 2950 ? Math.round(d / 100) * 100 + 'm' : Math.round(d / 1000) + 'km';
+    // 「.」はショートカットで区切りとして読まれるので使わない
+    const n = (p.name + ' ' + far + (o?.until ? '（' + o.until + 'まで）' : o ? '' : '（時間は未確認）')).replace(/\./g, '．');
+    names.push(n); urls[n] = 'https://maps.apple.com/?daddr=' + p.lat + ',' + p.lng;
+  }
+  if (!names.length) { names.push('いま開いている、行きたいお店はありません'); urls[names[0]] = 'https://maps.apple.com/'; }
+  return { names, urls };
+}
+async function watch(b: any) {
+  const key = String(b.key ?? '').trim(), lat = Number(b.lat), lng = Number(b.lng);
+  const links = /^[0-9a-f]{64}$/.test(key) ? await db('book_links?select=book_id,token&token=not.is.null') : [];
+  let book = ''; for (const l of links) if ((await watchKey(l.token)) === key) book = l.book_id;
+  if (!book) return json({ error: '鍵が使えません' }, 403);
+  if (b.lat == null || b.lng == null || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)) return json({ error: '場所が読めませんでした' }, 400);
+  return json(nearest(await db('book_places?select=name,lat,lng,hours,closed_days,biz&status=eq.want&book_id=eq.' + book), lat, lng, new Date()));
+}
+
 class Limit extends Error {}
 
 Deno.serve(async (req) => {
@@ -447,6 +487,7 @@ Deno.serve(async (req) => {
       return json({ made: out });
     }
     if (b.action === 'enter') return await enter(String(b.key ?? ''));
+    if (b.action === 'watch') return await watch(b);
     if (b.action === 'invite') return (await isDuo(req)) ? await invite(b) : json({ error: 'この機能は使えません' }, 403);
     if (b.action === 'look') {
       const id = String(b.place ?? ''), p = /^[0-9a-f-]{36}$/.test(id) ? (await db('book_places?select=book_id&id=eq.' + id))[0] : null;

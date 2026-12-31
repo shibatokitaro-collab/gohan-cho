@@ -489,9 +489,11 @@ $('#setBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>設定</h2>${closeBtn}</div><div class="form">
     ${S.edit ? `<button class="btn line block" id="sT"><i class="ti ti-heart-cog"></i>好みを教える</button><button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
     ${S.edit ? '<button class="btn line block" id="sU"><i class="ti ti-help-circle"></i>使い方を見る</button><button class="btn line block" id="sA"><i class="ti ti-device-mobile-plus"></i>ホーム画面に置く方法</button>' : ''}
+    ${LINK || DEMO ? '<button class="btn line block" id="sW"><i class="ti ti-device-watch"></i>Apple Watchで使う</button>' : ''}
     ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit && !LINK ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
   if ($('#sU')) { $('#sU').onclick = () => Tour.start(); $('#sA').onclick = () => openHome(); }
   if ($('#sT')) $('#sT').onclick = openTaste;
+  if ($('#sW')) $('#sW').onclick = openWatch;
   if ($('#sH')) $('#sH').onclick = async () => { const h = await locate(); if (!h) return toast('今いる場所を読めませんでした'); try { await DB.setHome(h); await reload(); closeSheet(); toast('家の場所を決めました'); } catch (x) { fail(x); } };
   if ($('#sR')) $('#sR').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
   if ($('#sO')) $('#sO').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
