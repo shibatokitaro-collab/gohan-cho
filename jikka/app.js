@@ -36,7 +36,8 @@ async function begin() {
     if (LINK) { const net = !navigator.onLine || /fetch|network|load failed/i.test(e.message || ''); if (!net) await sb.auth.signOut({ scope: 'local' }).catch(() => {}); return linkTrouble(!net); }
     $('#list').innerHTML = `<div class="empty"><i class="ti ti-lock"></i>この帖をひらけませんでした。<br>${esc(e.message || '')}</div>`; return;
   }
-  $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit; homeTip();
+  $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit && !(LINK && Object.keys(localStorage).some((k) => /^sb-[a-z0-9]+-auth-token$/.test(k)));   // ふたりの端末でだけ「ふたりの帖へ」を出す
+  homeTip();
   const pid = new URLSearchParams(location.search).get('p'); if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname + location.hash); }   // おみせ帖の地図から来たとき
   checkPhotos().then(() => Promise.all([fillFood(), fillTabelog()])).then(keepFull);
   await MapKit.ready;

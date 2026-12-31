@@ -222,7 +222,7 @@ async function isDuo(req: Request) {
   const r = await fetchT(SB_URL + '/rest/v1/rpc/is_duo', { method: 'POST', body: '{}', headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '', 'Content-Type': 'application/json' } });
   return r.ok && (await r.json()) === true;
 }
-const LABELS = ['お父さん', 'お母さん'];
+const LABELS = ['お父さん', 'お母さん', 'ふたり'];   // ふたり：子ども側も 両親と同じように書きこめる
 async function invite(b: any) {
   const label = String(b.label ?? ''); if (!LABELS.includes(label)) return json({ error: 'だれ用か分かりません' }, 400);
   const book = (await db('books?select=id&name=eq.' + encodeURIComponent('実家')))[0]?.id; if (!book) return json({ error: '実家の帖がありません' }, 404);

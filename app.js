@@ -1843,7 +1843,7 @@ function openSettings() {
       <div class="field"><span>料理の写真</span><div id="sPics"></div></div>
       <div class="field"><span>バックアップ</span><div id="sBackup"><button class="btn line block" id="bMake"><i class="ti ti-archive"></i>バックアップを作る</button>
         <p class="hint">お店・記録・写真とレシピ帖の内容を1つのファイルにまとめます。月に1回くらいがおすすめです${readJson('omise-backup-at', '') ? `<br>前回：${fmtDate(readJson('omise-backup-at', ''))}` : ''}</p></div></div>
-      <div class="field"><span>実家の帖</span><div id="sJikka" class="form"><p class="hint">確認しています…</p></div><a class="btn line block" href="jikka/"><i class="ti ti-home-heart"></i>実家の帖をひらく</a><p class="hint">両親のお店を見るだけの画面です。ふたりのお店は両親には見えません</p></div>
+      <div class="field"><span>実家の帖</span><div id="sJikka" class="form"><p class="hint">確認しています…</p></div><a class="btn line block" href="jikka/"><i class="ti ti-home-heart"></i>実家の帖を見る</a><p class="hint">見るだけの画面です。ふたりのお店は両親には見えません</p></div>
       <p class="small muted">ログイン中：${esc(S.user.email)}</p>
       <button class="btn line block" id="sOut"><i class="ti ti-logout"></i>ログアウト</button>
       <p class="hint">おみせ帖 v0.1</p>
@@ -1912,11 +1912,11 @@ async function renderJikkaLinks() {
   const { data, error } = await sb.from('book_links').select('label,token,used_at');
   const box = $('#sJikka'); if (!box) return;
   if (error) { console.error(error); box.innerHTML = '<p class="hint">確認できませんでした。通信を確認して設定を開き直してください</p>'; return; }
-  const who = ['お父さん', 'お母さん'].map((label) => ({ label, ...(data.find((x) => x.label === label && x.token) || {}) }));
-  box.innerHTML = who.map((w, i) => `<div class="form" data-i="${i}"><p class="small" style="margin:0"><b>${w.label}用</b>　${w.token ? (w.used_at ? 'ひらいて使っています' : 'まだひらいていません') : 'リンクはまだありません'}</p>
-      ${w.token ? `<button class="btn primary block" data-do="send" type="button"><i class="ti ti-share"></i>${w.label}に送る</button>
+  const who = ['お父さん', 'お母さん', 'ふたり'].map((label) => ({ label, n: { お父さん: '父', お母さん: '母' }[label] || label, ...(data.find((x) => x.label === label && x.token) || {}) }));
+  box.innerHTML = who.map((w, i) => `<div class="form" data-i="${i}"><p class="small" style="margin:0"><b>${w.n}用</b>${w.label === 'ふたり' ? '（自分たちも書きこむ）' : ''}　${w.token ? (w.used_at ? 'ひらいて使っています' : 'まだひらいていません') : 'リンクはまだありません'}</p>
+      ${w.token ? `${w.label === 'ふたり' ? `<a class="btn primary block" href="${esc(jikkaUrl(w.token))}"><i class="ti ti-pencil"></i>両親と同じ画面でひらく</a><button class="btn line block" data-do="send" type="button"><i class="ti ti-share"></i>リンクを送る</button>` : `<button class="btn primary block" data-do="send" type="button"><i class="ti ti-share"></i>${w.n}に送る</button>`}
       <div class="btn-pair"><button class="btn line" data-do="renew" type="button"><i class="ti ti-refresh"></i>作り直す</button><button class="btn line" data-do="stop" type="button"><i class="ti ti-link-off"></i>やめる</button></div>`
-    : `<button class="btn line block" data-do="make" type="button"><i class="ti ti-link-plus"></i>${w.label}用のリンクを作る</button>`}</div>`).join('')
+    : `<button class="btn line block" data-do="make" type="button"><i class="ti ti-link-plus"></i>${w.n}用のリンクを作る</button>`}</div>`).join('')
     + '<p class="hint">ひらくだけで使えます。リンクを知っている人は誰でもその人として使えるので、本人だけに送ってください。</p>';
   const call = async (b, body, msg) => {
     b.disabled = true;
@@ -1927,9 +1927,9 @@ async function renderJikkaLinks() {
   box.onclick = async (ev) => {
     const b = ev.target.closest('[data-do]'); if (!b) return;
     const w = who[b.closest('[data-i]').dataset.i], label = w.label;
-    if (b.dataset.do === 'make') return call(b, { label }, `${label}用のリンクを作りました`);
-    if (b.dataset.do === 'renew') { if (confirm(`${label}用のリンクを作り直しますか？前のリンクは使えなくなります。記録は残ります。`)) call(b, { label }, '作り直しました。新しいリンクを送ってください'); return; }
-    if (b.dataset.do === 'stop') { if (confirm(`${label}用のリンクをやめますか？送ったリンクは使えなくなります。記録は残ります。`)) call(b, { label, stop: true }, 'やめました'); return; }
+    if (b.dataset.do === 'make') return call(b, { label }, `${w.n}用のリンクを作りました`);
+    if (b.dataset.do === 'renew') { if (confirm(`${w.n}用のリンクを作り直しますか？前のリンクは使えなくなります。記録は残ります。`)) call(b, { label }, '作り直しました。新しいリンクを送ってください'); return; }
+    if (b.dataset.do === 'stop') { if (confirm(`${w.n}用のリンクをやめますか？送ったリンクは使えなくなります。記録は残ります。`)) call(b, { label, stop: true }, 'やめました'); return; }
     const url = jikkaUrl(w.token);
     if (navigator.share) { try { await navigator.share({ title: 'おみせ帖', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(url); toast('リンクをコピーしました'); } catch { prompt('このリンクをコピーしてください', url); }
