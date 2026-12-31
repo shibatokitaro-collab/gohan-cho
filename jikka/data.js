@@ -98,8 +98,8 @@ const EXTRA = [   // 見本の「検索」と「写真の場所」で出るお�
   { name: '見本中華 龍の間', genre: '中華', lat: 34.9871, lng: 135.7571, address: '京都市（見本）' },
 ];
 
-{ const add = { s1: { guest: 'yes', guest_good: 2 }, s2: { guest: 'yes' }, s4: { guest: 'yes' }, s6: { guest: 'yes' }, r0: { kind: 'hidden', fit: 'both' }, r1: { kind: 'classic', fit: 'guest' }, r2: { fit: 'own' } }, base = sample; sampleOf = () => { const d = base(); d.places.forEach((p) => Object.assign(p, add[p.id])); return d; }; }
-const KEY = 'jikka-demo-v7';
+{ const add = { s1: { guest: 'yes', guided: 2 }, s2: { guest: 'yes' }, s4: { guest: 'yes' }, s6: { guest: 'yes' }, r0: { kind: 'hidden', fit: 'both' }, r1: { kind: 'classic', fit: 'guest' }, r2: { fit: 'own' } }, base = sample; sampleOf = () => { const d = base(); d.places.forEach((p) => Object.assign(p, add[p.id])); return d; }; }
+const KEY = 'jikka-demo-v8';
 const uid = () => crypto.randomUUID();
 const DB = DEMO ? {
   d: null,

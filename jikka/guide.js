@@ -2,8 +2,8 @@
 'use strict';
 
 const G = { area: '', genre: null, list: [], busy: false, asked: new Set() };
-// お客様の反応から、よく喜ばれるジャンルを少し上に
-const guestLike = (g) => Math.max(-3, Math.min(3, S.places.filter((p) => p.genre === g).reduce((a, p) => a + (LISTED(p) ? 1 : p.guest === 'no' ? -1 : 0) + 2 * ((p.guest_good || 0) - (p.guest_bad || 0)), 0)));
+// 実際に案内したお店から、選ばれやすいジャンルを少し上に（喜ばれたかは運転手にはわからないので聞かない）
+const guestLike = (g) => Math.max(-3, Math.min(3, S.places.filter((p) => p.genre === g).reduce((a, p) => a + (LISTED(p) ? 1 : p.guest === 'no' ? -1 : 0) + 2 * (p.guided || 0), 0)));
 const untilOf = (p) => { const o = openState(p); return o?.open ? o.until : ''; };
 
 // 条件に合うお店を選ぶ。閉まっていそうなお店と、家族の点数が低いお店は出さない
@@ -15,7 +15,7 @@ function suggest({ genre = '', area = '' } = {}, n = 8) {
   // おすすめが3軒そろうまで 範囲を広げる
   const wide = [1500, 3000, 6000].find((r) => xs.filter((x) => x.d <= r && !LISTED(x.p)).length >= 3) || 6000;
   if (base) xs = xs.filter((x) => x.d <= wide);
-  const pt = (x) => (LISTED(x.p) ? 20 : 15) + 6 * Math.min(5, x.p.guest_good || 0) - 10 * (x.p.guest_bad || 0) + (x.p.status === 'went' ? (x.p.score ?? 60) / 5 : 0) + 4 * guestLike(x.p.genre) - (x.p.fit === 'own' ? 12 : 0) + ((x.p.rating || 4) - 4) * 10 + (x.o ? 10 : 0) + (photoOf(x.p) ? 8 : 0) - (x.p.reserve ? 15 : 0)
+  const pt = (x) => (LISTED(x.p) ? 20 : 15) + 6 * Math.min(5, x.p.guided || 0) + (x.p.status === 'went' ? (x.p.score ?? 60) / 5 : 0) + 4 * guestLike(x.p.genre) - (x.p.fit === 'own' ? 12 : 0) + ((x.p.rating || 4) - 4) * 10 + (x.o ? 10 : 0) + (photoOf(x.p) ? 8 : 0) - (x.p.reserve ? 15 : 0)
     + (!genre && GENRES.find((g) => g.k === x.p.genre)?.kyo ? 20 : 0) - (x.d || 0) / 150;
   xs.sort((x, y) => pt(y) - pt(x));
   if (!genre) { const seen = new Set(), a1 = [], a2 = []; xs.forEach((x) => { (seen.has(x.p.genre) ? a2 : a1).push(x); seen.add(x.p.genre); }); xs = [...a1, ...a2]; }   // おまかせは いろいろなジャンルから
@@ -71,16 +71,16 @@ function sugCard(p) {
   return `<article class="sug"><div class="pic" style="${ph ? bg(ph) : ''}">${ph ? '' : emoji(p.genre)}</div><div class="in"><h4>${esc(p.name)}</h4>
     <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}${LISTED(p) ? '<span class="badge gd">ご案内リスト</span>' : '<span class="badge plain">おすすめ</span>'}${kindBadge(p)}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
     <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(nearSpot(p, G.area))}${telOf(p) ? ` · <a href="${telOf(p)}"><i class="ti ti-phone"></i>${esc(p.phone)}</a>` : ''}</p>
-    <div class="acts"><button class="btn primary" data-show="${p.id}">見せる</button>${S.edit && !KEPT(p) ? `<button class="btn line" data-want="${p.id}">行きたい</button>` : `<button class="btn line" disabled>${p.status === 'went' ? '行った' : '追加済み'}</button>`}<a class="btn line" style="text-decoration:none" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener">地図</a></div>${S.edit ? `<div class="fb"><span>お客様の反応</span><button data-fb="good" data-id="${p.id}"><i class="ti ti-mood-smile"></i>喜ばれた${p.guest_good ? ` ${p.guest_good}` : ''}</button><button data-fb="bad" data-id="${p.id}">合わなかった</button><button data-fb="no" data-id="${p.id}">出さない</button></div>` : ''}</div></article>`;
+    <div class="acts"><button class="btn primary" data-show="${p.id}">見せる</button>${S.edit && !KEPT(p) ? `<button class="btn line" data-want="${p.id}">行きたい</button>` : `<button class="btn line" disabled>${p.status === 'went' ? '行った' : '追加済み'}</button>`}<a class="btn line" style="text-decoration:none" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener">地図</a></div>${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>ここへ案内した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>` : ''}</div></article>`;
 }
-// お客様の反応を覚える。喜ばれたお店は ご案内リストに入り、次から上に出る
+// 案内したことを覚える。案内したお店は ご案内リストに入り、次から上に出る
 async function feedback(p, how) {
   if (!p || !S.edit) return;
-  const back = { guest: p.guest ?? null, guest_good: p.guest_good || 0, guest_bad: p.guest_bad || 0 };
-  const row = how === 'good' ? { guest: 'yes', guest_good: back.guest_good + 1 } : how === 'bad' ? { guest_bad: back.guest_bad + 1 } : { guest: 'no' };
+  const back = { guest: p.guest ?? null, guided: p.guided || 0 };
+  const row = how === 'took' ? { guest: 'yes', guided: back.guided + 1 } : { guest: 'no' };
   try {
     await DB.savePlace(row, p.id); if (how === 'no') G.list = G.list.filter((x) => x.id !== p.id); await reload();
-    toast(how === 'good' ? '覚えました。ご案内リストに入れます' : how === 'bad' ? '覚えました。次から後ろに出します' : 'もう出しません', '元に戻す', () => DB.savePlace(back, p.id).then(reload).then(() => { if (how === 'no') { G.list.push(placeById(p.id)); renderGuide(); } }).catch(fail), 5000);
+    toast(how === 'took' ? '案内したお店として覚えました' : 'もう出しません', '元に戻す', () => DB.savePlace(back, p.id).then(reload).then(() => { if (how === 'no') { G.list.push(placeById(p.id)); renderGuide(); } }).catch(fail), 5000);
   } catch (e) { fail(e); }
 }
 async function addWant(p) { if (KEPT(p) || !S.edit) return; try { await DB.savePlace({ status: 'want' }, p.id); await reload(); toast('自分たちの「行きたい」に入れました'); } catch (e) { fail(e); } }
@@ -99,7 +99,7 @@ function understand(text) {
     if (/^(おわり|終わり|終了|ストップ|止めて|とめて)/.test(t)) return { cmd: 'end' };
     if (/^(もう一回|もういっかい|もう一度|もういちど)/.test(t)) return { cmd: 'again' };
     if (/^(次|つぎ|ほか|他)(は|の|に)?(お店|店|ある)?$/.test(t)) return { cmd: 'next' };
-    if (/^(喜ばれた|よろこばれた|喜んでくれた|好評だった)/.test(t)) return { cmd: 'good' };
+    if (/^(ここ[にへ])?(ご?案内した|ご?案内しました|連れて[行い]った)/.test(t)) return { cmd: 'took' };
     if (/行きたい|いきたいに/.test(t) && !genre && !area) return { cmd: 'want' };
   }
   if (/おすすめ|オススメ|お勧め|おまかせ|お任せ/.test(t)) return { cmd: 'find', area, genre };
@@ -159,10 +159,10 @@ const Drive = {
     if (c.cmd === 'end') return this.say('終わります。', () => this.stop());
     if (c.cmd === 'again') return this.say(this.last);
     if (c.cmd === 'next') return this.read();
-    if (c.cmd === 'good') {
+    if (c.cmd === 'took') {
       const p = this.recent[this.recent.length - 1], q = p && placeById(p.id);
       if (!q || !S.edit) return this.say('先に、お店を探してください。');
-      return void DB.savePlace({ guest: 'yes', guest_good: (q.guest_good || 0) + 1 }, q.id).then(reload).then(() => this.say(`${q.name}が喜ばれたと、覚えました。`)).catch(() => this.say('保存できませんでした。'));
+      return void DB.savePlace({ guest: 'yes', guided: (q.guided || 0) + 1 }, q.id).then(reload).then(() => this.say(`${q.name}へ案内したと、覚えました。`)).catch(() => this.say('保存できませんでした。'));
     }
     if (c.cmd === 'want') {
       const p = this.recent[this.recent.length - 1];

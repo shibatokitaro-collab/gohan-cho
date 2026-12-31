@@ -151,7 +151,7 @@ function openPlace(id) {
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
     ${dirLinks(p)}
     ${S.edit ? `<button class="btn primary block" id="went"><i class="ti ti-check"></i>${vs.length ? 'また行った' : '行った'}</button>
-    <div class="field" style="margin-top:14px"><span>リスト</span><div class="choice coral" id="ls">${p.status === 'went' ? '' : `<button data-v="want" class="${p.status === 'want' ? 'on' : ''}">行きたい</button>`}<button data-v="guest" class="${LISTED(p) ? 'on' : ''}">お客様にすすめる</button></div>${p.guest_good || p.guest_bad ? `<p class="hint">お客様の反応：喜ばれた ${p.guest_good || 0}回・合わなかった ${p.guest_bad || 0}回</p>` : ''}</div>
+    <div class="field" style="margin-top:14px"><span>リスト</span><div class="choice coral" id="ls">${p.status === 'went' ? '' : `<button data-v="want" class="${p.status === 'want' ? 'on' : ''}">行きたい</button>`}<button data-v="guest" class="${LISTED(p) ? 'on' : ''}">お客様にすすめる</button></div>${p.guided ? `<p class="hint">お客様を${p.guided}回ご案内しました</p>` : ''}</div>
     <div class="field" style="margin-top:14px"><span>駐車場</span><div class="choice" id="pk">${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
     ${p.memo ? `<p>${esc(p.memo)}</p>` : ''}${p.hours ? `<p class="small muted">営業時間：${esc(p.hours)}</p>` : ''}
     ${p.via || p.ref_url ? `<p class="small muted">${p.via ? esc(p.via) + ' の紹介 ' : ''}${/^https:\/\//.test(p.ref_url || '') ? `<a href="${esc(p.ref_url)}" target="_blank" rel="noopener">元の投稿</a>` : ''}</p>` : ''}
@@ -345,13 +345,13 @@ const TASTE = {
 };
 // 1行目：選んだことば（、区切り） 2行目から：自由に書いた分
 const tasteOf = (k) => { const [a, ...b] = (S.taste?.[k] || '').split('\n'); return { on: new Set(a.split('、').filter((x) => TASTE[k].includes(x))), memo: b.join('\n') }; };
-const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　ご案内：リスト${n(LISTED)}・喜ばれた${S.places.reduce((a, p) => a + (p.guest_good || 0), 0)}`; };
+const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　ご案内：リスト${n(LISTED)}・案内した${S.places.reduce((a, p) => a + (p.guided || 0), 0)}回`; };
 function openTaste() {
   const t = { own: tasteOf('own'), guest: tasteOf('guest') };
   const box = (k, title, ph) => `<div class="field"><span>${title}</span><div class="choice" data-t="${k}">${TASTE[k].map((x) => `<button data-v="${x}" class="${t[k].on.has(x) ? 'on' : ''}">${x}</button>`).join('')}</div><textarea id="t-${k}" maxlength="200" rows="2" placeholder="${ph}">${esc(t[k].memo)}</textarea></div>`;
   openSheet(`<div class="sheet-title"><h2>好みを教える</h2>${closeBtn}</div><p class="small muted">${grown()}</p><div class="form">
     ${box('own', '自分たちが行きたいお店', '例：山科のほうも開拓したい。辛いものは苦手')}${box('guest', 'お客様に案内したいお店', '例：年配の方が多い。階段の少ないお店がいい')}
-    <p class="hint">次に届くおすすめから効きます。お店を選んだり、点数やお客様の反応をつけたりするほど、好みに近づきます。</p><button class="btn primary block" id="tS">この好みで保存</button></div>`);
+    <p class="hint">次に届くおすすめから効きます。お店を選んだり、点数や「案内した」をつけたりするほど、好みに近づきます。</p><button class="btn primary block" id="tS">この好みで保存</button></div>`);
   $$('[data-t]').forEach((el) => { el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const s = t[el.dataset.t].on; s.has(b.dataset.v) ? s.delete(b.dataset.v) : s.add(b.dataset.v); b.classList.toggle('on'); }; });
   $('#tS').onclick = async (e) => {
     const b = e.currentTarget; b.disabled = true; const out = (k) => { const a = [...t[k].on].join('、'), m = $('#t-' + k).value.trim(); return a || m ? a + (m ? '\n' + m : '') : ''; };
