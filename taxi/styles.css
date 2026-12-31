@@ -226,3 +226,11 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .first{margin-top:14px;padding:2px 16px 14px;border-radius:14px;background:var(--white)}
 .first input{min-height:62px;font-size:30px;font-weight:600}
 .first .field{margin-top:12px}
+/* 乗車方法。1回押すだけで記録し、もう一度押すと取り消す */
+.hows{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:20px}
+.hows button{min-height:48px;padding:6px 14px;border:1.5px solid #9DB4DB;border-radius:24px;background:#fff;font-size:17px;font-weight:600}
+.hows [aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.after{padding:12px 14px}.after p{font-weight:600}.after .hows{justify-content:flex-start;margin-top:8px}
+.ways>div{padding:12px 0;border-bottom:1px solid var(--line)}
+.ways>div:last-child{border:0;padding-bottom:0}
+.ways i{display:block;height:8px;margin:6px 0;border-radius:4px;background:var(--blue)}

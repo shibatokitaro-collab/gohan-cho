@@ -140,6 +140,7 @@ const BIN = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
 const amount = r => r.amt != null ? `<strong>${yen(r.amt)}円</strong>` : '<strong class="none">－</strong>';
 const rideRow = r => `<li><button data-ride="${esc(r.id)}"><span>${showT(r.on)}〜${showT(r.off)}</span><span class="sub">${r.off ? esc([r.from || r.to ? `${r.from || '－'}→${r.to || '－'}` : '', dur(span(r.on, r.off)), r.how, ...(r.tags || []), r.memo].filter(Boolean).join('、')) : '乗車中'}</span>${r.off ? amount(r) : '<strong></strong>'}</button><button type="button" class="trash" data-del="${esc(r.id)}" aria-label="${showT(r.on)}の乗車を削除">${BIN}</button></li>`;
 
+const howPick = r => `<div class="hows" role="group" aria-label="乗車方法">${HOW.map(h => `<button type="button" data-how="${h}" data-rid="${esc(r.id)}" aria-pressed="${r.how === h}">${h}</button>`).join('')}</div>`;
 function vToday() {
   const k = today(), d = day(k), cur = openRide(), rs = ridesOf(k), last = rs.filter(r => r.off).pop(), s = summary(monthOf(k));
   const y = salesOf(k), prev = Object.keys(S.days).filter(x => x < k && x >= addDays(k, -7) && S.days[x].start && !S.days[x].end).sort().pop();
@@ -149,7 +150,8 @@ function vToday() {
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
-  ${cur ? `<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
+  ${cur ? `${howPick(cur)}<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
+  ${!cur && last && !last.how ? `<div class="quick after"><p>${showT(last.on)}〜${showT(last.off)} の乗車方法 <span class="sub">任意</span></p>${howPick(last)}</div>` : ''}
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
   ${!cur && last && last.amt == null && d.sales == null ? `<details class="quick"><summary>${showT(last.on)}〜${showT(last.off)} の金額を入力 <span class="sub">任意</span></summary><form data-form="quick" data-id="${esc(last.id)}"><input name="amt" aria-label="金額" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></details>` : ''}
   <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
@@ -249,22 +251,57 @@ function insightBox() {
   ${tr.length ? `<p class="sub">メモにある語句と、その月の平均売上との差</p><ul class="list tips">${tr.map(x => `<li><button data-find="${esc(x.w)}"><span>${esc(x.w)}</span><span class="sub">${x.n}日</span><strong>${x.v > 0 ? '▲' : '▼'}${Math.abs(x.v).toFixed(0)}%</strong></button></li>`).join('')}</ul><p class="sub">日数が少ないため参考値。原因とは限りません。</p>` : '<p class="sub">同じ語句のメモが3日分以上になると、売上との傾向を表示</p>'}
   ${past.length ? `<h3>昨年の同時期</h3><ul class="list days">${past.map(([k, s]) => `<li><button data-day="${k}"><span>${md(k)}</span><span class="sub wrap">${esc(s)}</span><strong>${salesOf(k) != null ? yen(salesOf(k)) + '円' : ''}</strong></button></li>`).join('')}</ul>` : ''}
   <div class="stack"><a class="btn main wide ask" target="_blank" rel="noopener" data-ask href="${esc(askURL())}">ChatGPTに聞く</a></div>
-  <p class="sub">押すと、売上とメモの要約がChatGPTに送られます。<button class="link" data-act="ai">送る内容・詳細版</button></p></section>`;
+  <p class="sub">押すと、売上・メモ・乗車地域（市区町村まで）の要約がChatGPTに送られます。<button class="link" data-act="ai">送る内容・詳細版</button></p></section>`;
 }
+/* 乗車ごとの時間と前後の空車時間。90分を超える空きは、休憩とみて平均に入れない */
+function rideFacts(from, to) {
+  const by = {}, out = [], gap = (a, b) => { const g = a && b ? mins(b.on) - mins(a.off) : null, v = g == null ? null : g < -720 ? g + 1440 : g; return v != null && v >= 0 && v <= 90 ? v : null; };
+  for (const r of S.rides) if (r.off && r.day >= from && r.day <= to) (by[r.day] ||= []).push(r);
+  for (const k of Object.keys(by)) { const a = ridesOf(k).filter(r => r.off); a.forEach((r, i) => { const t = span(r.on, r.off); out.push({ r, min: t <= 180 ? t : null, before: gap(a[i - 1], r), after: gap(r, a[i + 1]) }); }); }
+  return out;
+}
+const mean = a => { a = a.filter(v => v != null); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
+function groups(a, key) {
+  const g = {}; for (const f of a) { const k = key(f); if (k) (g[k] ||= []).push(f); }
+  return Object.entries(g).map(([k, v]) => ({ k, n: v.length, min: mean(v.map(f => f.min)), before: mean(v.map(f => f.before)), after: mean(v.map(f => f.after)), amt: mean(v.map(f => f.r.amt)), sum: v.reduce((q, f) => q + (f.r.amt || 0), 0) })).sort((x, y) => y.n - x.n);
+}
+function wayBox(a) {
+  if (!a.length) return '<p class="sub">乗車・降車を記録すると表示されます。</p>';
+  return `<div class="ways">${groups(a, f => f.r.how || '未選択').map(g => `<div><div class="row"><b>${esc(g.k)}</b><span><b>${g.n}回</b> <span class="sub">${Math.round(g.n / a.length * 100)}%</span></span></div><i style="width:${g.n / a.length * 100}%"></i>
+  <p class="sub">${[g.min != null ? `平均乗車 ${Math.round(g.min)}分` : '', g.before != null ? `乗車までの空車 ${Math.round(g.before)}分` : '', g.sum ? `売上 ${yen(g.sum)}円` : ''].filter(Boolean).join('、')}</p></div>`).join('')}</div>`;
+}
+/* ChatGPTへ渡す集計。場所は市区町村名だけを使い、手入力の施設名などは含めない */
+const ward = s => { const w = String(s || '').split(' ')[0]; return /^[^\s\d]{1,6}[市区町村]$/.test(w) ? w : ''; };
+function rideText(most) {
+  const t = today(), a = rideFacts(addDays(t, -90), t); if (a.length < 5) return '';
+  const m = v => v == null ? '-' : Math.round(v), y = g => g.amt == null ? '' : `/${Math.round(g.amt)}円`, rows = (g, n, f) => g.slice(0, n).map(f).join('\n');
+  const area = groups(a, f => ward(f.r.from) && `${+f.r.on.slice(0, 2)}時台 ${ward(f.r.from)}`), drop = groups(a, f => ward(f.r.to)), way = groups(a, f => f.r.how), mix = groups(a, f => f.r.how && ward(f.r.from) && `${f.r.how} ${ward(f.r.from)}`);
+  return [`乗車の集計(直近90日 全${a.length}回。金額は記録がある乗車の平均)`,
+    way.length ? `方法 回数/平均乗車分/乗車までの空車分\n${rows(way, 7, g => `${g.k} ${g.n}/${m(g.min)}/${m(g.before)}${y(g)}`)}` : '',
+    area.length ? `時間帯と乗車地 回数/平均乗車分\n${rows(area, most, g => `${g.k} ${g.n}/${m(g.min)}${y(g)}`)}` : '',
+    drop.length ? `降車地 回数/次の乗車までの空車分\n${rows(drop, Math.ceil(most * .7), g => `${g.k} ${g.n}/${m(g.after)}`)}` : '',
+    mix.length ? `方法と乗車地 回数\n${rows(mix, Math.ceil(most * .6), g => `${g.k} ${g.n}`)}` : ''].filter(Boolean).join('\n\n');
+}
+const askHead = has => has ? `タクシー運転手の営業記録です。根拠の数字や日付を添えて、簡潔に教えてください。
+1. どの時間帯に、どの地域・方法で待つとよいか
+2. 降車した地域ごとに、次はどこへ向かうとよいか
+3. 売上が良い日・悪い日の傾向と、メモから次に試すとよいこと
+5回未満の区分は「まだ判断できない」としてください。` : `タクシー運転手の営業記録です。売上が良い日・悪い日の傾向、メモから分かること、次に試すとよいことを、根拠の日付を添えて簡潔に教えてください。`;
 /* 文章を入れた状態でChatGPTを開くURL。長すぎると開けないので、日別はメモのある日を優先して入る分だけにする */
 function shortText() {
   const t = today(), m = monthOf(t), ms = [-5, -4, -3, -2, -1, 0].map(i => shiftMonth(m, i)).map(k => [k, summary(k)]).filter(([, s]) => s.sales);
   const all = Object.keys(S.days).filter(k => k <= t && (k !== t || day(t).end) && k >= addDays(t, -380) && salesOf(k) != null && day(k).kind === 'work').sort().reverse();
   const near = all.filter(k => k >= addDays(t, -180)), wd = [1, 2, 3, 4, 5, 6, 0].map(i => { const a = near.filter(k => toDate(k).getDay() === i); return a.length ? `${WD[i]}${yen(Math.round(a.reduce((q, k) => q + salesOf(k), 0) / a.length))}` : ''; }).filter(Boolean).join(' ');
   const noted = k => day(k).memo || day(k).busy || day(k).tags.length, line = k => { const d = day(k); return [`${md(k)}${WD[toDate(k).getDay()]}`, salesOf(k), d.km && d.occ != null ? `${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); };
-  const make = ks => `タクシー運転手の営業記録です。売上が良い日・悪い日の傾向、メモから分かること、次に試すとよいことを、根拠の日付を添えて簡潔に教えてください。
+  const rides = rideText(10);
+  const make = ks => `${askHead(rides)}
 
 月別(売上円/出勤日数/実車率)
 ${ms.map(([k, s]) => `${k} ${s.sales}/${s.n}/${rate(s) ? rate(s).toFixed(1) + '%' : '-'}${k === m ? ' 月の途中' : ''}`).join('\n')}
 
 曜日別の日平均(円)
 ${wd}
-
+${rides ? `\n${rides}\n` : ''}
 主な日(売上円 実車率 メモ)
 ${ks.slice().sort().reverse().map(line).join('\n')}`;
   const pick = []; for (const k of [...all.filter(noted), ...all.filter(k => !noted(k))]) { if (encodeURIComponent(make([...pick, k])).length > 5500) break; pick.push(k); }
@@ -275,11 +312,10 @@ function aiText() {
   const t = today(), m = monthOf(t), ms = [-5, -4, -3, -2, -1, 0].map(i => shiftMonth(m, i)).map(k => [k, summary(k)]).filter(([, s]) => s.sales);
   const noted = k => day(k).memo || day(k).busy || day(k).tags.length;   // 直近90日と、1年以内のメモがある日
   const ks = Object.keys(S.days).filter(k => k <= t && salesOf(k) != null && (k >= addDays(t, -90) || (k >= addDays(t, -380) && noted(k)))).sort();
-  return `タクシー運転手の営業記録です。次の3点を、根拠の日付を添えて簡潔に教えてください。
-1. 売上や実車率が高い日・低い日の共通点
-2. メモから読み取れる、次に試すとよいこと
-3. 記録が少なく、まだ判断できないこと
+  const rides = rideText(40);
+  return `${askHead(rides)}
 
+${rides ? `【${rides.replace('\n', '】\n')}\n\n` : ''}
 【月別】
 ${ms.map(([k, s]) => `${k} 売上${yen(s.sales)}円 出勤${s.n}日 日平均${yen(perDay(s) || 0)}円 実車率${rate(s) ? rate(s).toFixed(1) + '%' : '不明'}${s.goal && s.goal.own ? ` 目標${yen(s.goal.yen)}円` : ''}`).join('\n')}
 
@@ -329,7 +365,6 @@ function vDash() {
   const rs = S.rides.filter(r => r.off && r.amt != null && r.day >= s.ks[0] && r.day <= to);
   const hr = Array(24).fill(0), hc = Array(24).fill(0); rs.forEach(r => { const h = parseInt(r.on, 10); hr[h] += r.amt; hc[h]++; });
   const used = hr.map((v, i) => hc[i] ? i : -1).filter(i => i >= 0), h0 = used[0], h1 = used[used.length - 1], hm2 = Math.max(1, ...hr);
-  const how = HOW.concat('').map(h => { const a = rs.filter(r => r.how === h); return [h || '未分類', a.reduce((q, r) => q + r.amt, 0), a.length ? `${a.length}回` : '']; }).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
   const ar = {}; rs.forEach(r => { if (r.from) { const a = ar[r.from.split(' ')[0]] ||= [0, 0]; a[0] += r.amt; a[1]++; } });
   const area = Object.entries(ar).map(([a, v]) => [a, v[0], `${v[1]}回`]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return `${monthNav(m, s)}
@@ -347,7 +382,7 @@ function vDash() {
   <section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>
   <section class="panel"><h2>時間帯別売上</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${yen(hr[h])}円　${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint('乗車時刻で集計、棒を押すと金額を表示')}</figure>` : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>
   ${area.length ? `<section class="panel"><h2>乗車地別売上</h2>${hbars(area, v => yen(v) + '円')}</section>` : ''}
-  <section class="panel"><h2>乗車方法別売上</h2>${how.length ? hbars(how, v => yen(v) + '円') : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section></div></div>`;
+  <section class="panel"><h2>乗車方法別</h2>${wayBox(rideFacts(s.ks[0], to))}</section></div></div>`;
 }
 function vMonth() {
   const m = shown || monthOf(today()), s = summary(m);
@@ -615,6 +650,7 @@ document.addEventListener('click', e => {
   else if (d.goal) openGoal(d.goal);
   else if (d.move) { shown = shiftMonth(shown || monthOf(today()), +d.move); render(); }
   else if (d.ride) { const r = S.rides.find(x => x.id === d.ride); if (r && leaveOk()) openRideSheet(r); }
+  else if (d.how) { const r = S.rides.find(x => x.id === d.rid); if (r) { const on = r.how !== d.how, done = withUndo(on ? `${d.how} を記録` : '乗車方法を取消'); r.how = on ? d.how : ''; done(); } }
   else if (d.addride) { if (leaveOk()) openRideSheet({ id: `${Date.now()}`, day: d.addride, on: '', off: '', amt: null, how: '', memo: '' }, true); }
   else if (d.del) { if (!b.closest('[data-form=ride]') && !leaveOk()) return; const done = withUndo('乗車を削除しました'); S.rides = S.rides.filter(r => r.id !== d.del); sheet.close(); done(); }
   else if (d.reopen) { const done = withUndo('乗車中に戻しました'), r = S.rides.find(x => x.id === d.reopen); Object.assign(r, { off: '', offPos: null, to: '' }); sheet.close(); done(); }
