@@ -62,8 +62,9 @@ async function gemini(parts: unknown[], opt: { schema?: unknown; temp?: number; 
   let last = '';
   // サーバーは150秒で強制終了されるので、その前に自分であきらめて エラーとして返す
   const until = Date.now() + 125000;
-  for (const model of GEMINI_MODELS) {
-    const left = until - Date.now();
+  for (const [n, model] of GEMINI_MODELS.entries()) {
+    // 混んでいるモデルに時間を使い切られないよう、次のモデルの分（50秒）を残しておく
+    const left = until - Date.now() - (n < GEMINI_MODELS.length - 1 ? 50000 : 0);
     if (left < 10000) break;
     let r: Response;
     try {

@@ -704,6 +704,8 @@ function stepImgs(r) { const x = r.step_images; return x && x.h === stepsKey(r) 
 function stepImgUrl(r, i) { const p = stepImgs(r)[i]; return p ? S.photoUrls[p] || '' : ''; }
 // v2 = 場面の探し方を見直したあとの位置（それより前のものは探し直す）
 function stepTime(r, i) { const x = r.step_times; if (!r.video_id || !x || x.h !== stepsKey(r) || !(x.v >= 2)) return null; const t = x.t?.[i]; return Number.isFinite(t) ? t : null; }
+// 場面がまだ見つかっていないときの だいたいの位置（取り込んだときの目安 → なければ動画のはじめ）
+function roughTime(r, i) { const x = r.step_times, t = x && x.h === stepsKey(r) ? x.t?.[i] : null; return Number.isFinite(t) ? t : 0; }
 function stepsHtml(r) {
   const q = scaled(r), am = stepAmounts(q);
   return (r.steps || []).map((s, i) => {
@@ -712,8 +714,13 @@ function stepsHtml(r) {
   }).join('') || '<p class="muted small">手順が入っていません</p>';
 }
 // YouTube のレシピで 動画の場面がまだなければ AI に探してもらう（1レシピ1回）
-async function loadTimes(r) {
-  if (!r.video_id || r.source !== 'youtube' || stepTime(r, 0) != null) return;
+const timesBusy = new Map();   // 同じレシピを二重に探さない
+function loadTimes(r) {
+  if (!r.video_id || r.source !== 'youtube' || stepTime(r, 0) != null) return Promise.resolve();
+  if (!timesBusy.has(r.id)) timesBusy.set(r.id, findTimes(r).finally(() => timesBusy.delete(r.id)));
+  return timesBusy.get(r.id);
+}
+async function findTimes(r) {
   try {
     const res = await ai({ action: 'times', video_id: r.video_id, steps: r.steps });
     if (!res.h || res.h !== stepsKey(r)) return;
@@ -1484,7 +1491,7 @@ function renderCook() {
       <div class="cook-step">
         <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
-        <div class="k-stage"><div class="k-media">${K.video && stepTime(r, K.i) != null ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button><button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}</div><div class="k-side">
+        <div class="k-stage"><div class="k-media">${K.video ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button>${stepTime(r, K.i) != null ? '<button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>' : ''}${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}</div><div class="k-side">
         <div class="txt" aria-live="polite">${stepWithAmounts(s, stepAmounts(q)[K.i], esc)}</div>
         ${r.video_id && r.source === 'youtube' ? `<button class="btn line sm" id="kVideo" style="margin-bottom:10px"><i class="ti ti-${K.video ? 'player-stop' : 'brand-youtube'}"></i>${K.video ? '動画を閉じる' : 'この場面を動画で見る'}</button>` : ''}
         <button class="cook-hush" id="kHush" hidden><i class="ti ti-hand-stop"></i>止めて話す</button><div class="cook-talk" id="kTalk" hidden></div>
@@ -1512,7 +1519,7 @@ function renderCook() {
   bindServ($('#cook'), r, renderCook);
   $('#kIngT').onclick = () => { K.fold = !K.fold; renderCook(); };
   $$('[data-ck]', $('#cook')).forEach((b) => b.onclick = () => { const k = Number(b.dataset.ck); K.done.has(k) ? K.done.delete(k) : K.done.add(k); renderCook(); });
-  if ($('#kReplay')) $('#kReplay').onclick = () => { try { K.yt.seekTo(stepTime(K.r, K.i) ?? 0, true); K.yt.playVideo(); } catch { /* 準備中 */ } };
+  if ($('#kReplay')) $('#kReplay').onclick = () => { try { K.yt.seekTo(sceneAt(), true); K.yt.playVideo(); } catch { /* 準備中 */ } };
   // 場面がずれていたら、動画を合う位置まで動かして「ここから始める」で直せる（ふたりとも同じ位置になる）
   if ($('#kHere')) $('#kHere').onclick = async () => {
     let now; try { now = Math.floor(K.yt.getCurrentTime()); } catch { return; }
@@ -1535,14 +1542,17 @@ function go(d) {
 // 動画は「動画で見る」ボタンか「動画見せて」と言ったときだけ、その手順の場面の頭から流す
 async function showVideo() {
   if (!K.r?.video_id || K.r.source !== 'youtube') { if (K.voice) speak('このレシピには動画がありません'); return; }
-  if (stepTime(K.r, K.i) == null) {
-    const b = $('#kVideo'); if (b) { b.disabled = true; b.innerHTML = '<i class="ti ti-loader-2 spin"></i>動画の場面を探しています'; }
-    const r0 = K.r, i0 = K.i;
-    await loadTimes(K.r);
-    if (K.r !== r0 || K.i !== i0) return;   // 探しているあいだに 次の手順へ進んだ・閉じたときは出さない
-    if (stepTime(K.r, K.i) == null) { renderCook(); toast('動画の場面を見つけられませんでした'); if (K.voice) speak('動画の場面を見つけられませんでした'); return; }
-  }
   hush(); K.video = true; K.vStep = null; renderCook();
+  if (stepTime(K.r, K.i) != null) return;
+  // 場面探しは AI が混むと何分もかかるので、待たずに だいたいの位置から流しておき、見つかったら合わせる
+  const r0 = K.r, i0 = K.i, t0 = Date.now();
+  toast('だいたいの位置から流します。場面を探しています');
+  await loadTimes(r0);
+  if (K.r !== r0 || K.i !== i0 || !K.video) return;
+  const t = stepTime(r0, i0);
+  if (t == null) { toast('場面は見つけられませんでした。動画はそのまま見られます'); return; }
+  if (Date.now() - t0 > 30000) { toast('場面が見つかりました。「もう一度」でそこに飛びます'); return; }   // 見入っているころに急に飛ばさない
+  try { K.yt.seekTo(t, true); } catch { /* 準備中なら onReady で合わせる */ }
 }
 function hideVideo() { K.video = false; renderCook(); }
 // 料理モードの動画：プレーヤーは1つだけ作って使い回す（手順を進めても 押し直さずに次の場面へ飛ぶ）
@@ -1559,11 +1569,11 @@ function loadYT() {
 async function placeVideo() {
   const slot = $('#kVideoSlot');
   if (!K.video || !slot) { if (K.vbox) K.vbox.style.display = 'none'; try { K.yt?.pauseVideo(); } catch { /* なし */ } return; }
-  const t = stepTime(K.r, K.i) ?? 0;
+  const t = sceneAt();
   if (!K.vbox) {
     K.vbox = document.createElement('div'); K.vbox.className = 'vid-float';
     K.vbox.innerHTML = '<div id="kYT"></div>'; document.body.appendChild(K.vbox);
-    const i1 = K.i; K.vStep = K.i; K.muted = true;
+    K.vStep = K.i; K.muted = true;
     const box = K.vbox, YT = await loadYT();
     if (K.vbox !== box || !K.r) return;     // 準備のあいだに閉じられた
     K.yt = new YT.Player('kYT', {
@@ -1573,7 +1583,7 @@ async function placeVideo() {
         onReady: (e) => {
           e.target.mute();
           if (!K.video || !K.r) { e.target.pauseVideo(); K.vStep = null; return; }   // 準備のあいだに次の手順へ進んだ
-          if (K.i !== i1) e.target.seekTo(stepTime(K.r, K.i) ?? 0, true);
+          if (sceneAt() !== t) e.target.seekTo(sceneAt(), true);
           K.vStep = K.i;
           if (K.speaking) { e.target.pauseVideo(); K.vHold = true; } else e.target.playVideo();
           wantSound();
@@ -1595,7 +1605,8 @@ function fitVideo() {
   Object.assign(K.vbox.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
 }
 // この手順の場面が終わったら止める（次の手順の場面までは進まない）
-function sceneEnd() { const ts = (K.r?.step_times?.t || []), a = ts[K.i]; const b = ts.slice(K.i + 1).find((x) => x != null && x > a); return b ?? null; }
+function sceneAt() { return stepTime(K.r, K.i) ?? roughTime(K.r, K.i); }
+function sceneEnd() { if (!K.r || stepTime(K.r, K.i) == null) return null; const ts = (K.r?.step_times?.t || []), a = ts[K.i]; const b = ts.slice(K.i + 1).find((x) => x != null && x > a); return b ?? null; }
 setInterval(() => {
   if (!K.yt || !K.video || typeof K.yt.getCurrentTime !== 'function') return;
   const end = sceneEnd(); if (end == null) return;
@@ -1612,7 +1623,7 @@ function resumeVideo() {
     if (K.speaking || !K.vHold) return;
     K.vHold = false;
     if (!K.yt || !K.video) return;
-    try { K.yt.seekTo(stepTime(K.r, K.i) ?? 0, true); K.yt.playVideo(); wantSound(); } catch { /* 準備中 */ }
+    try { K.yt.seekTo(sceneAt(), true); K.yt.playVideo(); wantSound(); } catch { /* 準備中 */ }
   }, 350);
 }
 // 動画の音：一度「音を出す」を押したら次からは自動で音あり。端末に止められたら消音のまま流して ボタンを出す
