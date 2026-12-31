@@ -3,7 +3,7 @@
 .jikka .badge.went{color:#5B3A82}
 .jikka .tab.add .plus{box-shadow:0 8px 18px rgba(118,80,158,.35)}
 .demo-bar{margin:0;padding:6px 16px;background:var(--honey-soft);color:#6B4700;font-size:13px;font-weight:700;text-align:center}
-#ride button{display:inline-flex;align-items:center;gap:4px}
+#ride button,#today button{display:inline-flex;align-items:center;gap:4px}
 .badge.park{background:#E1F0E8;color:#1F5E43}
 .badge.nopark{background:var(--cream2);color:var(--ink2)}
 .emo{font-size:34px;line-height:1}
@@ -71,7 +71,7 @@
 .pcard.is-gone .thumb{opacity:.5}
 .pcard.is-gone .score{color:var(--ink2)}
 .pcard.is-gone .name{color:var(--ink2)}
-#ride button{padding-left:10px;padding-right:10px}
+#ride button,#today button{padding-left:10px;padding-right:10px}
 .home-tip{margin:10px 16px 0;padding:12px 16px;border-radius:16px;background:#EFE7F8;font-size:14px;line-height:1.7}
 .home-tip p{margin:4px 0 8px}
 #rideKm{align-self:flex-start;width:fit-content}

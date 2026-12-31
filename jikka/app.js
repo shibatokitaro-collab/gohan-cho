@@ -1,7 +1,7 @@
 /* 実家の帖：一覧・地図・追加・記録（shop.js / map.js / data.js のあとに読む） */
 'use strict';
 
-const S = { places: [], visits: [], members: {}, home: null, edit: false, me: null, here: null, filter: 'all', ride: '', q: '', map: null, view: 'list' };
+const S = { places: [], visits: [], members: {}, home: null, edit: false, me: null, here: null, filter: 'all', ride: '', today: false, q: '', map: null, view: 'list' };
 // 自転車で行く範囲（km。0 は全部）。端末ごとに覚える
 let bikeKm = (() => { const v = localStorage.getItem('jikka-km'); return ['5', '10', '20', '0'].includes(v) ? +v : 10; })();
 // 自転車で何分くらいか：直線距離の1.3倍を 時速15km（信号待ちこみ）で
@@ -85,6 +85,7 @@ $('#loginForm').onsubmit = async (e) => {
 function shown() {
   let xs = S.places.filter((p) => KEPT(p) && (S.filter === 'all' || p.status === S.filter));
   if (S.q) xs = xs.filter((p) => [p.name, p.genre, p.address, p.memo].join(' ').toLowerCase().includes(S.q.toLowerCase()));
+  if (S.today) xs = xs.filter((p) => !isGone(p) && !offToday(p));   // 営業時間が分からないお店は 消さずに「未確認」と付ける
   const base = S.home || S.here;
   if (S.ride && base) {
     xs = xs.filter((p) => p.lat != null).map((p) => ({ p, d: distM(base, p) })).filter((x) => S.ride === 'car' || !bikeKm || x.d <= bikeKm * 1000).sort((a, b) => a.d - b.d).map((x) => x.p);
@@ -96,12 +97,12 @@ function card(p) {
   const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km${S.ride === 'bike' ? ` · 約${bikeTime(distM(base, p))}` : ''}</span>` : '';
   return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}" style="${ph ? bg(ph) : ''}">${ph ? '' : `<span class="emo">${emoji(p.genre)}</span>`}</div>
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.genre, shortArea(p.address)].filter(Boolean).join(' · '))}</div>
-    <div class="tags">${stateMark(p)}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
+    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
     ${p.status === 'went' && p.score != null ? `<div class="score">${p.score}<small>点</small></div>` : ''}</button>`;
 }
 function render() {
   const xs = shown();
-  $('#list').innerHTML = xs.map(card).join('') || `<div class="empty"><i class="ti ti-tools-kitchen-2"></i>${S.ride === 'bike' && bikeKm ? `${bikeKm}km以内のお店はまだありません` : S.q ? '見つかりませんでした' : 'まだお店がありません。下の＋から追加できます'}</div>`;
+  $('#list').innerHTML = xs.map(card).join('') || `<div class="empty"><i class="ti ti-tools-kitchen-2"></i>${S.ride === 'bike' && bikeKm ? `${bikeKm}km以内のお店はまだありません` : S.q ? '見つかりませんでした' : S.today ? '今日営業しているお店はありません' : 'まだお店がありません。下の＋から追加できます'}</div>`;
   $('#rideNote').hidden = !S.ride; $('#rideKm').hidden = S.ride !== 'bike';
   $$('button', $('#rideKm')).forEach((b) => b.classList.toggle('on', +b.dataset.v === bikeKm));
   $('#rideNote').textContent = S.ride === 'bike' ? `${S.home ? '家' : '今いる場所'}から近い順（直線距離。時間は目安）` : `${S.home ? '家' : '今いる場所'}から近い順です（直線距離）`;
@@ -125,6 +126,7 @@ $('#tabs').onclick = async (e) => {
 $('#locBtn').onclick = async () => { const h = await locate(); if (h) { S.map.me(h); S.map.setView(h, 15); } else toast('今いる場所を読めませんでした'); };
 $('#q').oninput = (e) => { S.q = e.target.value.trim(); render(); };
 $('#filter').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.filter = b.dataset.v; $$('button', $('#filter')).forEach((x) => x.classList.toggle('on', x === b)); render(); };
+$('#today').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.today = !S.today; b.classList.toggle('on', S.today); b.setAttribute('aria-pressed', S.today); render(); };
 $('#rideKm').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; bikeKm = +b.dataset.v; localStorage.setItem('jikka-km', b.dataset.v); render(); };
 $('#ride').onclick = async (e) => {
   const b = e.target.closest('button'); if (!b) return;
