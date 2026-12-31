@@ -22,7 +22,7 @@ const GENRES = [
   { k: '湯豆腐・湯葉', e: '♨️', kyo: true, re: /湯豆腐|豆腐|湯葉|ゆば/ },
   { k: 'にしんそば', e: '🐟', kyo: true, up: 'うどん・そば', re: /にしん|ニシン|鰊/ },
   { k: '抹茶・甘味', e: '🍵', kyo: true, re: /抹茶|甘味|甘いもの|パフェ|和菓子|スイーツ|デザート|かき氷/ },
-  { k: '京料理', e: '🍱', kyo: true, re: /京料理|懐石|会席|割烹|日本料理|和食/ },
+  { k: '京料理', e: '🍱', kyo: true, re: /京料理|懐石|会席|割烹/ },
   { k: 'すき焼き・しゃぶしゃぶ', e: '🥘', kyo: true, re: /すき焼き|すきやき|しゃぶ/ },
   { k: '京寿司・鯖寿司', e: '🍙', kyo: true, more: true, up: '寿司', re: /京寿司|京寿し|京鮨|(鯖|さば|棒)(寿|ず|す|鮨)/ },
   { k: 'うなぎ・川魚', e: '🐠', kyo: true, more: true, re: /うなぎ|鰻|川魚|鮎/ },
@@ -179,9 +179,11 @@ const DB = DEMO ? {
   async load() {
     const { data: { session } } = await sb.auth.getSession(); if (!session) throw new Error('ログインが切れました');   // 見られるかどうかは サーバーの決まり（RLS）が確かめる
     const user = session.user; this.me = user.id;
+    // 一度に読めるのは1000軒まで。それより多いときは 続きを読む
+    const places = async () => { const out = []; for (let i = 0; ; i += 1000) { const x = await sb.from('book_places').select('*').eq('book_id', this.book).order('created_at', { ascending: false }).order('id').range(i, i + 999); if (x.error) return x; out.push(...x.data); if (x.data.length < 1000) return { data: out, error: null }; } };
     const get = () => Promise.all([
       sb.from('books').select('home_lat,home_lng,taste_own,taste_guest').eq('id', this.book).single(),
-      sb.from('book_places').select('*').eq('book_id', this.book).order('created_at', { ascending: false }),
+      places(),
       sb.from('book_visits').select('*').eq('book_id', this.book).order('visited_on', { ascending: false, nullsFirst: false }),
     ]);
     const guess = this.book, ahead = guess ? get() : null;   // 前にひらいた帖が分かっていれば 待たずに同時に読む

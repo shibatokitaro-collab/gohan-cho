@@ -85,7 +85,7 @@ function pickGroups() {
   $$('#sheetBody [data-g]').forEach((b) => { b.onchange = () => { b.checked ? on.add(b.dataset.g) : on.delete(b.dataset.g); $('#gmG').disabled = !on.size; }; });
   $('#gmG').onclick = () => checkSaved(GM.items.filter((x) => on.has(x.group)));
 }
-const EAT = /レストラン|料理|食堂|カフェ|喫茶|居酒屋|バー$|酒場|ダイニング|グリル|ビストロ|菓子|スイーツ|デザート|ベーカリー|コーヒー|ファスト ?フード|フードコート|惣菜|弁当|アイス/;
+const EAT = /レストラン|料理|和食|食堂|カフェ|喫茶|居酒屋|バー$|酒場|ダイニング|グリル|ビストロ|菓子|スイーツ|デザート|ベーカリー|コーヒー|ファスト ?フード|フードコート|惣菜|弁当|アイス/;
 const inBook = (s) => S.places.find((p) => (s.id && p.place_id === s.id) || (p.name === s.name && (p.lat == null || s.lat == null || distM(p, s) < 200)));
 async function lookSaved(x) {
   const had = x.cid && S.places.find((p) => (KEPT(p) || LISTED(p)) && cidOf(p.gmaps_url) === x.cid); if (had) return { ...x, s: had, how: 'have' };   // もう帖にあるお店は 調べない
