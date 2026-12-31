@@ -1,4 +1,4 @@
-/* 実家の帖：届いたおすすめ（右：行きたいリストへ 左：見送る ／ ご案内リストにも入れられる） */
+/* 実家の帖：届いたおすすめ（右：行きたいリストへ 左：見送る ／ お客様向けリストにも入れられる） */
 'use strict';
 
 const R = { area: '', genre: '', busy: false, swiped: 0, order: [], done: new Map() };   // order：画面に並んでいる順 done：いまリストに入れたお店（画面を離れるまで 細い行で残す）
@@ -16,7 +16,7 @@ function lineUp() {
 }
 
 /* ---------- リストに入れるボタン（おすすめ・ご案内・お店の画面で共通） ---------- */
-const INTO = { want: ['bookmark', '行きたい'], guest: ['message-circle', 'ご案内'] };
+const INTO = { want: ['bookmark', '行きたい'], guest: ['message-circle', 'お客様向け'] };
 const inList = (p, k) => (k === 'guest' ? LISTED(p) : p.status === 'want');
 const into = (p, ks = ['want', 'guest']) => { const xs = ks.filter((k) => k !== 'want' || p.status !== 'went'); return xs.length ? `<div class="into" data-p="${p.id}">${xs.map((k) => { const on = inList(p, k); return `<button class="${k}${on ? ' on' : ''}" data-in="${k}" aria-pressed="${on}"><i class="ti ti-${INTO[k][0]}${on ? '-filled' : ''}"></i><span>${INTO[k][1]}<small>${on ? '追加済み' : 'リストに追加'}</small></span><i class="ti ti-${on ? 'check' : 'plus'} mk"></i></button>`; }).join('')}</div>` : ''; };
 function toggleList(id, k, from) {
@@ -43,12 +43,12 @@ function fly(from, icon, k) {
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-in]'); if (b && Date.now() - R.swiped > 400) toggleList(b.closest('[data-p]').dataset.p, b.dataset.in, b); });
 
-const FIT = { own: '自分たち向き', guest: 'ご案内向き', both: 'どちらにも合いそう' };
+const FIT = { own: '自分たち向き', guest: 'お客様向き', both: 'どちらにも合いそう' };
 function recCard(p) {
   const ph = photoOf(p), u = untilOf(p);
   if (R.done.has(p.id)) return `<article class="rec-done" data-r="${p.id}"><h4><i class="ti ti-circle-check-filled"></i>${esc(p.name)}</h4>${into(p)}</article>`;
   return `<article class="card rec sug" data-r="${p.id}"><span class="swipe-tag yes">行きたいリストへ</span><span class="swipe-tag no">見送る</span>
-      <div class="pic" style="${ph ? bg(ph) : ''}">${ph ? '' : emoji(p.genre)}</div><div class="in"><h4>${esc(p.name)}</h4>
+      <div class="pic"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</div><div class="in"><h4>${esc(p.name)}</h4>
       <div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${kindBadge(p)}${FIT[p.fit] ? `<span class="badge ${p.fit === 'own' ? 'want' : 'gd'}">${FIT[p.fit]}</span>` : ''}${rates(p)}${u ? `<span class="badge open">${u}まで営業予定</span>` : stateBadge(p)}</div>
       ${p.dish ? `<p style="margin:4px 0"><b>${esc(p.dish)}</b><span class="small muted"> が口コミで話題</span></p>` : ''}<p class="small muted">${esc(nearSpot(p, ''))}${ph && p.photo_by ? ` · 写真：${esc(p.photo_by)}（Google）` : ''}</p>${p.reason ? `<div class="reason">${esc(p.reason)}</div>` : ''}
       <div class="row gap12 rec-links small"><a href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタで見る</a><a href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a></div>
@@ -141,13 +141,4 @@ async function keepFull() {
   R.filling = true; if (S.view === 'recs') renderRecs();
   try { await DB.more({ auto: true }); await reload(); fillFood(); fillTabelog(); } catch (e) { R.stop = true; console.warn('auto', e.message); }   // 今日の分が終わったら ひらき直すまで聞かない
   R.filling = false; if (S.view === 'recs') renderRecs();
-}
-// Google の写真は しばらくすると見られなくなる。出す前に確かめて、だめなら選び直す
-async function checkPhotos(list) {
-  if (DEMO || !S.edit) return;
-  const xs = list || [...stock().slice(0, SHOW + 2), ...S.places.filter((p) => (KEPT(p) || LISTED(p)) && p.photo_url)].slice(0, 40);   // list：ご案内に出したお店だけ
-  const bad = (await Promise.all(xs.map((p) => new Promise((r) => { const i = new Image(); i.onload = () => r(null); i.onerror = () => r(p); i.src = p.photo_url; })))).filter((p) => p);
-  if (!bad.length || !navigator.onLine) return;
-  for (const p of bad) await DB.savePlace({ photo_url: null, photo_food: null }, p.id).catch(() => {});
-  await reload();
 }

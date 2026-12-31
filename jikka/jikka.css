@@ -145,3 +145,10 @@
 .coach-b span{flex:1;text-align:center;font-size:13px;color:var(--ink2);white-space:nowrap}
 .coach-b .btn{min-height:44px;padding:8px 14px}
 @media (prefers-reduced-motion:reduce){.hole{transition:none}}
+.bub .where{display:inline-flex;align-items:center;gap:5px;margin:0 0 8px;padding:4px 12px;border-radius:999px;background:#54358A;color:#fff;font-size:14px;font-weight:700}
+.where i{font-size:18px}
+.tabmark{position:absolute;width:72px;height:60px;border-radius:18px;background:#fff;color:#54358A;outline:3px solid #54358A;box-shadow:0 0 0 7px rgba(255,255,255,.9);display:grid;place-content:center;justify-items:center;font-size:12px;font-weight:700;pointer-events:none}
+.tabmark[hidden]{display:none}
+.tabmark i{font-size:24px;line-height:1.2}
+.pic[data-ph],.thumb[data-ph]{color:rgba(0,0,0,.45)}
+button.way{cursor:pointer}

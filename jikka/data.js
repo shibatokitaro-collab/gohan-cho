@@ -132,6 +132,7 @@ const DB = DEMO ? {
     const pool = [...EXTRA, ...sample().places];
     if (b.action === 'nearby') return { places: pool.filter((p) => distM(p, b) < 400) };
     if (b.action === 'search') return { places: pool.filter((p) => (p.name + p.genre).includes(b.q)) };
+    if (b.action === 'peek') return /tabelog/.test(b.url) ? { final: b.url, place: { ...EXTRA[0], score: 3.55, hours: '月火水木金 17:00–22:00', closed_days: [0, 6] } } : { final: 'https://www.google.com/maps/place/' + encodeURIComponent(EXTRA[1].name) + '/@35.0129,135.7497,17z' };
     if (b.action === 'screenshot' || b.action === 'post') return { found: [{ name: EXTRA[0].name, by: '見本の投稿者' }], places: [EXTRA[0]] };
     return {};
   },
@@ -159,6 +160,9 @@ const DB = DEMO ? {
     this.book = mine.book_id;
     const [bk, p, v] = await (ahead && guess === mine.book_id ? ahead : get());
     for (const r of [bk, p, v]) if (r.error) throw r.error;
+    // 同じお店が2つ入ってしまったときは、まだだれも触っていない方を出さない
+    const twin = new Set(), first = new Map(), used = (x) => x.status !== 'pool' || x.guest || x.guided || v.data.some((y) => y.place_id === x.id);
+    [...p.data].reverse().forEach((x) => { if (!x.place_id) return; const o = first.get(x.place_id); if (!o) first.set(x.place_id, x); else if (!used(x)) twin.add(x.id); else if (!used(o)) { twin.add(o.id); first.set(x.place_id, x); } });
     // 写真の期限つきURLは 20時間使い回す（毎回作り直すと 同じ写真をまた読みこむことになる）
     const now = Date.now(), url = this.urls, all = v.data.flatMap((x) => x.photos || []), paths = all.filter((k) => !(url[k]?.t > now - 72e6));
     for (let i = 0; i < paths.length; i += 100) {
@@ -166,7 +170,7 @@ const DB = DEMO ? {
       (data || []).forEach((x) => { if (x.signedUrl) url[x.path] = { u: x.signedUrl, t: now }; });
     }
     return {
-      places: p.data, visits: v.data.map((x) => ({ ...x, photos: (x.photos || []).map((k) => url[k]?.u).filter(Boolean) })), edit: mine.can_edit, me: user.id,
+      places: p.data.filter((x) => !twin.has(x.id)), visits: v.data.map((x) => ({ ...x, photos: (x.photos || []).map((k) => url[k]?.u).filter(Boolean) })), edit: mine.can_edit, me: user.id,
       members: Object.fromEntries(mb.data.filter((m) => m.book_id === this.book).map((m) => [m.user_id, m.label])),
       taste: { own: bk.data.taste_own || '', guest: bk.data.taste_guest || '' },
       home: bk.data.home_lat != null ? { lat: bk.data.home_lat, lng: bk.data.home_lng } : null,

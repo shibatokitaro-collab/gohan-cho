@@ -8,7 +8,7 @@ let bikeKm = (() => { const v = localStorage.getItem('jikka-km'); return ['5', '
 const bikeMin = (d) => { const m = (d * 1.3) / 250; return m < 20 ? Math.max(1, Math.round(m)) : Math.round(m / 5) * 5; };
 const bikeTime = (d) => { const m = bikeMin(d); return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}`; };
 const placeById = (id) => S.places.find((p) => p.id === id);
-const LISTED = (p) => p.guest === 'yes';   // ご案内リスト。行きたい・行った とは別の印で、両方に入っていてもよい
+const LISTED = (p) => p.guest === 'yes';   // お客様向けリスト。行きたい・行った とは別の印で、両方に入っていてもよい
 const kindBadge = (p) => (p.kind === 'hidden' ? '<span class="badge hid">知る人ぞ知る</span>' : p.kind === 'classic' ? '<span class="badge cls">京都の定番</span>' : '');
 const KEPT = (p) => p.status === 'want' || p.status === 'went';   // 自分たちの帖に入っているお店
 const PARK = { yes: '駐車場あり', near: '近くに駐車場', no: '駐車場なし' };
@@ -69,7 +69,7 @@ async function begin() {
   $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit && !(LINK && Object.keys(localStorage).some((k) => /^sb-[a-z0-9]+-auth-token$/.test(k)));   // ふたりの端末でだけ「ふたりの帖へ」を出す
   const pid = new URLSearchParams(location.search).get('p'); if (!pid) welcome();
   if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname + location.hash); }   // おみせ帖の地図から来たとき
-  checkPhotos().then(() => Promise.all([fillFood(), fillTabelog()])).then(keepFull);
+  Promise.all([fillFood(), fillTabelog()]).then(keepFull);
   await MapKit.ready;
 }
 function linkTrouble(dead) {
@@ -133,9 +133,9 @@ function shown() {
 function card(p) {
   const base = S.home || S.here, ph = photoOf(p);
   const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km${S.ride === 'bike' ? ` · 約${bikeTime(distM(base, p))}` : ''}</span>` : '';
-  return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}" style="${ph ? bg(ph) : ''}">${ph ? '' : `<span class="emo">${emoji(p.genre)}</span>`}</div>
+  return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}"${pho(ph, 240)}>${phoIn(ph, 240, `<span class="emo">${emoji(p.genre)}</span>`)}</div>
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.genre, shortArea(p.address)].filter(Boolean).join(' · '))}</div>
-    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${LISTED(p) ? '<span class="badge gd">ご案内</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
+    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${LISTED(p) ? '<span class="badge gd">お客様向け</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
     ${p.status === 'went' && p.score != null ? `<div class="score">${p.score}<small>点</small></div>` : ''}</button>`;
 }
 function render() {
@@ -255,7 +255,7 @@ function compare(p, v) {
     };
     const step = () => {
       if (lo >= hi) return finish();
-      const m = (lo + hi) >> 1, o = L[m], pic = (q) => { const u = photoOf(q); return `<div class="thumb went" style="${u ? bg(u) : ''}">${u ? '' : emoji(q.genre)}</div>`; };
+      const m = (lo + hi) >> 1, o = L[m], pic = (q) => { const u = photoOf(q); return `<div class="thumb went"${pho(u, 240)}>${phoIn(u, 240, emoji(q.genre))}</div>`; };
       openSheet(`<div class="sheet-title"><h2>どっちが良かった？</h2>${closeBtn}</div><div class="vs"><button class="vs-card new" id="cN">${pic(p)}<b>${esc(p.name)}</b><span class="badge went">今回</span></button><span class="vs-mid">VS</span><button class="vs-card" id="cO">${pic(o)}<b>${esc(o.name)}</b><span class="small muted">${o.score}点</span></button></div><button class="btn ghost block" id="cT" style="margin-top:12px">同じくらい</button>`);
       $('#cN').onclick = () => { hi = m; step(); }; $('#cO').onclick = () => { lo = m + 1; step(); }; $('#cT').onclick = () => finish(o.score);
     };
@@ -266,13 +266,21 @@ function compare(p, v) {
 /* ---------- 追加 ---------- */
 $('#addBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>お店を追加</h2>${closeBtn}</div><div class="add-ways">
-    <div class="search"><i class="ti ti-search"></i><input id="aQ" type="search" enterkeyhint="search" placeholder="店名を入れて検索"></div><div class="geo-results" id="aR"></div>
+    <div class="search"><i class="ti ti-search"></i><input id="aQ" type="search" enterkeyhint="search" placeholder="店名か、お店のリンク" aria-label="店名か、お店のリンク"></div><div class="geo-results" id="aR"></div>
+    <button class="way" id="aL"><i class="ti ti-link"></i><span><b>食べログ・Googleマップのリンクから追加</b><span>お店のページで「共有」→「コピー」してから、ここを押します</span></span></button>
     <label class="way"><i class="ti ti-photo-search"></i><span><b>撮った写真から、行った店を追加</b><span>日付と場所を読み取ります。前の写真もまとめて選べます</span></span><input type="file" id="aP" accept="image/*" multiple hidden></label>
-    <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、行きたい・ご案内リストに入れます。好みの手がかりにもなります</span></span><input type="file" id="aI" accept="image/*" hidden></label></div>`);
+    <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、行きたい・お客様向けリストに入れます。好みの手がかりにもなります</span></span><input type="file" id="aI" accept="image/*" hidden></label></div>`);
   $('#aQ').onkeydown = async (e) => {
     if (!isEnter(e)) return; const q = e.target.value.trim(); if (!q) return;
+    if (/https?:\/\//.test(q)) return fromLink(q);
     $('#aR').innerHTML = '<p class="hint">探しています…</p>';
     try { const c = S.here || S.home || { lat: 35.0037, lng: 135.769 }; const d = await DB.find({ action: 'search', q, lat: c.lat, lng: c.lng }); results([...(d.alt ? [d.alt] : []), ...(d.places || [])], q, {}); } catch (x) { fail(x); results([], q, {}); }
+  };
+  $('#aQ').onpaste = (e) => { const t = e.clipboardData?.getData('text') || ''; if (/https?:\/\//.test(t)) { e.preventDefault(); e.target.value = t.trim(); fromLink(t); } };
+  $('#aL').onclick = async () => {
+    let t = ''; try { t = await navigator.clipboard.readText(); } catch { /* 許可されないときは 欄に貼ってもらう */ }
+    if (/https?:\/\//.test(t)) { $('#aQ').value = t.trim(); return fromLink(t); }
+    $('#aR').innerHTML = `<p class="hint">${t ? 'コピーされているのは、リンクではないようです。' : ''}上の欄を長押しして「ペースト」を押してください</p>`; $('#aQ').focus();
   };
   $('#aP').onchange = (e) => fromPhotos([...e.target.files]);
   $('#aI').onchange = (e) => fromInsta(e.target.files[0]);
@@ -299,7 +307,7 @@ function addForm(s, extra) {
   const old = same(s); if (old && (KEPT(old) || LISTED(old))) { toast('もう入っています'); return openPlace(old.id); }
   const r = shopRow(s); let st = extra.status === 'pool' ? '' : 'want', gd = extra.status === 'pool', g = r.genre;
   openSheet(`<div class="sheet-title"><h2>${esc(s.name)}</h2>${closeBtn}</div><div class="form">
-    <div class="field"><span>どのリストに入れる？（両方でもかまいません）</span><div class="choice coral" id="fS"><button data-v="want">行きたいリスト</button><button data-v="went">行った</button><button data-v="guest">ご案内リスト</button></div></div>
+    <div class="field"><span>どのリストに入れる？（両方でもかまいません）</span><div class="choice coral" id="fS"><button data-v="want">行きたいリスト</button><button data-v="went">行った</button><button data-v="guest">お客様向けリスト</button></div></div>
     <div class="field"><span>ジャンル</span><div class="choice" id="fG">${ALLG.map((x) => `<button data-v="${x.k}">${x.e} ${x.k}</button>`).join('')}</div></div>
     <label class="field"><span>お客様に伝えるひとこと</span><input id="fP" maxlength="60" placeholder="例：だしがおいしい、うどんのお店です" value="${esc(old?.pitch || '')}"></label>
     <label class="field"><span>メモ</span><input id="fM" value="${esc(old?.memo || '')}"></label><button class="btn primary block" id="fOk">追加</button></div>`);
@@ -310,8 +318,49 @@ function addForm(s, extra) {
   $('#fOk').onclick = async (e) => {
     e.currentTarget.disabled = true; const { status, ...src } = extra;
     const row = { source: 'own', ...src, status: st ? 'want' : 'pool', ...(gd ? { guest: 'yes' } : {}), genre: g, pitch: $('#fP').value.trim() || null, memo: $('#fM').value.trim() || null };
-    try { const id = old ? await DB.savePlace(row, old.id) : await addPlace(s, row); await reload(); fillTabelog(); if (st === 'went') visitForm(placeById(id)); else { closeSheet(); toast(st && gd ? '行きたいと ご案内リストに入れました' : gd ? 'ご案内リストに入れました' : '行きたいに入れました'); } } catch (x) { fail(x); addForm(s, extra); }
+    try { const id = old ? await DB.savePlace(row, old.id) : await addPlace(s, row); await reload(); fillTabelog(); if (st === 'went') visitForm(placeById(id)); else { closeSheet(); toast(st && gd ? '行きたいと お客様向けリストに入れました' : gd ? 'お客様向けリストに入れました' : '行きたいに入れました'); } } catch (x) { fail(x); addForm(s, extra); }
   };
+}
+/* ---------- 食べログ・Googleマップのリンクから追加 ---------- */
+const plain = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s・\-()「」【】'’&]/g, '');
+const alike = (a, b) => { const x = plain(a), y = plain(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+// Google マップのURLから 店名と場所を読む
+function readMaps(url) {
+  const out = {}; let u = url; try { u = decodeURIComponent(url.replace(/\+/g, ' ')); } catch { /* そのまま読む */ }
+  const n = u.match(/\/place\/([^/@?]+)/)?.[1] || u.match(/[?&](?:q|query)=([^&]+)/)?.[1];
+  if (n && !/^-?\d+\.\d+,/.test(n)) out.name = n.trim();
+  const d = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
+  if (d) { out.lat = +d[1]; out.lng = +d[2]; }
+  return out;
+}
+async function fromLink(text) {
+  const say = (t) => { if ($('#aR')) $('#aR').innerHTML = `<p class="hint">${t}</p>`; }, url = (text.match(/https?:\/\/[^\s"'<>、。）]+/) || [])[0]; if (!url) return;
+  let host = ''; try { host = new URL(url).hostname; } catch { /* 下で断る */ }
+  if (/(^|\.)(instagram|threads)\.(com|net)$/.test(host)) return say('インスタのリンクは中身を読めません。投稿の画面を写して「インスタのスクショから追加」を使ってください');
+  const tb = /(^|\.)tabelog\.com$/.test(host), maps = /(^|\.)(goo\.gl|google\.(com|co\.jp))$/.test(host);
+  if (!tb && !maps) return say('食べログか、Googleマップのリンクを貼ってください');
+  say('リンクを読んでいます…');
+  try {
+    const hint = text.replace(url, '').trim().split('\n')[0].slice(0, 60);   // 共有した文に 店名がついていることがある
+    let at = maps ? readMaps(url) : {}, shop = null, extra = { source: 'own' };
+    if (tb || !at.name) {
+      const d = await DB.find({ action: 'peek', url: url.replace(/^http:/, 'https:') });
+      if (tb) {
+        shop = d.place?.name ? d.place : null; at = { name: shop?.name || hint || (d.title || '').split(/\s*[（(]|\s+[-–|｜]\s+/)[0], lat: shop?.lat ?? undefined, lng: shop?.lng ?? undefined };
+        const page = (`${d.final || ''} ${url}`.match(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d+\//) || [])[0];
+        if (page) extra = { ...extra, tabelog_url: page.replace('//s.', '//'), tabelog_score: shop?.score ?? null, ...(shop?.reservation === 'required' ? { reserve: true } : {}) };
+      } else { const m = readMaps(d.final || ''); at = { ...m, name: m.name || hint || (d.title || '').replace(/\s*[-–]?\s*Google\s*(マップ|Maps).*$/i, '').trim() }; }
+    }
+    if (!at.name) return say('リンクから店名を読めませんでした。上の欄に店名を入れてください');
+    const c = at.lat != null ? at : S.here || S.home || { lat: 35.0037, lng: 135.769 };
+    const d = await DB.find({ action: 'search', q: at.name.slice(0, 100), lat: c.lat, lng: c.lng, deep: false }), ps = d.places || [];
+    if (!$('#aR')) return;
+    // 名前が合い、場所も近いお店が見つかれば そのまま入れる画面へ
+    const hit = ps.find((p) => alike(p.name, at.name) && (at.lat == null || p.lat == null || distM(at, p) < 300)) || (at.lat != null ? ps.find((p) => p.lat != null && distM(at, p) < 40) : null);
+    if (hit) return addForm({ ...hit, ...(shop && !hit.hours && shop.hours ? { hours: shop.hours, closed_days: shop.closed_days } : {}) }, extra);
+    if (shop?.lat != null) return addForm(shop, extra);   // Google にない新しいお店は 食べログの場所で入れる
+    $('#aQ').value = at.name.slice(0, 60); results(ps, at.name.slice(0, 60), extra);
+  } catch (e) { console.warn('link', e); say('リンクを読めませんでした。上の欄に店名を入れてください'); }
 }
 async function fromInsta(file) {
   if (!file) return; $('#aR').innerHTML = '<p class="hint">スクショを読んでいます…</p>';
@@ -377,7 +426,7 @@ const TASTE = {
 };
 // 1行目：選んだことば（、区切り） 2行目から：自由に書いた分
 const tasteOf = (k) => { const [a, ...b] = (S.taste?.[k] || '').split('\n'); return { on: new Set(a.split('、').filter((x) => TASTE[k].includes(x))), memo: b.join('\n') }; };
-const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　ご案内：リスト${n(LISTED)}・案内した${S.places.reduce((a, p) => a + (p.guided || 0), 0)}回`; };
+const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　お客様向け：リスト${n(LISTED)}・案内した${S.places.reduce((a, p) => a + (p.guided || 0), 0)}回`; };
 function openTaste() {
   const t = { own: tasteOf('own'), guest: tasteOf('guest') };
   const box = (k, title, ph) => `<div class="field"><span>${title}</span><div class="choice" data-t="${k}">${TASTE[k].map((x) => `<button data-v="${x}" class="${t[k].on.has(x) ? 'on' : ''}">${x}</button>`).join('')}</div><textarea id="t-${k}" maxlength="200" rows="2" placeholder="${ph}">${esc(t[k].memo)}</textarea></div>`;
