@@ -66,14 +66,14 @@ function openGmaps() {
   openSheet(`<div class="sheet-title"><h2>Googleマップから追加</h2>${closeBtn}</div>
     <p>Googleマップに保存したお店を、まとめて入れられます。最初に、保存したお店の一覧を Google から受け取ります。</p>
     <ol class="gm-steps"><li><a href="https://takeout.google.com/" target="_blank" rel="noopener">Google のデータの受け取りページ</a>をひらき、マップを使っている Google アカウントで入る</li>
-      <li>「選択をすべて解除」を押してから、<b>「保存済み」</b>と<b>「マップ（マイプレイス）」</b>の2つだけに印をつける</li><li>「次のステップ」→「エクスポートを作成」を押す</li><li>しばらくすると Google からメールが届くので、ダウンロードする</li><li>下のボタンで、そのファイルを選ぶ</li></ol>
+      <li>「選択をすべて解除」を押してから、<b>「Saved」</b>（「保存済み」と出ることもあります）と<b>「マップ（マイプレイス）」</b>の2つだけに印をつける</li><li>「次のステップ」→「エクスポートを作成」を押す<small>ほかの項目は、そのままで大丈夫です（1回のみ・.zip）</small></li><li>しばらくすると Google からメールが届くので、ダウンロードする<small>zip は、ひらかずにそのままで大丈夫です</small></li><li>下のボタンで、そのファイルを選ぶ</li></ol>
     <label class="btn primary block"><i class="ti ti-file-import"></i>受け取ったファイルを選ぶ<input type="file" id="gmF" accept=".zip,.json,.csv,application/zip,application/json,text/csv" multiple hidden></label>
     <p class="hint">ファイルはこの端末の中だけで読みます。お店を確かめるために、店名と場所だけを Google で調べます。</p>`);
   $('#gmF').onchange = async (e) => {
     const fs = [...e.target.files]; if (!fs.length) return;
     try {
       GM.items = await readSaved(fs);
-      if (!GM.items.length) { toast('保存したお店が見つかりませんでした。「保存済み」と「マップ（マイプレイス）」のファイルか確かめてください', null, null, 6000); return; }
+      if (!GM.items.length) { toast('保存したお店が見つかりませんでした。「Saved」と「マップ（マイプレイス）」のファイルか確かめてください', null, null, 6000); return; }
       pickGroups();
     } catch (x) { console.warn('gmaps', x); toast('このファイルは読めませんでした。届いた zip ファイルを選んでください', null, null, 5000); }
   };
