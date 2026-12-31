@@ -15,17 +15,17 @@ const PEOPLE = [
   { id: 'haruto', name: 'はるとくん', age: 9, role: '街の人', home: 'minami', text: '学校の帰りに、さくらさんに声をかけるのが日課です。', look: { top: '#1f66b8', size: .95, prop: 'randoseru' }, ties: ['minami', 'sakura'],
     day: [[6, 'home', '朝ごはん'], [7.6, 'school', '学校'], [15.4, 'home:sakura', 'ただいまのあいさつ'], [16.4, 'home', '宿題']] },
   { id: 'tanaka', name: '田中さん', age: 68, role: '街の人', home: [3.7, 4.6], text: '民生委員。気になる家を訪ね、変化に気づいたら窓口につなぎます。', look: { top: '#9fb2c8', size: .95 }, ties: ['sakura', 'mori', 'nishimura'],
-    day: [[6, 'home', '朝ごはん'], [9, 'kayoi', '会場の準備'], [13.5, 'home:mori', '様子を見に訪問'], [15, 'houkatsu', '気づいたことを共有'], [17, 'home', '帰宅']] },
+    day: [[6, 'home', '朝ごはん'], [7.8, 'home:mori', '朝の声かけ'], [8.6, 'kayoi', '会場の準備'], [13.5, 'houkatsu', '気づいたことを共有'], [16, 'home', '帰宅']] },
   { id: 'satou', name: '佐藤先生', age: 52, role: '医療の専門職', home: [6.5, 5.2], text: '診療所のかかりつけ医。午後は、通えない人の家を回ります。', look: { top: '#f4f2ec', size: .96 }, ties: ['aoki', 'mori', 'takeshi', 'sakura'],
-    day: [[6, 'home', '朝ごはん'], [8.2, 'clinic', '外来の診察'], [14, 'home:takeshi', '訪問診療'], [15.6, 'clinic', '夕方の診察'], [19, 'home', '帰宅']] },
+    day: [[6, 'home', '朝ごはん'], [8.2, 'clinic', '外来の診察'], [16, 'home:takeshi', '訪問診療'], [17.2, 'clinic', '夕方の診察'], [19, 'home', '帰宅']] },
   { id: 'aoki', name: '青木さん', age: 38, role: '医療の専門職', home: [6.3, 1.5], text: '訪問看護師。体調の小さな変化に気づき、医師に伝えます。', look: { top: '#a9c4dd', body: 'f', size: .95 }, ties: ['sakura', 'satou', 'nishimura'],
-    day: [[6, 'home', '朝ごはん'], [8.2, 'nurse', '朝の打ち合わせ'], [10, 'home:mori', '訪問看護'], [13, 'home:sakura', '訪問看護'], [15, 'nurse', '記録と共有'], [18, 'home', '帰宅']] },
+    day: [[6, 'home', '朝ごはん'], [8.2, 'nurse', '朝の打ち合わせ'], [13, 'home:sakura', '訪問看護'], [15, 'nurse', '記録と共有'], [16.4, 'home:mori', '訪問看護'], [18, 'home', '帰宅']] },
   { id: 'nishimura', name: '西村さん', age: 47, role: '介護の専門職', home: [7.5, 4.6], text: 'ケアマネジャー。本人の希望を聞き、関わる人たちをつなぎます。', look: { top: '#8f7468', body: 'f', size: .95 }, ties: ['sakura', 'yoko', 'aoki', 'satou'],
-    day: [[6, 'home', '朝ごはん'], [8.5, 'caremane', '連絡と調整'], [10.6, 'home:takeshi', '暮らしの相談'], [13.6, 'home:sakura', '看護師と様子を確認'], [15.4, 'hospital', '退院の話し合い'], [17.4, 'home', '帰宅']] },
+    day: [[6, 'home', '朝ごはん'], [7.6, 'caremane', '朝の連絡'], [8.4, 'home:takeshi', '暮らしの相談'], [9.6, 'caremane', '連絡と調整'], [13.6, 'home:sakura', '看護師と様子を確認'], [15.4, 'hospital', '退院の話し合い'], [17.4, 'home', '帰宅']] },
   { id: 'kobayashi', name: '小林さん', age: 29, role: '介護の専門職', home: [7.6, 2.7], text: 'デイサービスの介護職員。一人ひとりの好きなことを覚えています。', look: { top: '#9c2626', size: .97 }, ties: ['takeshi', 'mori'],
     day: [[6, 'home', '朝ごはん'], [8, 'day', '迎え入れと入浴の支え'], [16.6, 'shoki', '夕方の引き継ぎ'], [18.4, 'home', '帰宅']] },
   { id: 'hara', name: '原さん', age: 41, role: '介護の専門職', home: [2.4, 1.6], text: '訪問介護員（ホームヘルパー）。できることは見守り、難しいところを手伝います。', look: { top: '#5fae7c', body: 'f', size: .95 }, ties: ['sakura', 'mori', 'nishimura', 'aoki'],
-    day: [[6, 'home', '朝ごはん'], [7.8, 'houmon', '朝の打ち合わせ'], [8.7, 'home:mori', '着がえと朝の支度'], [10.2, 'houmon', '記録と連絡'], [16.6, 'home:sakura', '買い物と掃除'], [18, 'houmon', '一日の記録'], [19, 'home', '帰宅']] },
+    day: [[6, 'home', '朝ごはん'], [7.8, 'houmon', '朝の打ち合わせ'], [8.7, 'home:mori', '着がえと朝の支度'], [9.8, 'houmon', '記録と連絡'], [16.6, 'home:sakura', '買い物と掃除'], [18, 'houmon', '一日の記録'], [19, 'home', '帰宅']] },
 ];
 
 /* 人のからだ：Microsoft Rocketbox（MIT）の人物モデルを、骨組みつきで動かす。見た目は people/<id>.glb と画像を差しかえれば変わる */
