@@ -4,10 +4,10 @@
 const LANGS = [['', '日本語'], ['en', 'English'], ['zh', '简体中文'], ['tw', '繁體中文'], ['ko', '한국어']];
 const LANG_TAG = { '': 'ja', en: 'en', zh: 'zh-Hans', tw: 'zh-Hant', ko: 'ko' };
 const WORDS = {
-  en: { where: 'Which area?', here: 'Around here', anywhere: 'Anywhere', ask: 'What would you like to eat?', any: 'Anything you recommend', near: (s, m) => `About ${m} min walk from ${s}`, until: (t) => `Scheduled to be open until ${t}`, reserve: 'Reservation needed', qr: 'Scan with your camera to open the map' },
-  zh: { where: '想去哪一带？', here: '就在附近', anywhere: '哪里都可以', ask: '您想吃什么？', any: '请帮我推荐', near: (s, m) => `从${s}步行约${m}分钟`, until: (t) => `预计营业至 ${t}`, reserve: '需要预约', qr: '用相机扫描即可打开地图' },
-  tw: { where: '想去哪一帶？', here: '就在附近', anywhere: '哪裡都可以', ask: '您想吃什麼？', any: '請幫我推薦', near: (s, m) => `從${s}步行約${m}分鐘`, until: (t) => `預計營業至 ${t}`, reserve: '需要預約', qr: '用相機掃描即可開啟地圖' },
-  ko: { where: '어느 지역으로 가시나요?', here: '이 근처', anywhere: '어디든 좋아요', ask: '무엇을 드시고 싶으세요?', any: '추천해 주세요', near: (s, m) => `${s}에서 걸어서 약 ${m}분`, until: (t) => `${t}까지 영업 예정`, reserve: '예약 필요', qr: '카메라로 스캔하면 지도가 열립니다' },
+  en: { far: (s, k) => `About ${k} km from ${s}`, which: 'Which looks good to you?', where: 'Which area?', here: 'Around here', anywhere: 'Anywhere', ask: 'What would you like to eat?', any: 'Anything you recommend', near: (s, m) => `About ${m} min walk from ${s}`, until: (t) => `Scheduled to be open until ${t}`, reserve: 'Reservation needed', qr: 'Scan with your camera to open the map' },
+  zh: { far: (s, k) => `距${s}约${k}公里`, which: '您想去哪一家？', where: '想去哪一带？', here: '就在附近', anywhere: '哪里都可以', ask: '您想吃什么？', any: '请帮我推荐', near: (s, m) => `从${s}步行约${m}分钟`, until: (t) => `预计营业至 ${t}`, reserve: '需要预约', qr: '用相机扫描即可打开地图' },
+  tw: { far: (s, k) => `距${s}約${k}公里`, which: '您想去哪一家？', where: '想去哪一帶？', here: '就在附近', anywhere: '哪裡都可以', ask: '您想吃什麼？', any: '請幫我推薦', near: (s, m) => `從${s}步行約${m}分鐘`, until: (t) => `預計營業至 ${t}`, reserve: '需要預約', qr: '用相機掃描即可開啟地圖' },
+  ko: { far: (s, k) => `${s}에서 약 ${k}km`, which: '어느 쪽이 좋으세요?', where: '어느 지역으로 가시나요?', here: '이 근처', anywhere: '어디든 좋아요', ask: '무엇을 드시고 싶으세요?', any: '추천해 주세요', near: (s, m) => `${s}에서 걸어서 약 ${m}분`, until: (t) => `${t}까지 영업 예정`, reserve: '예약 필요', qr: '카메라로 스캔하면 지도가 열립니다' },
 };
 // 名前と、どんな食べものかの短い説明
 const FOOD = {

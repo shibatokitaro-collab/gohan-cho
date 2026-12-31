@@ -266,8 +266,7 @@ function compare(p, v) {
 /* ---------- 追加 ---------- */
 $('#addBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>お店を追加</h2>${closeBtn}</div><div class="add-ways">
-    <div class="search"><i class="ti ti-search"></i><input id="aQ" type="search" enterkeyhint="search" placeholder="店名か、お店のリンク" aria-label="店名か、お店のリンク"></div><div class="geo-results" id="aR"></div>
-    <button class="way" id="aL"><i class="ti ti-link"></i><span><b>食べログ・Googleマップのリンクから追加</b><span>お店のページで「共有」→「コピー」してから、ここを押します</span></span></button>
+    <div class="search"><i class="ti ti-search"></i><input id="aQ" type="search" enterkeyhint="search" placeholder="店名で探す" aria-label="店名で探す。お店のリンクも貼れます"><button type="button" class="paste" id="aL"><i class="ti ti-clipboard"></i>リンクを貼る</button></div><p class="hint add-note">食べログ・Googleマップのお店のリンクも使えます</p><div class="geo-results" id="aR"></div>
     <label class="way"><i class="ti ti-photo-search"></i><span><b>撮った写真から、行った店を追加</b><span>日付と場所を読み取ります。前の写真もまとめて選べます</span></span><input type="file" id="aP" accept="image/*" multiple hidden></label>
     <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、行きたい・お客様向けリストに入れます。好みの手がかりにもなります</span></span><input type="file" id="aI" accept="image/*" hidden></label></div>`);
   $('#aQ').onkeydown = async (e) => {
@@ -280,7 +279,7 @@ $('#addBtn').onclick = () => {
   $('#aL').onclick = async () => {
     let t = ''; try { t = await navigator.clipboard.readText(); } catch { /* 許可されないときは 欄に貼ってもらう */ }
     if (/https?:\/\//.test(t)) { $('#aQ').value = t.trim(); return fromLink(t); }
-    $('#aR').innerHTML = `<p class="hint">${t ? 'コピーされているのは、リンクではないようです。' : ''}上の欄を長押しして「ペースト」を押してください</p>`; $('#aQ').focus();
+    $('#aR').innerHTML = `<p class="hint">${t ? 'コピーされているのは、リンクではないようです。お店のページで「共有」→「コピー」してから、もう一度押してください' : '貼り付けられませんでした。お店のページで「共有」→「コピー」してから もう一度押すか、欄を長押しして「ペースト」を選んでください'}</p>`;
   };
   $('#aP').onchange = (e) => fromPhotos([...e.target.files]);
   $('#aI').onchange = (e) => fromInsta(e.target.files[0]);

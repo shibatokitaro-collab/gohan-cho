@@ -2,7 +2,7 @@
 'use strict';
 
 const ANY = '*';   // 方面：'' は今いる場所、ANY は どこでもよい
-const G = { area: '', genre: null, list: [], busy: false, lang: '', abroad: false, asked: new Set() };
+const G = { area: '', genre: null, list: [], busy: false, lang: '', abroad: false, asked: new Set(), n: 0 };   // n：何組目の2軒を見ているか
 // 実際に案内したお店から、選ばれやすいジャンルを少し上に（喜ばれたかは運転手にはわからないので聞かない）
 const guestLike = (g) => Math.max(-3, Math.min(3, S.places.filter((p) => p.genre === g).reduce((a, p) => a + (LISTED(p) ? 1 : p.guest === 'no' ? -1 : 0) + 2 * (p.guided || 0), 0)));
 const untilOf = (p) => { const o = openState(p); return o?.open ? o.until : ''; };
@@ -42,6 +42,48 @@ function spotOf(p) {
 }
 const nearSpot = (p, area) => { const s = spotOf(p); return s ? `${s.k}から歩いて約${s.m}分` : area || ''; };
 
+// 歩く時間は 選んだ方面から。歩くには遠いときは距離で、方面がないときは いちばん近い名所から
+function walkOf(p, l) {
+  const a = AREAS.find((x) => x.k === G.area), m = a && Math.max(1, Math.round((distM(a, p) * 1.3) / 80));
+  if (a && m <= 25) return l ? WORDS[l].near(AREA_NAMES[a.k][LI[l]], m) : `${a.k}から歩いて約${m}分`;
+  if (a) { const k = (distM(a, p) / 1000).toFixed(1); return l ? WORDS[l].far(AREA_NAMES[a.k][LI[l]], k) : `${a.k}から約${k}km`; }
+  const s = spotOf(p); return !s ? '' : l ? WORDS[l].near(PLACES[s.k][LI[l]], s.m) : nearSpot(p, '');
+}
+
+/* ---------- 2軒を写真で見比べる ---------- */
+const YEN = { 'ラーメン': '約1,000円', 'にしんそば': '約1,500円', 'うどん・そば': '約1,200円', '喫茶・パン': '約900円', '抹茶・甘味': '約1,300円', 'おばんざい': '約2,500円', '寿司': '約4,000円', '京料理': '約6,000円' };
+const budgetOf = (p) => p.budget || (DEMO ? YEN[p.genre] || '約3,000円' : '');   // 本番はまだ予算のデータがないので出ない
+const pairable = (p) => DEMO || !!photoOf(p);   // 写真がないと比べられないので、写真のあるお店どうしを組にする
+function duo(ps, l) {   // このままお客様に見せる画面なので、家族の点数や案内の回数は出さない
+  return `<div class="duo">${ps.map((p) => {
+    const ph = photoOf(p), u = untilOf(p), f = l && FOOD[p.genre]?.[l];
+    return `<article class="duo-t"><button class="ph" data-big="${p.id}" aria-label="${esc(p.name)}の写真を大きく見る"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</button><div class="tx"><h4 lang="ja">${esc(p.name)}</h4>
+      <p class="fd"${l ? ` lang="${LANG_TAG[l]}"` : ''}>${esc(f ? f[0] : p.genre || '')}${budgetOf(p) ? `<b>${esc(budgetOf(p))}</b>` : ''}</p><p class="wk"${l ? ` lang="${LANG_TAG[l]}"` : ''}>${esc(walkOf(p, l))}</p>
+      <p class="hr ${u ? 'ok' : ''}"${l ? ` lang="${LANG_TAG[l]}"` : ''}>${u ? esc(l ? WORDS[l].until(u) : `${u}まで営業`) : l ? '' : '営業時間は未確認'}</p><button class="more" data-more="${p.id}">くわしく<i class="ti ti-chevron-right"></i></button></div></article>`;
+  }).join('')}</div>`;
+}
+function pairs() {
+  const xs = G.list.map((p) => placeById(p.id) || p), ok = xs.filter(pairable), no = xs.filter((p) => !pairable(p)), out = [];
+  for (let i = 0; i < ok.length; i += 2) out.push(ok.slice(i, i + 2));
+  return { out, no };
+}
+function duoArea() {
+  const { out, no } = pairs(); G.n = Math.max(0, Math.min(G.n, out.length - 1)); const ps = out[G.n];
+  if (!ps) return no.map(sugCard).join('');
+  return `${ps.length === 2 ? duo(ps, G.lang) : sugCard(ps[0])}
+    ${out.length > 1 ? `<div class="pager"><button id="gPrev" ${G.n ? '' : 'disabled'} aria-label="前の2軒"><i class="ti ti-chevron-left"></i>前</button><span>${G.n + 1}／${out.length}組</span><button id="gNext" ${G.n < out.length - 1 ? '' : 'disabled'}>次の2軒<i class="ti ti-chevron-right"></i></button></div>` : ''}
+    ${no.length ? `<h4>写真がまだないお店</h4>${no.map(sugCard).join('')}` : ''}`;
+}
+// 運転手用のくわしい情報（電話・地図・案内した・出さない）
+function details(p) {
+  if (!p) return;
+  openSheet(`<div class="sheet-title"><h2>くわしく</h2>${closeBtn}</div><div class="guide">${sugCard(p)}</div>`);
+  const box = $('#sheetBody');
+  $('[data-show]', box).onclick = () => showGuest(p);
+  $$('[data-fb]', box).forEach((b) => { b.onclick = () => { closeSheet(); feedback(p, b.dataset.fb); }; });
+  $$('[data-in]', box).forEach((b) => b.addEventListener('click', () => setTimeout(() => { if ($('#sheetBody .sug')) details(placeById(p.id)); }, 50)));
+}
+
 /* ---------- 画面 ---------- */
 function renderGuide() {
   const v = $('#view-guide'), l = G.lang, top = v.scrollTop, sub = (t) => (l ? `<small lang="${LANG_TAG[l]}">${esc(t)}</small>` : '');
@@ -52,15 +94,19 @@ function renderGuide() {
   const body = G.genre == null
     ? `${step(2, '何を食べたい？', l && WORDS[l].ask)}<button class="big-any" data-g=""><i class="ti ti-sparkles"></i><b>おまかせ${sub(l && WORDS[l].any)}</b></button><h4>京都らしいもの</h4>${grid(true)}<h4>普通においしいもの</h4>${grid(false)}`
     : `<button class="picked" id="gB"><i class="ti ti-chevron-left"></i><span>${areas.find((a) => a[0] === G.area)[1]}<em>／</em>${G.genre || 'おまかせ'}${sub(l && `${areas.find((a) => a[0] === G.area)[2]} / ${G.genre ? foodName(G.genre, l) : WORDS[l].any}`)}</span><b>変える</b></button>
-      ${G.list.map((p) => placeById(p.id) || p).map(sugCard).join('') || (G.busy ? '' : '<div class="empty"><i class="ti ti-mood-puzzled"></i>近くに、いま開いていそうな候補がありません。<br>場所かジャンルを変えてみてください</div>')}${G.busy ? '<div class="empty"><i class="ti ti-loader-2 spin"></i>ほかのおすすめも探しています</div>' : elsewhere()}`;
+      ${duoArea() || (G.busy ? '' : '<div class="empty"><i class="ti ti-mood-puzzled"></i>近くに、いま開いていそうな候補がありません。<br>場所かジャンルを変えてみてください</div>')}${G.busy ? '<div class="empty"><i class="ti ti-loader-2 spin"></i>ほかのおすすめも探しています</div>' : elsewhere()}`;
+  const ask = G.genre != null && pairs().out[G.n]?.length === 2;
   const keepX = ['gL'].map((k) => [k, $('#' + k)?.scrollLeft || 0]);
-  v.innerHTML = `<div class="guide"><div class="g-head"><h2>お客様向けのお店</h2>${G.abroad ? '' : langBar('gL', l)}</div>${G.abroad ? langBar('gL', l) : ''}${G.genre == null ? `<p class="small muted g-note">車を動かす前に使ってください</p>${step(1, 'どのあたりで？', l && WORDS[l].where)}${chips}` : ''}${body}</div>`;
+  v.innerHTML = `<div class="guide"><div class="g-head"><h2${ask && l ? ` lang="${LANG_TAG[l]}"` : ''}>${ask ? (l ? WORDS[l].which : 'どちらがお好みですか？') : 'お客様向けのお店'}</h2>${G.abroad ? '' : langBar('gL', l)}</div>${G.abroad ? langBar('gL', l) : ''}${G.genre == null ? `<p class="small muted g-note">車を動かす前に使ってください</p>${step(1, 'どのあたりで？', l && WORDS[l].where)}${chips}` : ''}${body}</div>`;
   keepX.forEach(([k, x]) => { $('#' + k).scrollLeft = x; }); v.scrollTop = top;
   $('#gL').onclick = (e) => { if (pickLang(e)) renderGuide(); };
   if ($('#gA')) $('#gA').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; G.area = b.dataset.v; renderGuide(); };
   $$('[data-g]', v).forEach((b) => { b.onclick = () => pickGenre(b.dataset.g); });
   $$('[data-area]', v).forEach((b) => { b.onclick = () => { G.area = b.dataset.area; pickGenre(G.genre); }; });
   if ($('#gB')) $('#gB').onclick = () => { G.genre = null; renderGuide(); v.scrollTop = 0; };
+  [['#gPrev', -1], ['#gNext', 1]].forEach(([k, d]) => { if ($(k)) $(k).onclick = () => { G.n += d; renderGuide(); v.scrollTop = 0; }; });
+  $$('[data-big]', v).forEach((b) => { b.onclick = () => showGuest(placeById(b.dataset.big)); });
+  $$('[data-more]', v).forEach((b) => { b.onclick = () => details(placeById(b.dataset.more)); });
   $$('[data-show]', v).forEach((b) => { b.onclick = () => showGuest(placeById(b.dataset.show)); });
   $$('[data-fb]', v).forEach((b) => { b.onclick = () => feedback(placeById(b.dataset.id), b.dataset.fb); });
 }
@@ -75,7 +121,7 @@ function elsewhere() {
 async function pickGenre(g) {
   if (!G.area && !S.here && !(await locate())) { toast('今いる場所が分からないので、上から行き先を選んでください', null, null, 4500); return; }
   const q = { genre: g, area: G.area }, mine = () => G.genre === g && G.area === q.area;
-  G.genre = g; G.list = suggest(q); G.busy = true; renderGuide(); $('#view-guide').scrollTop = 0;
+  G.genre = g; G.n = 0; G.list = suggest(q); G.busy = true; renderGuide(); $('#view-guide').scrollTop = 0;
   const got = await seek(q); if (!mine()) return;
   // 見ている順番は変えず、見つかったお店を下に足す
   G.busy = false; if (got) { const has = new Set(G.list.map((p) => p.id)); G.list.push(...suggest(q, 12).filter((p) => !has.has(p.id))); }
@@ -86,7 +132,7 @@ function sugCard(p) {
   const ph = photoOf(p), u = untilOf(p);
   return `<article class="sug"><div class="pic"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</div><div class="in"><h4>${esc(p.name)}</h4>
     <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}${LISTED(p) ? '<span class="badge gd">お客様向けリスト</span>' : '<span class="badge plain">おすすめ</span>'}${kindBadge(p)}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
-    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(nearSpot(p, G.area === ANY ? '' : G.area))}${telOf(p) ? ` · <a href="${telOf(p)}"><i class="ti ti-phone"></i>${esc(p.phone)}</a>` : ''}</p>
+    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(walkOf(p))}${telOf(p) ? ` · <a href="${telOf(p)}"><i class="ti ti-phone"></i>${esc(p.phone)}</a>` : ''}</p>
     <div class="acts wide"><button class="btn primary" data-show="${p.id}"><i class="ti ti-device-mobile"></i>お客様に見せる</button><a class="btn line" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener">地図</a></div>${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>ここへ案内した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>${into(p, ['want'])}` : ''}</div></article>`;
 }
 // 案内したことを覚える。案内したお店は お客様向けリストに入り、次から上に出る
@@ -99,10 +145,10 @@ function feedback(p, how) {
 }
 // お客様に見せる画面。ことばを変えると 説明もそのことばになる（店名は看板と見くらべられるよう 日本語のまま）
 function showGuest(p) {
-  const l = G.lang, tag = LANG_TAG[l], w = WORDS[l], ph = photoOf(p), u = untilOf(p), s = spotOf(p), f = l && FOOD[p.genre]?.[l];
+  const l = G.lang, tag = LANG_TAG[l], w = WORDS[l], ph = photoOf(p), u = untilOf(p), f = l && FOOD[p.genre]?.[l];
   const url = /^https:\/\//.test(p.gmaps_url || '') ? p.gmaps_url : `https://www.google.com/maps/search/?api=1&query=${DEMO ? `${p.lat},${p.lng}` : encodeURIComponent(`${p.name} ${p.address || ''}`)}`;
   let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { console.warn('qr', e); }
-  const near = !s ? '' : l ? w.near(PLACES[s.k][LI[l]], s.m) : nearSpot(p, '');
+  const near = walkOf(p, l);
   const facts = [near, u && (l ? w.until(u) : `${u}まで営業予定`), p.reserve && (l ? w.reserve : '要予約'), p.rating && `Google ★ ${Number(p.rating).toFixed(1)}`].filter(Boolean);
   openSheet(`<div class="sheet-title"><span></span>${closeBtn}</div>${langBar('shL', l)}<div class="show" lang="${tag}">${ph ? `<div class="sug" style="margin:0"><div class="pic"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</div></div>` : `<div style="font-size:72px;line-height:1.2">${emoji(p.genre)}</div>`}
     <h2 lang="ja">${esc(p.name)}</h2>${l ? (f ? `<p class="food">${f[0]}</p><p class="pitch">${f[1]}</p>` : '') : `<p class="pitch">${esc(p.pitch || p.genre || '')}</p>`}

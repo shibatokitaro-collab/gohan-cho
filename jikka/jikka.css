@@ -203,3 +203,25 @@ button.way{cursor:pointer}
 .more-row select{min-height:42px}
 .jikka .btn.primary.block{min-height:46px;border-radius:14px;box-shadow:none}
 #toApp{color:#54358A;min-height:34px;padding:4px 12px;font-size:13px}
+.add-ways .search{display:flex;align-items:center}
+.add-ways .search input{flex:1;min-width:0;padding-right:128px}
+.paste{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:36px;padding:4px 12px;border-radius:999px;background:#F1EAF8;color:#54358A;font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer}
+.jikka .paste i{position:static;transform:none;font-size:16px;color:inherit}
+.paste::after{content:"";position:absolute;inset:-5px 0}
+.add-note{margin:-4px 0 4px 6px}
+
+/* 2軒を写真で見比べる */
+.duo{display:grid;gap:10px;margin:0 0 12px;grid-template-columns:1fr 1fr}
+.duo-t{background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 1px 6px rgba(80,50,20,.1);display:flex;flex-direction:column}
+.duo .ph{display:grid;place-items:center;width:100%;background:var(--cream2) center/cover;font-size:56px;border:0;padding:0;cursor:pointer}
+.duo .ph{aspect-ratio:1/1.12}
+.duo .tx{padding:10px 12px 12px;display:flex;flex-direction:column;flex:1}
+.guide .duo h4{margin:0;font:900 16px/1.35 var(--head);color:var(--ink)}
+.duo h4{min-height:2.7em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.duo p{margin:3px 0 0;font-size:14px;line-height:1.45}
+.duo .fd b{margin-left:6px;white-space:nowrap}.duo .fd b{display:block;margin:0}
+.duo .wk{color:var(--ink2)}.duo .hr{color:var(--ink2);font-weight:700;font-size:13px}.duo .hr.ok{color:#1E6B45}
+.duo .more{margin-top:auto;padding:10px 0 0;color:#54358A;font-weight:700;font-size:14px;text-align:left;cursor:pointer;min-height:34px}
+.pager{display:flex;align-items:center;justify-content:space-between;margin:10px 0 14px;font-size:14px;color:var(--ink2)}
+.pager button{min-height:42px;padding:4px 14px;border-radius:999px;background:#F1EAF8;color:#54358A;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.pager button:disabled{opacity:.35}
