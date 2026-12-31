@@ -120,6 +120,10 @@ const DB = DEMO ? {
     const photos = await Promise.all(blobs.map((b) => new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); })));
     this.d.visits.unshift({ id: uid(), created_by: 'me', ...row, photos }); this.put();
   },
+  async menu(id) {   // 見本：少し待って 決まった中身を出す
+    const p = this.d.places.find((x) => x.id === id), m = { 'にしんそば': [{ n: 'にしんそば', p: 1500 }, { n: '天ざる', p: 1800 }], '洋食': [{ n: 'オムライス', p: 1200 }, { n: 'ハンバーグ' }] }[p.genre] || [];
+    await new Promise((r) => setTimeout(r, 900)); Object.assign(p, { menu: m, budget: '1,000〜2,000円', menu_at: new Date().toISOString() }); this.put(); return { menu: p.menu, budget: p.budget, menu_at: p.menu_at };
+  },
   async more({ area, genre }) {
     const near = (r) => { const a = AREAS.find((x) => x.k === area); return !a || distM(a, r) < 2500; };
     const xs = REC1.filter((r) => !this.d.places.some((p) => p.name === r.name) && near(r) && (!genre || r.genre === genre));
@@ -197,6 +201,7 @@ const DB = DEMO ? {
     return data.made;
   },
   async guide(q) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'guide', book: this.book, ...q } }); if (error) throw error; return data.made; },
+  async menu(id) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'menu', place: id } }); if (error) throw error; return data; },
   async look(id) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'look', place: id } }); if (error) throw error; return data; },
   async setHome(h) { const { error } = await sb.from('books').update({ home_lat: h.lat, home_lng: h.lng }).eq('id', this.book); if (error) throw error; },
   async setTaste(t) { const { error } = await sb.from('books').update({ taste_own: t.own || null, taste_guest: t.guest || null }).eq('id', this.book); if (error) throw error; },

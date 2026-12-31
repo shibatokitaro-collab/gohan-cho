@@ -59,7 +59,7 @@ function walkOf(p, l, short) {
 function shopCard(p) {
   const l = G.lang, tag = l ? ` lang="${LANG_TAG[l]}"` : '', ph = photoOf(p), u = untilOf(p), f = l && FOOD[p.genre]?.[l], say = f ? f[1] : l ? '' : p.pitch;
   return `<article class="shop"><button class="ph" data-big="${p.id}" aria-label="${esc(p.name)}の写真を大きく見る"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</button><div class="tx"><div><h4 lang="ja">${esc(p.name)}</h4>
-    <p${tag}>${esc([f ? f[0] : p.genre, walkOf(p, l, true)].filter(Boolean).join(' · '))}</p>${say ? `<p class="say"${tag}>${esc(say)}</p>` : ''}${u ? `<p class="hr ok"${tag}>${esc(l ? WORDS[l].until(u) : `${u}まで営業`)}</p>` : l ? '' : '<p class="hr">営業時間は未確認</p>'}</div>
+    <p${tag}>${esc([f ? f[0] : p.genre, walkOf(p, l, true), l ? (p.budget || '').replace(/円/, ' yen').replace('〜', '–') : p.budget].filter(Boolean).join(' · '))}</p>${say ? `<p class="say"${tag}>${esc(say)}</p>` : ''}${u ? `<p class="hr ok"${tag}>${esc(l ? WORDS[l].until(u) : `${u}まで営業`)}</p>` : l ? '' : '<p class="hr">営業時間は未確認</p>'}</div>
     <div class="bt"><button class="qrb" data-big="${p.id}"${tag}><i class="ti ti-qrcode"></i>${l ? WORDS[l].map : '地図を渡す'}</button><button class="more" data-more="${p.id}">くわしく<i class="ti ti-chevron-right"></i></button></div></div></article>`;
 }
 function shops() {
@@ -71,6 +71,7 @@ function shops() {
 function details(p) {
   if (!p) return;
   openSheet(`<div class="sheet-title"><h2>くわしく</h2>${closeBtn}</div><div class="guide">${sugCard(p)}</div>`);
+  openFacts(p);
   const box = $('#sheetBody');
   $$('[data-fb]', box).forEach((b) => { b.onclick = () => { closeSheet(); feedback(p, b.dataset.fb); }; });
 }

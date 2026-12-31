@@ -240,3 +240,4 @@ button.way{cursor:pointer}
 .rec [data-open]{cursor:pointer}
 #sheetBody .about p{margin:10px 0 0}#sheetBody .about .reason{font-size:14px;background:var(--honey-soft);border-radius:12px;padding:8px 10px;margin:10px 0 0}
 .facts + .hint{margin:-8px 0 14px}
+.facts .yen{margin-left:8px}.facts .wait{color:var(--ink2);font-size:14px}.facts a{color:#54358A;font-weight:700;font-size:14px;display:inline-block;padding:4px 0}
