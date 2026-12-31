@@ -370,10 +370,24 @@ function stepAmounts(r) {
   });
 }
 // 画面用：esc は それぞれのアプリのものを使う
+// 文にはじめから書いてある分量（醤油大さじ2・水600ml）も 同じ緑の印にして、分量の見え方をそろえる
+const AMT_IN = new RegExp(String.raw`((?:大さじ|小さじ)\s*(?:${TO_AMT()})(?:と小さじ\s*(?:${NUM}))?(?:強|弱)?|(?:${TO_AMT()})\s*(?:ml|mL|cc|kg|g|L|リットル|グラム|カップ)(?![A-Za-z])|(?:ひと|ふた)つまみ)`);
+function TO_AMT() { return String.raw`(?:${NUM})(?:\s*[~〜～\-−–]\s*(?:${NUM}))?`; }
 function stepWithAmounts(s, a, esc) {
+  // 印のすぐ後ろの「、。」だけが次の行の頭に落ちないよう、ひとまとめにする
+  const chip = (t, after) => { const p = (after.match(/^[、。）」]+/) || [''])[0]; const c = `<span class="amt">${esc(t)}</span>`; return [p ? `<span class="nb">${c}${esc(p)}</span>` : c, p.length]; };
+  const plain = (t) => t.split(AMT_IN).map((x, i, l) => {
+    if (i % 2 === 0) { const cut = i ? (x.match(/^[、。）」]+/) || [''])[0].length : 0; return esc(x.slice(cut)); }
+    return chip(x, l[i + 1] || '')[0];
+  }).join('');
   let at = 0, out = '';
-  for (const m of a?.marks || []) { out += `${esc(s.slice(at, m.end))}<span class="amt">${esc(m.text)}</span>`; at = m.end; }
-  return out + esc(s.slice(at)) + (a?.extra || []).map((g) => `<span class="amt-list"><b>${esc(g.group)}</b> ${g.items.map((i) => `<span>${esc(i.name)} <b>${esc(i.qty)}</b></span>`).join('')}</span>`).join('');
+  for (const m of a?.marks || []) { out += plain(s.slice(at, m.end)); const [h, n] = chip(m.text, s.slice(m.end)); out += h; at = m.end + n; }
+  return out + plain(s.slice(at)) + (a?.extra || []).map((g) => `<span class="amt-list"><b>${esc(g.group)}</b> ${g.items.map((i) => `<span>${esc(i.name)} <b>${esc(i.qty)}</b></span>`).join('')}</span>`).join('');
+}
+// 作り方の見出しに、いま何人分の量で書いてあるかを添える（q は人数を変えたあとのレシピ）
+function stepServ(r, q, esc) {
+  if (!servingsOf(r.servings)) return '';
+  return ` <span class="step-serv">${q === r ? `${esc(r.servings)}の量` : `${esc(q.servings)}の量（もとは${esc(r.servings)}）`}</span>`;
 }
 // 読み上げ用：文のあとに 分量をまとめて言う
 function stepSpeech(q, i) {

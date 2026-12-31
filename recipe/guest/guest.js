@@ -159,7 +159,7 @@ function renderDetail(r) {
     <div class="ing">${ingRows(q, (i) => `<div class="ing-row">${mark(i)}<span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:10px"><i class="ti ti-shopping-cart"></i>${keys.length ? `足りない${missing.length}つ` : '材料'}を買い物リストに入れる</button>` : ''}
     </div><div>
-    <div class="section-h">作り方</div>
+    <div class="section-h">作り方${stepServ(r, q, esc)}</div>
     <ol class="steps">${q.steps.map((s, i) => `<li>${r.step_images[i] ? `<img class="step-img" src="${esc(r.step_images[i])}" alt="" loading="lazy">` : ''}<div>${stepWithAmounts(s, am[i], esc)}</div></li>`).join('') || '<p class="muted small">手順が入っていません</p>'}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     </div></div>
@@ -318,7 +318,7 @@ function renderCook() {
       <div class="cook-ing ${C.fold ? 'fold' : ''}" id="gIng"><div class="section-h row gap8 wrap" style="margin-top:4px">材料 ${servHtml(r)}<span class="muted small">使ったら押して印を</span></div>${servNote(r)}
         ${ingRows(q, (i, k) => { const on = C.done.has(k); return `<button class="ing-row ${on ? 'done' : ''}" data-ck="${k}" aria-pressed="${on}" style="width:100%;text-align:left"><span class="mark ${on ? 'have' : 'stap'}"><i class="ti ti-${on ? 'check' : 'circle'}"></i></span><span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></button>`; })}</div>
       <div class="cook-step">
-        <div class="row between"><span class="count">手順 ${C.i + 1} / ${n}</span><button class="btn ghost sm cook-ing-toggle" id="gFold"><i class="ti ti-list"></i>${C.fold ? '材料を見る' : '材料を隠す'}</button></div>
+        <div class="row between"><span class="count">手順 ${C.i + 1} / ${n}${stepServ(r, q, esc)}</span><button class="btn ghost sm cook-ing-toggle" id="gFold"><i class="ti ti-list"></i>${C.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${r.steps.map((_, k) => `<span class="${k <= C.i ? 'on' : ''}"></span>`).join('')}</div>
         <div class="g-stage">${img ? `<img class="cook-img" src="${esc(img)}" alt="">` : ''}<div class="g-side">
         <div class="txt" aria-live="polite">${stepWithAmounts(s, stepAmounts(q)[C.i], esc)}</div>

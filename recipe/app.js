@@ -637,7 +637,7 @@ function openRecipe(id) {
     <div class="ing">${ingHtml(q, keys) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:8px"><i class="ti ti-shopping-cart"></i>足りない${missing.length}つを買い物リストに入れる</button>` : ''}
     </div><div>
-    <div class="section-h row between"><span>作り方</span>${(r.steps || []).length && !stepImgs(r).some(Boolean) ? '<button class="btn soft sm" id="dDraw2"><i class="ti ti-brush"></i>絵を入れる</button>' : ''}</div>
+    <div class="section-h row between"><span>作り方${stepServ(r, scaled(r), esc)}</span>${(r.steps || []).length && !stepImgs(r).some(Boolean) ? '<button class="btn soft sm" id="dDraw2"><i class="ti ti-brush"></i>絵を入れる</button>' : ''}</div>
     <ol class="steps" id="dSteps">${stepsHtml(r)}</ol>
     ${r.tips ? `<div class="tips"><b>コツ</b> ${esc(r.tips)}</div>` : ''}
     ${r.memo ? `<div class="section-h">メモ</div><div class="cookrec" style="white-space:pre-wrap">${esc(r.memo)}</div>` : ''}
@@ -1489,7 +1489,7 @@ function renderCook() {
     <div class="cook-body">
       <div class="cook-ing ${K.fold ? 'fold' : ''}" id="kIng"><div class="section-h row gap8 wrap" style="margin-top:4px">材料 ${servHtml(r)}<span class="muted small">使ったら押して印を</span></div>${servNote(r)}${ings}</div>
       <div class="cook-step">
-        <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
+        <div class="row between"><span class="count">手順 ${K.i + 1} / ${steps.length}${stepServ(r, q, esc)}</span><button class="btn ghost sm cook-ing-toggle" id="kIngT"><i class="ti ti-list"></i>${K.fold ? '材料を見る' : '材料を隠す'}</button></div>
         <div class="cook-dots">${steps.map((_, k) => `<span class="${k <= K.i ? 'on' : ''}"></span>`).join('')}</div>
         <div class="k-stage"><div class="k-media">${K.video ? `<div class="cook-video" id="kVideoSlot"></div><div class="row gap8" style="margin:-4px 0 10px"><button class="btn line sm" id="kReplay"><i class="ti ti-rotate"></i>もう一度</button>${stepTime(r, K.i) != null ? '<button class="btn line sm" id="kHere"><i class="ti ti-pin"></i>ここから始める</button>' : ''}${K.muted !== false ? '<button class="btn soft sm" id="kUnmute"><i class="ti ti-volume"></i>音を出す</button>' : ''}</div>` : stepImgUrl(r, K.i) ? `<img class="cook-img" src="${esc(stepImgUrl(r, K.i))}" alt="">` : ''}</div><div class="k-side">
         <div class="txt" aria-live="polite">${stepWithAmounts(s, stepAmounts(q)[K.i], esc)}</div>

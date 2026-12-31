@@ -538,3 +538,5 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .amt{display:inline-block;max-width:100%;line-height:1.35;margin:0 2px;padding:1px 6px;border-radius:7px;background:var(--green-soft);color:var(--green-ink);font-size:.86em;font-weight:700}
 .amt-list>span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .amt-list{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--green-soft);color:var(--green-ink);font-size:.86em;line-height:1.5}
+.nb{white-space:nowrap}
+.step-serv{display:inline-block;color:var(--muted,#6b6557);font-family:inherit;font-size:12px;font-weight:500}
