@@ -11,6 +11,8 @@ SKINLAB = {'f': (71, 11.5, 19), 'm': (66, 12.5, 21), 'old': (66, 13, 20), 'kid':
 KIND = {'sakura': 'old', 'yoko': 'old', 'takeshi': 'old', 'tanaka': 'old', 'mori': 'old', 'haruto': 'kid', 'satou': 'm', 'kobayashi': 'm', 'c2': 'm', 'c3': 'm'}
 SKIN = {'sakura': [[(140,190),(175,190),(205,130),(235,100),(280,90),(320,88),(398,100),(422,150),(470,188),(505,200),(500,270),(530,328),(644,328),(644,392),(480,440),(320,458),(160,440),(0,392),(0,328),(110,325),(150,280)], [(0,385),(85,385),(90,535),(214,540),(214,644),(0,644)]],
         'yoko': [[(135,205),(165,195),(195,195),(235,130),(270,90),(330,80),(390,100),(430,150),(455,195),(485,195),(515,205),(505,280),(560,315),(644,345),(644,388),(480,412),(420,460),(410,505),(320,550),(230,515),(225,460),(165,408),(0,388),(0,345),(100,310),(150,275)], [(0,385),(85,385),(90,535),(232,540),(232,644),(0,644)]]}
+# 金髪の人は、髪の範囲を多角形で決めて黒髪にする（1024px）
+HAIR = {'hara': [[(0,0),(0,425),(60,425),(115,410),(178,335),(212,302),(262,300),(303,325),(330,245),(362,165),(425,138),(512,122),(600,138),(662,165),(692,245),(722,325),(765,300),(812,302),(850,340),(915,440),(965,425),(1024,425),(1024,0)], [(500,800),(680,792),(790,800),(785,640),(1024,620),(1024,1024),(500,1024)]]}
 def lab(c):
     c = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4) @ np.array([[.4124, .2126, .0193], [.3576, .7152, .1192], [.1805, .0722, .9505]]) / [.9505, 1, 1.089]
     f = np.where(c > .008856, np.cbrt(np.maximum(c, 1e-9)), 7.787 * c + 16 / 116); return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
@@ -41,7 +43,7 @@ def one(a):
             if part == 'opacity' or part == 'head':
                 hair = 1 - np.clip((lum - (.34 if part == 'head' else 2)) / .14, 0, 1); hair = hair * (Y < .6) if part == 'head' else hair
                 if part == 'head':
-                    hair = np.maximum(hair, 0); low = ((Y > .607) & (X < .13)) | ((Y > .65) & (X < .33))
+                    hair = np.maximum(hair, 0); low = ((Y > .607) & (X < .13)) | ((Y > (.82 if k == 'hara' else .65)) & (X < .33))
                     L = lab(c); core = L[int(.30 * s):int(.44 * s), int(.40 * s):int(.60 * s)].reshape(-1, 3); m = np.median(core[core[:, 0] > 45], 0); shift = (m, np.array(SKINLAB[KIND.get(k, 'f')]) - m)
                     d = L - m; w = np.exp(-((d[..., 1] / 16) ** 2 + (d[..., 2] / 17) ** 2) ** 2) * np.clip((L[..., 0] - 22) / 16, 0, 1) * (~low); L2 = L + shift[1] * w[..., None]; L2[..., 1] = L2[..., 1] - (L2[..., 1] - (m + shift[1])[1]) * .3 * w * (np.abs(d[..., 1]) < 9)
                     if k in WRINKLE:  # しわ：たけしさんの顔の細かな陰影を移す
@@ -54,7 +56,7 @@ def one(a):
                 if k not in GREY:
                     if part == 'head' and k in ('c4', 'c2', 'c3', 'mori'): hair = np.maximum(hair, np.clip((.62 - lum) / .15, 0, 1) * (np.maximum(np.abs(X - .5) - .13, 0) / .03).clip(0, 1) * (Y < .32) + island * .999)
                     if part == 'head': hair = np.maximum(hair, island * 1.)
-                    l2 = c @ [.3, .59, .11]; dark = (l2 * (.74 if k != 'c4' else .55) + .018)[..., None] * np.array([1.06, .97, .9]); hair = hair[..., None] * .92; c = c * (1 - hair) + dark * hair
+                    l2 = c @ [.3, .59, .11]; dark = (l2 * ({'c4': .55, 'hara': .34}.get(k, .74)) + .018)[..., None] * np.array([1.06, .97, .9]); hair = hair[..., None] * .92; c = c * (1 - hair) + dark * hair
                 else:
                     M = Image.new('L', (644, 644), 255); [ImageDraw.Draw(M).polygon(q, fill=0) for q in (SKIN[k] if part == 'head' else [])]; m = np.asarray(M.filter(ImageFilter.GaussianBlur(4)).resize((s, s))) / 255.
                     if k == 'yoko' and part == 'head': m = m * np.clip((.56 - lum) / .12, 0, 1)
@@ -62,6 +64,8 @@ def one(a):
                     if part == 'head': b = np.clip((.5 - lum) / .12, 0, 1) * ((np.abs(np.abs(X - .5) - .075) < .05) & (np.abs(Y - .255) < .018)); c = c * (1 - .6 * b[..., None]) + .55 * .6 * b[..., None]
             elif shift is not None:
                 L = lab(c); m, d0 = shift; d = L - m; w = np.exp(-((d[..., 1] / 13) ** 2 + (d[..., 2] / 13) ** 2) ** 2) * np.clip((L[..., 0] - 25) / 15, 0, 1) * limbs(f'{G}/{k}.glb', s); c = rgb(L + d0 * w[..., None])
+            if part == 'head' and k in HAIR:
+                M = Image.new('L', (1024, 1024), 0); [ImageDraw.Draw(M).polygon(q, fill=255) for q in HAIR[k]]; m = (np.asarray(M.filter(ImageFilter.GaussianBlur(9)).resize((s, s))) / 255.)[..., None]; src = np.asarray(im).astype(float)[..., :3] / 255 @ [.3, .59, .11]; c = c * (1 - m) + (src ** 1.3 * .3 + .015)[..., None] * np.array([1.06, .97, .9]) * m
             y = np.asarray(im).copy(); y[..., :3] = (c * 255).clip(0, 255).astype('uint8'); im = Image.fromarray(y, im.mode)
         if crowd and part == 'head': im = im.resize((512, 512), Image.LANCZOS)
         im.save(f'{OUT}/{k}_{part}{"_n" if normal else ""}.webp', quality=82 if not normal else 78, method=5, exact=False)

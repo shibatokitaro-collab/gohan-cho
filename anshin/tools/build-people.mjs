@@ -7,7 +7,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import fs from 'fs';
 import { asianDoc } from './asian-face.mjs';
 // 顔を寄せる強さ: [男女, 強さ, 年を重ねた顔をどれだけ足すか]
-const FACE = { sakura: ['female', .7, .8], yoko: ['female', .7, .4], minami: ['female', .7], megumi: ['female', .7, .25], aoki: ['female', .3], nishimura: ['female', .65], yakuzai: ['female', .7], c1: ['female', .7], c4: ['female', .6], c5: ['female', .7], takeshi: ['male', 1, .5], mori: ['male', 1, .2], tanaka: ['male', .9], satou: ['male', .95], kobayashi: ['male', .4], c2: ['male', .9], c3: ['male', 1], haruto: ['male', .8] };
+const FACE = { sakura: ['female', .7, .8], yoko: ['female', .7, .4], minami: ['female', .7], megumi: ['female', .7, .25], hara: ['female', .7, .1], aoki: ['female', .3], nishimura: ['female', .65], yakuzai: ['female', .7], c1: ['female', .7], c4: ['female', .6], c5: ['female', .7], takeshi: ['male', 1, .5], mori: ['male', 1, .2], tanaka: ['male', .9], satou: ['male', .95], kobayashi: ['male', .4], c2: ['male', .9], c3: ['male', 1], haruto: ['male', .8] };
 const [G, OUT, MH] = process.argv.slice(2), io = new NodeIO().registerExtensions([KHRMeshQuantization]), norm = (s) => s.replace(/^Bip\d+/, 'Bip').trim().replace(/[ .]/g, '_');
 await MeshoptSimplifier.ready;
 for (const f of fs.readdirSync(G).filter((f) => f.endsWith('.glb') && !f.startsWith('a_'))) {

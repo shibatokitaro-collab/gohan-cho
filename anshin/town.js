@@ -53,7 +53,7 @@ const Town = (() => {
     /* 建物の正面（+z）を道に向ける。m は敷地の右と建物の右が同じ向きなら1 */
     const face3 = (o) => { o.m = o.F[1] * o.X[0] - o.F[0] * o.X[1] > 0 ? 1 : -1; return o; }, stand = (o, f) => fp.frame(o.x, 0, o.z, o.F[1], -o.F[0], f), turn = (o) => Math.atan2(o.F[0], o.F[1]);
 
-    /* 施設：入口の上に名前。医療と介護の10か所 */
+    /* 施設：入口の上に名前。医療と介護の場所 */
     const board = (o, text, x, y, d, h, c) => { const w = h * 5.33; stand(o, () => { fp.box(x - w / 2 - .06, y - .06, d - .12, x + w / 2 + .06, y + h + .06, d, rgb(c)); signs.add(fp, text, x - w / 2, y, d + .012, w, h, c); }); };
     for (const [k, p] of Object.entries(PLACES)) {
       const [d, u, v, t, side] = p.at, [w, dep, fl] = p.size, o = face3(lot(findE(d, u, v), t, side, w, dep, k === 'hospital' ? 22 : 9)), c = rgb(p.color); let f; const tiled = fl === 1 || k === 'group' || k === 'shoki'; stand(o, () => { f = Houses.facility(fp, w, dep, fl, c, { roof: tiled && (k === 'kayoi' ? 'gable' : 'hip'), big: !['group', 'hospital'].includes(k), wall: { group: '#eadfc9', shoki: '#efe3cf', kayoi: '#efe6d2' }[k] }); });

@@ -86,3 +86,5 @@ summary{cursor:pointer;font-weight:700;font-size:15px;min-height:32px}details p{
 @media(max-width:760px){h1{font-size:20px;min-height:44px;display:flex;align-items:center}#tour{margin-top:-54px;align-self:flex-end;padding:0 12px;font-size:15px}#steps{background:var(--sun);padding:6px 0;margin-bottom:-6px}}
 @media(max-width:760px){#steps{bottom:calc(-1*max(12px,env(safe-area-inset-bottom)));padding-bottom:max(12px,env(safe-area-inset-bottom))}}
 @media(max-width:370px){h1{font-size:16px}#tour{padding:0 9px;font-size:14px}#tools{gap:4px}#tools button{padding:0 6px;font-size:12px;white-space:nowrap}}
+@media(min-width:761px){#steps{position:sticky;bottom:-18px;z-index:1;background:var(--sun);padding:7px 0 18px;margin-bottom:-14px}}
+@media(max-height:780px) and (min-width:761px){#stories button{min-height:32px;padding-block:2px}}

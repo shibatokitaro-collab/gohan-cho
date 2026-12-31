@@ -24,6 +24,8 @@ const PEOPLE = [
     day: [[6, 'home', '朝ごはん'], [8.5, 'caremane', '連絡と調整'], [10.6, 'home:takeshi', '暮らしの相談'], [13.6, 'home:sakura', '看護師と様子を確認'], [15.4, 'hospital', '退院の話し合い'], [17.4, 'home', '帰宅']] },
   { id: 'kobayashi', name: '小林さん', age: 29, role: '介護の専門職', home: [7.6, 2.7], text: 'デイサービスの介護職員。一人ひとりの好きなことを覚えています。', look: { top: '#9c2626', size: .97 }, ties: ['takeshi', 'mori'],
     day: [[6, 'home', '朝ごはん'], [8, 'day', '迎え入れと入浴の支え'], [16.6, 'shoki', '夕方の引き継ぎ'], [18.4, 'home', '帰宅']] },
+  { id: 'hara', name: '原さん', age: 41, role: '介護の専門職', home: [2.4, 1.6], text: '訪問介護員（ホームヘルパー）。できることは見守り、難しいところを手伝います。', look: { top: '#5fae7c', body: 'f', size: .95 }, ties: ['sakura', 'mori', 'nishimura', 'aoki'],
+    day: [[6, 'home', '朝ごはん'], [7.8, 'houmon', '朝の打ち合わせ'], [8.7, 'home:mori', '着がえと朝の支度'], [10.2, 'houmon', '記録と連絡'], [16.6, 'home:sakura', '買い物と掃除'], [18, 'houmon', '一日の記録'], [19, 'home', '帰宅']] },
 ];
 
 /* 人のからだ：Microsoft Rocketbox（MIT）の人物モデルを、骨組みつきで動かす。見た目は people/<id>.glb と画像を差しかえれば変わる */

@@ -1,4 +1,4 @@
-"""people/ の中身を people.json（11人と薬剤師）と crowd.json（通行人）に束ねる。ix=目次（位置と長さ）、data=中身（base64。公開リンクでも届くようJSONにしている）"""
+"""people/ の中身を people.json（住人と、場面にだけ出る人）と crowd.json（通行人）に束ねる。ix=目次（位置と長さ）、data=中身（base64。公開リンクでも届くようJSONにしている）"""
 import os, re, json, base64
 A = os.path.join(os.path.dirname(__file__), '..'); D = os.path.join(A, 'people'); G = {'people': [], 'crowd': []}
 for f in sorted(os.listdir(D)):

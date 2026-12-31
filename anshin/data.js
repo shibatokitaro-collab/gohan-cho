@@ -6,6 +6,7 @@ const PLACES = {
   pharmacy: { name: '薬局', at: ['h', 4, 4, .62, -1], size: [16, 12, 2], color: '#c2517a', who: '薬をのんでいる人', text: '飲み合わせや残った薬を確認します。通えないときは、薬剤師が家まで薬を届けて説明します。' },
   clinic:   { name: '診療所', at: ['h', 5, 4, .45, -1], size: [22, 15, 2], color: '#3f7fb5', who: '体の不調が気になる人', text: 'かかりつけ医がいる場所。通えなくなっても、訪問診療で家まで診に来ます。' },
   nurse:    { name: '訪問看護ステーション', at: ['v', 5, 2, .5, -1], size: [17, 12, 2], color: '#5b62a8', who: '家で療養する人', text: '看護師が家を訪ね、体調の確認や処置をします。24時間の連絡体制をとる事業所なら、夜も相談できます。' },
+  houmon:   { name: '訪問介護事業所', at: ['h', 3, 2, .5, 1], size: [16, 12, 2], color: '#4f8f5b', who: '家での暮らしに手助けがほしい人', text: '訪問介護員（ホームヘルパー）が家を訪ね、入浴や着がえの介助、掃除や買い物などを手伝います。医療の処置は、訪問看護の役割です。' },
   houkatsu: { name: '地域包括支援センター', at: ['v', 5, 4, .5, 1], size: [20, 13, 2], color: '#8a5a9e', who: '困りごとがある人と家族', text: '介護、健康、お金、虐待など、高齢者の相談をまとめて受ける公的な窓口。どこに頼ればよいか分からないときの入口です。' },
   caremane: { name: 'ケアマネジャー事務所', at: ['h', 6, 4, .5, 1], size: [15, 11, 2], color: '#94764f', who: '要介護の認定を受けた人', text: '本人と家族の希望を聞き、介護サービスの組み合わせ（ケアプラン）をつくって、関わる人たちをつなぎます。' },
   day:      { name: 'デイサービス', at: ['h', 6, 2, .5, 1], size: [27, 17, 1], color: '#d9743f', who: '日中に支えがほしい人', text: '送迎つきで日中を過ごす場所。入浴、食事、体を動かす時間があり、家族が休む時間にもなります。' },
@@ -42,8 +43,15 @@ const STORIES = [
     { from: 'station', to: 'home', by: 'walk', who: 'megumi', hour: 10, title: '週末。駅から、母の家へ', text: '電話だけでは分からないことを、自分の目で確かめます。冷蔵庫の中、薬の残り、歩く様子。' },
     { meet: ['sakura', 'megumi'], at: 'home', hour: 10.6, title: '「お母さんは、どうしたい？」', text: '「この家にいたいし、通いの場にも行きたい」。先に決めてしまわず、本人の気持ちを聞くことから始めます。' },
     { meet: ['sakura', 'megumi', 'nishimura'], at: 'home', hour: 14, title: '西村さんと、三人で決める', text: 'ケアマネジャーの西村さんが、家を訪ねてくれました。自分でできることは続け、大変になったことだけを頼む。めぐみさんが毎週通わなくても回る形を考えます。' },
-    { at: 'home', link: [['caremane', 'home'], ['day', 'home'], ['nurse', 'home'], ['kayoi', 'home']], hour: 15.5, title: '家のまわりで、支えを組み直す', text: '重い買い物と掃除は、訪問介護や配達に。通いの場とデイサービスはこれまでどおり。使えるサービスは、ケアプランや地域によって変わります。' },
+    { at: 'home', link: [['caremane', 'home'], ['day', 'home'], ['houmon', 'home'], ['kayoi', 'home']], hour: 15.5, title: '家のまわりで、支えを組み直す', text: '重い買い物と掃除は、訪問介護や配達に。通いの場とデイサービスはこれまでどおり。使えるサービスは、ケアプランや地域によって変わります。' },
     { at: 'home', link: [['home', 'station']], hour: 19.5, title: '夜。今度は、うれしい電話', text: '「今日は将棋で勝ったよ」。めぐみさんは仕事を続けています。介護休業や介護休暇は、辞めずに支える形をつくるために使える制度です。' } ] },
+  { name: '家のことが大変になったら', steps: [
+    { at: 'home', hour: 9, title: '重い買い物と、お風呂の掃除', text: '料理は今も楽しみ。でも、重い荷物を運ぶことと、かがむ掃除がつらくなってきました。' },
+    { meet: ['sakura', 'nishimura', 'hara'], at: 'home', hour: 10.5, title: '何を頼むか、先にいっしょに決める', text: 'ケアマネジャーの西村さんと、訪問介護の原さんが家へ。頼むことと、自分で続けることを分け、曜日と時間を決めます。' },
+    { from: 'houmon', to: 'home', by: 'walk', who: 'hara', hour: 13.5, title: '決めた日に、原さんが来る', text: '訪問介護は、計画に沿って来る仕組みです。呼べばいつでも来る、というものではありません。' },
+    { meet: ['sakura', 'hara'], at: 'home', hour: 13.8, title: '全部はしない。できることは、いっしょに', text: '重い物の買い物とお風呂の掃除は原さん。献立を決めて味をつけるのは、さくらさん。得意なことは手放しません。' },
+    { at: 'home', link: [['home', 'houmon'], ['houmon', 'caremane'], ['caremane', 'nurse']], hour: 15, title: '「今日は、足がむくんでいる」', text: '原さんは気づいたことを事業所へ伝え、ケアマネジャーから看護師へ。体の確認や処置は、訪問看護の役割です。' },
+    { from: 'home', to: 'kayoi', by: 'walk', hour: 9.5, title: '空いた力で、通いの場へ', text: '家のことが軽くなり、また出かけられるようになりました。介護保険で頼めるのは本人の暮らしに必要なことで、家族の分の家事や庭の手入れは対象外です。' } ] },
 ];
 const WALK = 60;   // 高齢の人のゆっくりした歩き：1分に60m
 
@@ -66,7 +74,7 @@ const GUIDE = [
 const CIRCLE = [
   { name: '歩いて行ける場所', kind: 'out', keys: ['kayoi', 'pharmacy', 'clinic'] },
   { name: '困ったら相談できる場所', kind: 'link', pairs: [['home', 'houkatsu'], ['home', 'caremane']] },
-  { name: '家まで来てくれる人', kind: 'visit', keys: ['nurse', 'day', 'shoki'] },
+  { name: '家まで来てくれる人', kind: 'visit', keys: ['nurse', 'houmon', 'day', 'shoki'] },
   { name: '医療と介護のつながり', kind: 'link', pairs: [['hospital', 'clinic'], ['clinic', 'nurse'], ['nurse', 'caremane'], ['caremane', 'houkatsu']] },
   { name: '気にかけてくれる人', kind: 'link', pairs: [['tanaka', 'home'], ['mori', 'home'], ['minami', 'home']] },
 ];
