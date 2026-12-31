@@ -172,7 +172,7 @@ async function choose(cands: any[], mine: any[], n: number, taste: any) {
     '条件：', '- ジャンルがかたよらないように（同じジャンルは2軒まで）。全国チェーンは避ける。',
     '- 「知る人ぞ知る」と「京都の定番」を どちらも2軒ほど入れる。目的1向きと目的2向きが かたよらないように。',
     '- fit：自分たち向きなら own、お客様向きなら guest、どちらにも合えば both。',
-    '- reason：選んだ理由を40字以内。上の好みや 案内したお店とのつながりがあれば それを書く。', '- pitch：観光のお客様に そのまま口で伝えられる紹介を40字以内の「です・ます」で。京都らしい料理なら 料理の説明を入れる。',
+    '- reason：選んだ理由を40字以内。上の好みや 案内したお店とのつながりがあれば それを書く。読むのは夫婦なので「目的1」「目的2」「夫婦」「候補」という言葉は使わない。', '- pitch：観光のお客様に そのまま口で伝えられる紹介を40字以内の「です・ます」で。京都らしい料理なら 料理の説明を入れる。',
     '- 候補に書かれていないこと（そのお店のメニュー・歴史・人気の理由）は作らない。', '- genre：次のどれか1つ。' + GENRES.join(' '),
   ].join('\n');
   const arr = await gemini(GEMINI_MODELS, [{ text: prompt }], { type: 'ARRAY', items: { type: 'OBJECT', properties: { i: { type: 'INTEGER' }, reason: { type: 'STRING' }, pitch: { type: 'STRING' }, genre: { type: 'STRING' }, fit: { type: 'STRING', enum: ['own', 'guest', 'both'] } }, required: ['i', 'reason', 'pitch', 'genre', 'fit'] } }, 0.6);
@@ -219,7 +219,7 @@ async function make(book: string, batch: string, area = '', genre = '') {
   const top = cands.sort((a, b) => val(b) - val(a)).slice(0, 30);
   if (!top.length) return 0;
   const ai = await choose(top, mine, Math.min(PICK + 3, top.length), taste), used = new Set<number>();
-  const picked = ai ? ai.filter((x: any) => top[x.i] && !used.has(x.i) && used.add(x.i)).map((x: any) => ({ ...top[x.i], reason: String(x.reason).slice(0, 80), pitch: String(x.pitch).slice(0, 80), genre: GENRES.includes(x.genre) ? x.genre : top[x.i].genre, fit: ['own', 'guest', 'both'].includes(x.fit) ? x.fit : null }))
+  const picked = ai ? ai.filter((x: any) => top[x.i] && !used.has(x.i) && used.add(x.i)).map((x: any) => ({ ...top[x.i], reason: String(x.reason).replace(/目的\s*[12１２][のにで]?/g, "").slice(0, 80), pitch: String(x.pitch).slice(0, 80), genre: GENRES.includes(x.genre) ? x.genre : top[x.i].genre, fit: ['own', 'guest', 'both'].includes(x.fit) ? x.fit : null }))
     : shuffle(top.slice(0, 12));   // AI が混んでいるときは 評価の高いものから
   // 口コミにも店名にも「にしん」が出てこないお店は、ふつうの うどん・そば にする
   for (const c of picked) if (c.genre === 'にしんそば' && !/にしん|鰊|ニシン/.test(c.name + c.reviews.join(' '))) c.genre = 'うどん・そば';
