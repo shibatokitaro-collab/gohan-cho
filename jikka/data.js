@@ -70,6 +70,7 @@ const REC1 = [
   { name: '見本湯葉 しらゆき', genre: '湯豆腐・湯葉', lat: 35.0138, lng: 135.679, rating: 4.5, rating_count: 260, tabelog_score: 3.48, reason: '嵐山で車でも寄りやすい場所です', pitch: '湯葉は、豆乳を温めてできる膜をすくった、京都らしい食べものです' },
   { name: '見本鮨 はなれ', genre: '寿司', lat: 35.0059, lng: 135.7705, rating: 4.2, rating_count: 140, reason: '寿司の記録がまだないので選びました', pitch: '河原町の近くの、お寿司屋さんです' },
 ];
+let sampleOf;
 const sample = () => {
   const p = (id, name, genre, lat, lng, status, score, hours, parking, pitch, x = {}) => ({ id, name, genre, lat, lng, status, score, hours, closed_days: [], parking, pitch, address: '京都市（見本）', created_at: '2026-12-01', source: 'instagram', ...x });
   const all = '7:00–23:30';
@@ -97,14 +98,15 @@ const EXTRA = [   // 見本の「検索」と「写真の場所」で出るお�
   { name: '見本中華 龍の間', genre: '中華', lat: 34.9871, lng: 135.7571, address: '京都市（見本）' },
 ];
 
-const KEY = 'jikka-demo-v6';
+{ const add = { s1: { guest: 'yes', guest_good: 2 }, s2: { guest: 'yes' }, s4: { guest: 'yes' }, s6: { guest: 'yes' }, r0: { kind: 'hidden', fit: 'both' }, r1: { kind: 'classic', fit: 'guest' }, r2: { fit: 'own' } }, base = sample; sampleOf = () => { const d = base(); d.places.forEach((p) => Object.assign(p, add[p.id])); return d; }; }
+const KEY = 'jikka-demo-v7';
 const uid = () => crypto.randomUUID();
 const DB = DEMO ? {
   d: null,
   put() { try { localStorage.setItem(KEY, JSON.stringify(this.d)); } catch { throw new Error('端末の空きが足りません'); } },
   async load() {
     try { this.d = JSON.parse(localStorage.getItem(KEY)); } catch { /* こわれていたら作り直す */ }
-    this.d ||= sample();
+    this.d ||= sampleOf();
     return { ...this.d, edit: !/[?&]view=1/.test(location.search), members: { me: 'お父さん' }, me: 'me' };
   },
   async savePlace(row, id) {
@@ -125,6 +127,7 @@ const DB = DEMO ? {
   },
   async guide({ area, genre }) { const n = await this.more({ area, genre }); this.d.places.slice(0, n).forEach((p) => { p.status = 'pool'; }); this.put(); return n; },
   async setHome(h) { this.d.home = h; this.put(); },
+  async setTaste(t) { this.d.taste = t; this.put(); },
   async find(b) {
     const pool = [...EXTRA, ...sample().places];
     if (b.action === 'nearby') return { places: pool.filter((p) => distM(p, b) < 400) };
@@ -143,7 +146,7 @@ const DB = DEMO ? {
     if (!mine) throw new Error('この帖のメンバーではありません');
     this.book = mine.book_id;
     const [bk, p, v] = await Promise.all([
-      sb.from('books').select('home_lat,home_lng').eq('id', this.book).single(),
+      sb.from('books').select('home_lat,home_lng,taste_own,taste_guest').eq('id', this.book).single(),
       sb.from('book_places').select('*').eq('book_id', this.book).order('created_at', { ascending: false }),
       sb.from('book_visits').select('*').eq('book_id', this.book).order('visited_on', { ascending: false, nullsFirst: false }),
     ]);
@@ -156,6 +159,7 @@ const DB = DEMO ? {
     return {
       places: p.data, visits: v.data.map((x) => ({ ...x, photos: (x.photos || []).map((k) => url[k]).filter(Boolean) })), edit: mine.can_edit, me: user.id,
       members: Object.fromEntries(mb.data.filter((m) => m.book_id === this.book).map((m) => [m.user_id, m.label])),
+      taste: { own: bk.data.taste_own || '', guest: bk.data.taste_guest || '' },
       home: bk.data.home_lat != null ? { lat: bk.data.home_lat, lng: bk.data.home_lng } : null,
     };
   },
@@ -181,6 +185,7 @@ const DB = DEMO ? {
   async guide(q) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'guide', book: this.book, ...q } }); if (error) throw error; return data.made; },
   async look(id) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'look', place: id } }); if (error) throw error; return data; },
   async setHome(h) { const { error } = await sb.from('books').update({ home_lat: h.lat, home_lng: h.lng }).eq('id', this.book); if (error) throw error; },
+  async setTaste(t) { const { error } = await sb.from('books').update({ taste_own: t.own || null, taste_guest: t.guest || null }).eq('id', this.book); if (error) throw error; },
   async find(body) { const { data, error } = await sb.functions.invoke('find-place', { body }); if (error) throw error; if (data?.error) throw new Error(data.error); return data; },
 };
 

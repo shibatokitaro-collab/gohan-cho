@@ -76,3 +76,14 @@
 .home-tip p{margin:4px 0 8px}
 #rideKm{align-self:flex-start;width:fit-content}
 #rideKm[hidden]{display:none}
+.badge.gd{background:#E3DAF1;color:#54358A}
+.badge.hid{background:#22433A;color:#fff}
+.badge.cls{background:#F3D9D6;color:#8C2B21}
+#filter button{padding-left:12px;padding-right:12px}
+.btn.gdb{background:#E3DAF1;color:#54358A}
+.sug .acts.two{grid-template-columns:repeat(2,1fr);margin-top:6px}
+.fb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--ink2)}
+.fb span{width:100%}
+.fb button{min-height:40px;padding:6px 12px;border-radius:999px;background:var(--cream2);font-weight:700;color:var(--ink);display:inline-flex;align-items:center;gap:4px}
+.taste-row{width:100%;display:flex;align-items:center;gap:10px;padding:12px 14px;margin-bottom:12px;border-radius:16px;background:#EFE7F8;text-align:left}
+.taste-row>span{flex:1}.taste-row span span{display:block;font-size:13px;color:var(--ink2)}

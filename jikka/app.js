@@ -8,6 +8,8 @@ let bikeKm = (() => { const v = localStorage.getItem('jikka-km'); return ['5', '
 const bikeMin = (d) => { const m = (d * 1.3) / 250; return m < 20 ? Math.max(1, Math.round(m)) : Math.round(m / 5) * 5; };
 const bikeTime = (d) => { const m = bikeMin(d); return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}`; };
 const placeById = (id) => S.places.find((p) => p.id === id);
+const LISTED = (p) => p.guest === 'yes';   // ご案内リスト。行きたい・行った とは別の印で、両方に入っていてもよい
+const kindBadge = (p) => (p.kind === 'hidden' ? '<span class="badge hid">知る人ぞ知る</span>' : p.kind === 'classic' ? '<span class="badge cls">京都の定番</span>' : '');
 const KEPT = (p) => p.status === 'want' || p.status === 'went';   // 自分たちの帖に入っているお店
 const PARK = { yes: '駐車場あり', near: '近くに駐車場', no: '駐車場なし' };
 const bg = (u) => `background-image:url('${esc(u)}')`;
@@ -83,7 +85,7 @@ $('#loginForm').onsubmit = async (e) => {
 
 /* ---------- 一覧と地図 ---------- */
 function shown() {
-  let xs = S.places.filter((p) => KEPT(p) && (S.filter === 'all' || p.status === S.filter));
+  let xs = S.places.filter((p) => (S.filter === 'guest' ? LISTED(p) : S.filter === 'all' ? KEPT(p) || LISTED(p) : p.status === S.filter));
   if (S.q) xs = xs.filter((p) => [p.name, p.genre, p.address, p.memo].join(' ').toLowerCase().includes(S.q.toLowerCase()));
   if (S.today) xs = xs.filter((p) => !isGone(p) && !offToday(p));   // 営業時間が分からないお店は 消さずに「未確認」と付ける
   const base = S.home || S.here;
@@ -97,7 +99,7 @@ function card(p) {
   const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km${S.ride === 'bike' ? ` · 約${bikeTime(distM(base, p))}` : ''}</span>` : '';
   return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}" style="${ph ? bg(ph) : ''}">${ph ? '' : `<span class="emo">${emoji(p.genre)}</span>`}</div>
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.genre, shortArea(p.address)].filter(Boolean).join(' · '))}</div>
-    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
+    <div class="tags">${stateMark(p) || (S.today ? openBadge(p) || '<span class="badge plain">営業時間は未確認</span>' : '')}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${LISTED(p) ? '<span class="badge gd">ご案内</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
     ${p.status === 'went' && p.score != null ? `<div class="score">${p.score}<small>点</small></div>` : ''}</button>`;
 }
 function render() {
@@ -145,10 +147,11 @@ const dirLinks = (p) => {
 function openPlace(id) {
   const p = placeById(id); if (!p) return;
   const vs = S.visits.filter((v) => v.place_id === id);
-  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${parkBadge(p)}${rates(p)}</div>${p.checked_at && (isGone(p) || p.hours) ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認</p>` : ''}</div>
+  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${kindBadge(p)}${parkBadge(p)}${rates(p)}</div>${p.checked_at && (isGone(p) || p.hours) ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認</p>` : ''}</div>
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
     ${dirLinks(p)}
     ${S.edit ? `<button class="btn primary block" id="went"><i class="ti ti-check"></i>${vs.length ? 'また行った' : '行った'}</button>
+    <div class="field" style="margin-top:14px"><span>リスト</span><div class="choice coral" id="ls">${p.status === 'went' ? '' : `<button data-v="want" class="${p.status === 'want' ? 'on' : ''}">行きたい</button>`}<button data-v="guest" class="${LISTED(p) ? 'on' : ''}">お客様にすすめる</button></div>${p.guest_good || p.guest_bad ? `<p class="hint">お客様の反応：喜ばれた ${p.guest_good || 0}回・合わなかった ${p.guest_bad || 0}回</p>` : ''}</div>
     <div class="field" style="margin-top:14px"><span>駐車場</span><div class="choice" id="pk">${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
     ${p.memo ? `<p>${esc(p.memo)}</p>` : ''}${p.hours ? `<p class="small muted">営業時間：${esc(p.hours)}</p>` : ''}
     ${p.via || p.ref_url ? `<p class="small muted">${p.via ? esc(p.via) + ' の紹介 ' : ''}${/^https:\/\//.test(p.ref_url || '') ? `<a href="${esc(p.ref_url)}" target="_blank" rel="noopener">元の投稿</a>` : ''}</p>` : ''}
@@ -157,6 +160,11 @@ function openPlace(id) {
     ${S.edit ? '<button class="btn ghost block" id="del"><i class="ti ti-trash"></i>このお店を消す</button>' : ''}`);
   if (!S.edit) return;
   $('#went').onclick = () => visitForm(p);
+  $('#ls').onclick = async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const row = b.dataset.v === 'guest' ? { guest: LISTED(p) ? 'no' : 'yes' } : { status: p.status === 'want' ? 'pool' : 'want' }, back = { guest: p.guest ?? null, status: p.status };
+    try { await DB.savePlace(row, id); await reload(); openPlace(id); toast(row.guest === 'yes' ? 'ご案内リストに入れました' : row.guest ? 'ご案内には出しません' : row.status === 'want' ? '行きたいに入れました' : '行きたいから外しました', '元に戻す', () => DB.savePlace(back, id).then(reload).then(() => { if (!$('#sheet').hidden) openPlace(id); }).catch(fail), 5000); } catch (x) { fail(x); }
+  };
   $('#pk').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     try { await DB.savePlace({ parking: b.dataset.v }, id); await reload(); openPlace(id); } catch (x) { fail(x); }
@@ -228,7 +236,7 @@ $('#addBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>お店を追加</h2>${closeBtn}</div><div class="add-ways">
     <div class="search"><i class="ti ti-search"></i><input id="aQ" type="search" enterkeyhint="search" placeholder="店名を入れて検索"></div><div class="geo-results" id="aR"></div>
     <label class="way"><i class="ti ti-photo-search"></i><span><b>撮った写真から、行った店を追加</b><span>日付と場所を読み取ります。前の写真もまとめて選べます</span></span><input type="file" id="aP" accept="image/*" multiple hidden></label>
-    <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、おすすめの候補に入れます</span></span><input type="file" id="aI" accept="image/*" hidden></label></div>`);
+    <label class="way"><i class="ti ti-brand-instagram"></i><span><b>インスタのスクショから追加</b><span>店名を読み取って、行きたい・ご案内リストに入れます。好みの手がかりにもなります</span></span><input type="file" id="aI" accept="image/*" hidden></label></div>`);
   $('#aQ').onkeydown = async (e) => {
     if (!isEnter(e)) return; const q = e.target.value.trim(); if (!q) return;
     $('#aR').innerHTML = '<p class="hint">探しています…</p>';
@@ -256,21 +264,21 @@ async function enrich(id, s) {
 }
 async function addPlace(s, row) { const id = await DB.savePlace({ ...shopRow(s), ...row }); enrich(id, s); return id; }
 function addForm(s, extra) {
-  const old = same(s); if (old && KEPT(old)) { toast('もう入っています'); return openPlace(old.id); }
-  const r = shopRow(s); let st = extra.status || 'want', g = r.genre;
+  const old = same(s); if (old && (KEPT(old) || LISTED(old))) { toast('もう入っています'); return openPlace(old.id); }
+  const r = shopRow(s); let st = extra.status === 'pool' ? '' : 'want', gd = extra.status === 'pool', g = r.genre;
   openSheet(`<div class="sheet-title"><h2>${esc(s.name)}</h2>${closeBtn}</div><div class="form">
-    <div class="field"><span>どこに入れる？</span><div class="choice coral" id="fS"><button data-v="want">行きたい</button><button data-v="went">行った</button><button data-v="pool">お客様用の候補</button></div></div>
+    <div class="field"><span>どこに入れる？（両方でもよい）</span><div class="choice coral" id="fS"><button data-v="want">行きたい</button><button data-v="went">行った</button><button data-v="guest">お客様にすすめる</button></div></div>
     <div class="field"><span>ジャンル</span><div class="choice" id="fG">${ALLG.map((x) => `<button data-v="${x.k}">${x.e} ${x.k}</button>`).join('')}</div></div>
     <label class="field"><span>お客様に伝えるひとこと</span><input id="fP" maxlength="60" placeholder="例：だしがおいしい、うどんのお店です" value="${esc(old?.pitch || '')}"></label>
     <label class="field"><span>メモ</span><input id="fM" value="${esc(old?.memo || '')}"></label><button class="btn primary block" id="fOk">追加</button></div>`);
-  const paint = () => { $$('#fS button').forEach((b) => b.classList.toggle('on', b.dataset.v === st)); $$('#fG button').forEach((b) => b.classList.toggle('on', b.dataset.v === g)); };
+  const paint = () => { $$('#fS button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'guest' ? gd : b.dataset.v === st)); $('#fOk').disabled = !st && !gd; $$('#fG button').forEach((b) => b.classList.toggle('on', b.dataset.v === g)); };
   paint();
-  $('#fS').onclick = (e) => { const b = e.target.closest('button'); if (b) { st = b.dataset.v; paint(); } };
+  $('#fS').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'guest') gd = !gd; else st = st === b.dataset.v ? '' : b.dataset.v; paint(); };
   $('#fG').onclick = (e) => { const b = e.target.closest('button'); if (b) { g = b.dataset.v; paint(); } };
   $('#fOk').onclick = async (e) => {
     e.currentTarget.disabled = true; const { status, ...src } = extra;
-    const row = { source: 'own', ...src, status: st === 'went' ? 'want' : st, genre: g, pitch: $('#fP').value.trim() || null, memo: $('#fM').value.trim() || null };
-    try { const id = old ? await DB.savePlace(row, old.id) : await addPlace(s, row); await reload(); fillTabelog(); if (st === 'went') visitForm(placeById(id)); else { closeSheet(); toast(st === 'pool' ? 'おすすめの候補に入れました' : '行きたいに入れました'); } } catch (x) { fail(x); addForm(s, extra); }
+    const row = { source: 'own', ...src, status: st ? 'want' : 'pool', ...(gd ? { guest: 'yes' } : {}), genre: g, pitch: $('#fP').value.trim() || null, memo: $('#fM').value.trim() || null };
+    try { const id = old ? await DB.savePlace(row, old.id) : await addPlace(s, row); await reload(); fillTabelog(); if (st === 'went') visitForm(placeById(id)); else { closeSheet(); toast(st && gd ? '行きたいと ご案内リストに入れました' : gd ? 'ご案内リストに入れました' : '行きたいに入れました'); } } catch (x) { fail(x); addForm(s, extra); }
   };
 }
 async function fromInsta(file) {
@@ -330,11 +338,33 @@ async function fromPhotos(files) {
   });
 }
 
+/* ---------- 好み：自分たち用と ご案内用を別々に育てる ---------- */
+const TASTE = {
+  own: ['自転車で遠出したい', '静かなお店', '昔ながらのお店', '新しいお店', '魚', '肉', '麺', '甘いもの', '洋食', 'あっさり', 'しっかり食べたい', '手ごろな値段'],
+  guest: ['京都らしい', '知る人ぞ知る', '外せない定番', '待たずに入れる', '手ごろな値段', 'ちょっと特別', '甘いもの', '一人でも入りやすい', '家族連れ', '車をとめやすい', '写真映え'],
+};
+// 1行目：選んだことば（、区切り） 2行目から：自由に書いた分
+const tasteOf = (k) => { const [a, ...b] = (S.taste?.[k] || '').split('\n'); return { on: new Set(a.split('、').filter((x) => TASTE[k].includes(x))), memo: b.join('\n') }; };
+const grown = () => { const n = (f) => S.places.filter(f).length; return `自分たち：行った${n((p) => p.status === 'went')}・行きたい${n((p) => p.status === 'want')}　ご案内：リスト${n(LISTED)}・喜ばれた${S.places.reduce((a, p) => a + (p.guest_good || 0), 0)}`; };
+function openTaste() {
+  const t = { own: tasteOf('own'), guest: tasteOf('guest') };
+  const box = (k, title, ph) => `<div class="field"><span>${title}</span><div class="choice" data-t="${k}">${TASTE[k].map((x) => `<button data-v="${x}" class="${t[k].on.has(x) ? 'on' : ''}">${x}</button>`).join('')}</div><textarea id="t-${k}" maxlength="200" rows="2" placeholder="${ph}">${esc(t[k].memo)}</textarea></div>`;
+  openSheet(`<div class="sheet-title"><h2>好みを教える</h2>${closeBtn}</div><p class="small muted">${grown()}</p><div class="form">
+    ${box('own', '自分たちが行きたいお店', '例：山科のほうも開拓したい。辛いものは苦手')}${box('guest', 'お客様に案内したいお店', '例：年配の方が多い。階段の少ないお店がいい')}
+    <p class="hint">次に届くおすすめから効きます。お店を選んだり、点数やお客様の反応をつけたりするほど、好みに近づきます。</p><button class="btn primary block" id="tS">この好みで保存</button></div>`);
+  $$('[data-t]').forEach((el) => { el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const s = t[el.dataset.t].on; s.has(b.dataset.v) ? s.delete(b.dataset.v) : s.add(b.dataset.v); b.classList.toggle('on'); }; });
+  $('#tS').onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; const out = (k) => { const a = [...t[k].on].join('、'), m = $('#t-' + k).value.trim(); return a || m ? a + (m ? '\n' + m : '') : ''; };
+    try { await DB.setTaste({ own: out('own'), guest: out('guest') }); await reload(); closeSheet(); toast('好みを覚えました'); } catch (x) { fail(x); b.disabled = false; }
+  };
+}
+
 /* ---------- 設定 ---------- */
 $('#setBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>設定</h2>${closeBtn}</div><div class="form">
-    ${S.edit ? `<button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
+    ${S.edit ? `<button class="btn line block" id="sT"><i class="ti ti-heart-cog"></i>好みを教える</button><button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
     ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit && !LINK ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
+  if ($('#sT')) $('#sT').onclick = openTaste;
   if ($('#sH')) $('#sH').onclick = async () => { const h = await locate(); if (!h) return toast('今いる場所を読めませんでした'); try { await DB.setHome(h); await reload(); closeSheet(); toast('家の場所を決めました'); } catch (x) { fail(x); } };
   if ($('#sR')) $('#sR').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
   if ($('#sO')) $('#sO').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
