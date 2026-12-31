@@ -13,8 +13,11 @@ const linkKey = () => (location.hash.match(/k=([0-9a-f]{64})/) || [])[1] || '';
 const G = { list: [], at: 0, sort: 'score', q: '', scale: stored('guest-scale', {}) };
 const C = { id: null, i: 0, done: new Set(), fold: true, wake: null, yomi: null };
 // 家にあるもの・買い物リストは この端末の中だけに置く（ふたりのリストとは別）
-const P = { have: stored('guest-pantry', []), shop: stored('guest-shop', []), seq: 0 };
-const pantryKeys = () => P.have.map(nk).filter(Boolean);
+// have は {name, qty}。前の版は名前だけだったので そろえる
+const P = { have: stored('guest-pantry', []).map((x) => (typeof x === 'string' ? { name: x, qty: '' } : x)), shop: stored('guest-shop', []), seq: 0 };
+const isOut = (p) => /^0(?![.\d\/])/.test(p.qty);
+const pantryKeys = () => P.have.filter((p) => !isOut(p)).map((p) => nk(p.name)).filter(Boolean);
+const haveQty = (name) => P.have.find((p) => p.qty && !isOut(p) && nk(p.name) && hasIt(name, [nk(p.name)]))?.qty || '';
 
 // ふたりのアプリにログインしている端末にだけ「戻る」を出す（家族の端末には出ない）
 try { $('#toApp').hidden = !Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { /* 出さないだけ */ }
@@ -156,7 +159,7 @@ function renderDetail(r) {
       ${r.score != null ? `<div class="d-score"><div class="score">${r.score}</div><div class="lbl">点数</div></div>` : r.made ? '' : '<span class="g-yet">まだ作って<br>いません</span>'}</div>
     ${videoId(r) ? '<button class="btn soft" id="dVideo" style="margin-top:12px"><i class="ti ti-player-play"></i>動画を見る</button>' : url ? `<a class="btn line sm" style="margin-top:10px" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i class="ti ti-${src[0]}"></i>${src[1]}を見る</a>` : ''}
     <div class="section-h row gap8">材料 ${servHtml(r)}</div>${servNote(r)}
-    <div class="ing">${ingRows(q, (i) => `<div class="ing-row">${mark(i)}<span class="nm">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
+    <div class="ing">${ingRows(q, (i) => `<div class="ing-row">${mark(i)}<span class="nm">${esc(i.name)}${haveQty(i.name) && !isStaple(i.name) ? `<span class="from">家に ${esc(haveQty(i.name))}</span>` : ''}</span><span class="qty">${esc(i.qty)}</span></div>`) || '<p class="muted small">材料が入っていません</p>'}</div>
     ${missing.length ? `<button class="btn soft block" id="dShop" style="margin-top:10px"><i class="ti ti-shopping-cart"></i>${keys.length ? `足りない${missing.length}つ` : '材料'}を買い物リストに入れる</button>` : ''}
     </div><div>
     <div class="section-h">作り方${stepServ(r, q, esc)}</div>
@@ -177,13 +180,48 @@ function renderDetail(r) {
 /* ---------- 家にあるもの・買い物リスト ---------- */
 const savePantry = () => store('guest-pantry', P.have), saveShop = () => store('guest-shop', P.shop);
 const splitNames = (t) => String(t).split(/[、,，\s　]+/).map((s) => s.trim()).filter(Boolean);
-function addHave(names) { for (const n of names) if (nk(n) && !P.have.some((p) => nk(p) === nk(n))) P.have.push(n); savePantry(); }
+// 「玉ねぎ 3個」「卵10個 牛乳」のように書かれた文を、名前と量に分ける
+const UNIT = '(?:個|コ|本|枚|袋|パック|束|玉|丁|株|切れ|缶|匹|尾|片|房|箱|合|杯|人前|人分|つ|斤|膳|食|瓶|kg|g|ml|l|cc)';
+const QTY_ONLY = new RegExp(`^(?:約?(?:\\d+(?:[./]\\d+)?|半|[一二三四五六七八九十]+)${UNIT}(?:半|くらい|ぐらい)?|\\d+(?:[./]\\d+)?|半分|少し|少々|たくさん)$`, 'i');
+const QTY_TAIL = new RegExp(`^(.*[^\\d./])(\\d+(?:[./]\\d+)?${UNIT}(?:くらい|ぐらい)?|半分)$`, 'i');
+function readItems(t) {
+  const out = [];
+  for (const w of splitNames(String(t).normalize('NFKC'))) {
+    if (QTY_ONLY.test(w)) { const last = out[out.length - 1]; if (last && !last.qty) { last.qty = w; continue; } }
+    const m = w.match(QTY_TAIL); out.push(m ? { name: m[1], qty: m[2] } : { name: w, qty: '' });
+  }
+  return out;
+}
+const readQty = (q) => { if (q === '半分') return { n: 0.5, u: '' }; const m = String(q || '').normalize('NFKC').trim().match(/^(\d+(?:\.\d+)?|\d+\/\d+)\s*(\D*)$/); if (!m) return null; const [a, b] = m[1].split('/'); return b === '0' ? null : { n: b ? a / b : Number(a), u: m[2] }; };
+const showQty = (n, u) => `${n === 0.5 && !/^(k?g|ml|l|cc)$/i.test(u) ? '1/2' : Math.round(n * 100) / 100}${u}`;
+function sumQty(a, b) {
+  if (!a || !b) return a || b || '';
+  const x = readQty(a), y = readQty(b);
+  return x && y && x.u === y.u ? showQty(x.n + y.n, x.u) : `${a}＋${b}`;
+}
+// ＋−で動かす幅：g・ml は 50 ずつ、ほかは 1 ずつ（1 の下は 半分、その下は 0）
+function stepQty(q, d) {
+  const x = readQty(q); if (!x) return q ? q : d > 0 ? '1' : '';
+  const by = /^(g|ml|cc)$/i.test(x.u) ? 50 : /^(kg|l)$/i.test(x.u) ? 0.5 : 1;
+  const n = by === 1 && ((d < 0 && x.n === 1) || (d > 0 && x.n === 0)) ? 0.5 : by === 1 && x.n === 0.5 ? (d > 0 ? 1 : 0) : Math.max(0, x.n + d * by);
+  return showQty(n, x.u);
+}
+function addHave(items, sum = false) {
+  for (const { name, qty } of items) {
+    if (!nk(name)) continue;
+    const same = P.have.find((p) => nk(p.name) === nk(name));
+    if (!same) P.have.push({ name, qty: qty || '' });
+    else if (qty) same.qty = sum && !isOut(same) ? sumQty(same.qty, qty) : qty;
+    else if (isOut(same)) same.qty = '';
+  }
+  savePantry();
+}
 function addShop(items, r = null) {
   for (const it of items) {
     const name = String(it.name || '').trim(), qty = String(it.qty || '').trim(); if (!name) continue;
     const same = P.shop.find((x) => !x.done && nk(x.name) === nk(name));
     if (!same) P.shop.push({ id: `${Date.now()}-${++P.seq}`, name, qty, rid: r?.id || null, from: r?.title || '', done: false });
-    else if (qty && !(r && same.rid === r.id)) same.qty = [same.qty, qty].filter(Boolean).join('＋');   // 同じレシピから2回入れても増やさない
+    else if (qty && !(r && same.rid === r.id)) same.qty = sumQty(same.qty, qty);   // 同じレシピから2回入れても増やさない
   }
   saveShop();
 }
@@ -192,19 +230,27 @@ function renderPanel(kind) {
   $('#sheetBody').innerHTML = `
     <div class="g-back"><button class="btn ghost" id="pBack"><i class="ti ti-chevron-left"></i>戻る</button></div>
     <div class="g-panel"><h2>${shop ? '買い物リスト' : '家にあるもの'}</h2>
-    <p class="muted small">${shop ? 'この端末の中だけのリストです。買ったら押して印をつけます。' : '入れておくと、いま作れる料理が一覧の上に出ます。調味料は入れなくて大丈夫です。'}</p>
-    <form class="pantry-add" id="pForm"><input id="pInput" placeholder="${shop ? '例：牛乳 食パン' : '例：鶏もも 卵'}" enterkeyhint="done" aria-label="${shop ? '買うもの' : '家にある食材'}を追加"><button class="btn primary" type="submit">追加</button></form>
+    <p class="muted small">${shop ? 'この端末の中だけのリストです。買ったら押して印をつけます。' : '入れておくと、いま作れる料理が一覧の上に出ます。量は書かなくても使えます。調味料は入れなくて大丈夫です。'}</p>
+    <form class="pantry-add" id="pForm"><input id="pInput" placeholder="${shop ? '例：牛乳 食パン' : '例：玉ねぎ3個 卵'}" enterkeyhint="done" aria-label="${shop ? '買うもの' : '家にある食材'}を追加"><button class="btn primary" type="submit">追加</button></form>
     ${shop ? (list.length ? `<div class="ing shop">${list.map((x) => `<div class="ing-row${x.done ? ' done' : ''}"><button class="shop-check" data-shop="${esc(x.id)}" aria-pressed="${x.done}"><span class="mark ${x.done ? 'have' : 'stap'}"><i class="ti ti-${x.done ? 'check' : 'circle'}"></i></span><span class="nm">${esc(x.name)}${x.from ? `<span class="from">${esc(x.from)}</span>` : ''}</span><span class="qty">${esc(x.qty)}</span></button><button class="icon-btn" data-shoprm="${esc(x.id)}" aria-label="${esc(x.name)}をリストから外す"><i class="ti ti-x"></i></button></div>`).join('')}</div>
       ${done.length ? `<button class="btn primary block" id="pMove" style="margin-top:14px"><i class="ti ti-fridge"></i>買った${done.length}つを「家にあるもの」へ</button>` : ''}`
       : '<div class="empty"><i class="ti ti-shopping-cart"></i>レシピの画面から、材料をまとめて入れられます。</div>')
-    : `<div class="chips">${P.have.map((n, i) => `<span class="pchip">${esc(n)}<button data-rmp="${i}" aria-label="${esc(n)}を外す"><i class="ti ti-x"></i></button></span>`).join('')}</div>`}</div>`;
+    : P.have.length ? `<div class="ing g-have">${P.have.map((p, i) => { const free = p.qty && !readQty(p.qty); return `<div class="ing-row${isOut(p) ? ' out' : ''}"><span class="nm">${esc(p.name)}</span>
+      <span class="g-qty"><button data-hq="${i}" data-d="-1" aria-label="${esc(p.name)}を減らす"${free || !p.qty || isOut(p) ? ' disabled' : ''}><i class="ti ti-minus"></i></button><input data-hv="${i}" value="${esc(p.qty)}" placeholder="量" maxlength="12" enterkeyhint="done" autocomplete="off" aria-label="${esc(p.name)}の量"><button data-hq="${i}" data-d="1" aria-label="${esc(p.name)}を増やす"${free ? ' disabled' : ''}><i class="ti ti-plus"></i></button></span>
+      <button class="icon-btn" data-rmp="${i}" aria-label="${esc(p.name)}を外す"><i class="ti ti-x"></i></button></div>`; }).join('')}</div>`
+      : '<div class="empty"><i class="ti ti-fridge"></i>まだ何も入っていません。</div>'}</div>`;
   const again = () => { const y = $('#sheetBody').scrollTop; renderPanel(kind); $('#sheetBody').scrollTop = y; };
   $('#pBack').onclick = back;
-  $('#pForm').onsubmit = (e) => { e.preventDefault(); const names = splitNames($('#pInput').value); shop ? addShop(names.map((name) => ({ name }))) : addHave(names); again(); $('#pInput').focus(); };
+  $('#pForm').onsubmit = (e) => { e.preventDefault(); const items = readItems($('#pInput').value); shop ? addShop(items) : addHave(items); again(); $('#pInput').focus(); };
+  $$('[data-hq]').forEach((b) => b.onclick = () => { const p = P.have[b.dataset.hq]; p.qty = stepQty(p.qty, Number(b.dataset.d)); savePantry(); again(); $(`[data-hq="${b.dataset.hq}"][data-d="${b.dataset.d}"]`)?.focus(); });
+  $$('[data-hv]').forEach((x) => {
+    x.onchange = () => { P.have[x.dataset.hv].qty = x.value.normalize('NFKC').trim(); savePantry(); again(); };
+    x.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) x.blur(); };
+  });
   $$('[data-rmp]').forEach((b) => b.onclick = () => { P.have.splice(Number(b.dataset.rmp), 1); savePantry(); again(); });
   $$('[data-shop]').forEach((b) => b.onclick = () => { const x = P.shop.find((v) => v.id === b.dataset.shop); if (x) x.done = !x.done; saveShop(); again(); });
   $$('[data-shoprm]').forEach((b) => b.onclick = () => { P.shop = P.shop.filter((v) => v.id !== b.dataset.shoprm); saveShop(); again(); });
-  if ($('#pMove')) $('#pMove').onclick = () => { addHave(done.filter((x) => !isStaple(x.name)).map((x) => x.name)); P.shop = P.shop.filter((x) => !x.done); saveShop(); again(); };
+  if ($('#pMove')) $('#pMove').onclick = () => { addHave(done.filter((x) => !isStaple(x.name)), true); P.shop = P.shop.filter((x) => !x.done); saveShop(); again(); };
 }
 
 /* ---------- 声（読み上げと、声での操作） ---------- */
