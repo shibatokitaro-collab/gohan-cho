@@ -1,7 +1,7 @@
 // 歩く人：MakeHuman(CC0)の体と服。骨の動きは8コマの頂点の表から補間する
 window.PEOPLE=async(T,L,at)=>{
- const rd=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())};
- const b=await rd('img/people.bin'),n=new DataView(b.buffer).getUint32(0,true),H=JSON.parse(new TextDecoder().decode(b.subarray(4,4+n))),o=4+n;
+ const rd=async u=>{const r=await fetch(u);if(!r.ok)throw 0;const s=atob((await r.json()).b),u8=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u8[i]=s.charCodeAt(i);return u8};
+ const b=await rd('img/people.json'),n=new DataView(b.buffer).getUint32(0,true),H=JSON.parse(new TextDecoder().decode(b.subarray(4,4+n))),o=4+n;
  const tex=L.tx(at,{flipY:false,anisotropy:4});const MAX=24;
  const mk=(q)=>{const {nv,nt}=q,P=new Int16Array(b.buffer.slice(o+q.p,o+q.p+nv*54)),I=new Uint16Array(b.buffer.slice(o+q.i,o+q.i+nt*6)),uv=new Uint16Array(b.buffer.slice(o+q.u,o+q.u+nv*4));
   const W=nv,D=new Float32Array(W*18*4);
