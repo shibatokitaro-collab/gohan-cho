@@ -194,19 +194,40 @@ function payOf(sales) {
   const i = RATES.findLastIndex(r => sales >= r[0]), n = RATES[i + 1];
   return { rate: RATES[i][1], yen: Math.floor(sales * RATES[i][1] / 100), next: n && { gap: n[0] - sales, rate: n[1], yen: Math.floor(n[0] * n[1] / 100) } };
 }
-/* 今のペースで締め日を迎えた見込みと、次の歩合率までの上乗せ額。月初で実績がなければ前月の日平均を使う */
+/* 締め日の売上の予測。直近の調子（40出勤日で重みが半分）を出発点に、今月の実績が増えるほど今月の平均へ寄せる。
+   過去の実績で比べ、単純な今月平均より月初の外れが小さかった方法。曜日・天気・前年比は、足しても良くならなかった */
+function level(h, m) {
+  let a = 0, b = 0, sum = 0, n = 0; const p = [];
+  for (const [k, v] of h) if (monthOf(k) === m) { sum += v; n++; } else p.push(v);
+  p.forEach((v, i) => { const w = .5 ** ((p.length - 1 - i) / 40); a += w * v; b += w; });
+  return b ? (sum + 2 * a / b) / (n + 2) : n ? sum / n : null;
+}
+/* 同じ残り日数から過去の月を予測したときの、平均の外れ幅。3か月分なければ出さない */
+function spread(h, m, left) {
+  const g = {}, e = []; h.forEach(x => (g[monthOf(x[0])] ||= []).push(x));
+  for (const [q, a] of Object.entries(g)) {
+    if (q >= m || a.length <= left) continue;
+    const rest = a.slice(-left), before = h.filter(x => x[0] < rest[0][0]); if (before.length < 20) continue;
+    e.push(Math.abs(level(before, q) * left - rest.reduce((s, x) => s + x[1], 0)));
+  }
+  return e.length >= 3 ? mean(e) : null;
+}
 function edge(m, s) {
-  const own = perDay(s), avg = own ?? perDay(summary(shiftMonth(m, -1))); if (avg == null && s.left) return null;
-  const sales = Math.round(Math.max(s.sales, s.before + (avg || 0) * s.left)), p = payOf(sales);
-  return { sales, p, prev: own == null && s.left > 0, gain: p.next ? p.next.yen - p.yen : 0, each: p.next && s.left ? Math.ceil(p.next.gap / s.left) : null };
+  const t = today(), h = [...new Set([...Object.keys(S.days), ...S.rides.map(r => r.day)])].filter(k => (k < t || (k === t && day(t).end)) && day(k).kind === 'work' && salesOf(k) != null).sort().map(k => [k, salesOf(k)]);
+  const lv = level(h, m); if (lv == null && s.left) return null;
+  const sales = Math.round(Math.max(s.sales, s.before + (lv || 0) * s.left)), off = s.left ? spread(h, m, s.left) : null, p = payOf(sales);
+  return { sales, p, off, lo: off && Math.max(s.sales, sales - off), hi: off && sales + off, gain: p.next ? p.next.yen - p.yen : 0, need: p.next && s.left ? Math.ceil((sales + p.next.gap - s.before) / s.left) : null };
 }
 function edgeBox(m, s) {
   const e = edge(m, s); if (!e || !e.sales) return '';
-  const end = s.ks[s.ks.length - 1];
-  return `<section class="panel edge"><div class="row"><h2>歩合の境目</h2><span class="sub">${md(end)}締め　残${s.left}日</span></div>
-  <p>${s.left ? (e.prev ? '前月のペースだと' : 'このペースだと') : '今月の売上'} <b>${yen(e.sales)}円</b><br>歩合率 <b>${e.p.rate}%</b>　支給額 <b>${yen(e.p.yen)}円</b></p>
-  ${e.p.next ? `<div class="up"><p>${s.left ? 'さらに' : '次の率まで'} <b>${yen(e.p.next.gap)}円</b>${s.left ? ` で <b>${e.p.next.rate}%</b>` : `（${e.p.next.rate}%）`}</p><p>支給額 <b>＋${yen(e.gain)}円</b>${s.left > 1 ? `　1日あたり ＋${yen(e.each)}円` : ''}</p></div>` : '<p class="sub">最も高い歩合率です</p>'}</section>`;
+  const man = v => (v / 10000).toFixed(1), a = e.off && payOf(e.lo).rate, b = e.off && payOf(e.hi).rate, goal = e.sales + (e.p.next ? e.p.next.gap : 0);
+  return `<section class="panel edge"><div class="row"><h2>歩合の境目</h2><span class="sub">${md(s.ks[s.ks.length - 1])}締め　残${s.left}日</span></div>
+  <p>${s.left ? '締め日の予測' : '今月の売上'} <b>${s.left ? `約${man(e.sales)}万円` : `${yen(e.sales)}円`}</b>${e.off ? ` <span class="sub">${man(e.lo)}〜${man(e.hi)}万円</span>` : ''}<br>歩合率 <b>${e.p.rate}%</b>${e.off && a !== b ? ` <span class="sub">${a}〜${b}%</span>` : ''}　支給額 <b>${s.left ? `約${man(e.p.yen)}万円` : `${yen(e.p.yen)}円`}</b></p>
+  ${e.p.next ? `<div class="up"><p><b>${yen(goal)}円</b> で <b>${e.p.next.rate}%</b>　<span class="nb">支給額 ${yen(e.p.next.yen)}円</span></p><p>${s.left ? `残り${s.left}日、1日平均 <b>${yen(e.need)}円</b> で到達` : `あと <b>${yen(e.p.next.gap)}円</b>　支給額 ＋${yen(e.gain)}円`}</p></div>` : '<p class="sub">最も高い歩合率です</p>'}
+  <p class="sub">${e.off ? '予測は直近の実績から計算。幅は過去の外れ方の平均' : s.left ? '予測は直近の実績から計算' : ''}${s.paid ? `${s.left ? '。' : ''}有給${s.paid}日分の手当は含みません` : ''}</p>
+  <button class="link" data-planm="${m}">休日・有給の予定を入れる</button></section>`;
 }
+
 function payBox(s) {
   const p = payOf(s.sales), done = s.ks[s.ks.length - 1] < today(), g = s.goal && s.rest > 0 && !done ? payOf(s.goal.yen) : null;
   return `<section class="panel pay"><div class="row"><h2>${done ? '支給額' : '支給額 現時点'}</h2><span class="sub">歩合率 ${p.rate}%</span></div>
@@ -499,7 +520,9 @@ function openPlan(m) {
   const ks = daysIn(m), t = today(), pad = (toDate(ks[0]).getDay() + 6) % 7;
   const state = k => S.days[k] ? day(k).kind : S.set.work.includes(toDate(k).getDay()) ? 'work' : 'off';
   const n = ks.filter(k => state(k) === 'work').length;
-  open(`${head(`${+m.slice(5)}月 出勤予定`)}<p class="sub">日付を押して、出勤・休日・有給を切替。出勤 ${n}日</p>
+  const cnt = x => ks.filter(k => state(k) === x).length;
+  open(`${head('出勤予定')}<div class="row monthnav"><button type="button" data-planm="${shiftMonth(m, -1)}" aria-label="前月" ${m <= monthOf(t) ? 'disabled' : ''}>‹</button><div><b>${+m.slice(5)}月分</b><p class="sub">${md(ks[0])}〜${md(ks[ks.length - 1])}</p></div><button type="button" data-planm="${shiftMonth(m, 1)}" aria-label="翌月">›</button></div>
+  <p class="sub">日付を押すたびに、出勤→休日→有給と切替。出勤 ${n}日、有給 ${cnt('paid')}日</p>
   <div class="cal" data-m="${m}">${['月', '火', '水', '木', '金', '土', '日'].map(x => `<b>${x}</b>`).join('')}${'<span></span>'.repeat(pad)}${ks.map(k => { const s = state(k); return `<button type="button" class="${s}" data-plan="${k}" ${k < t || !isEmpty(k) ? 'disabled' : ''}>${toDate(k).getDate()}<small>${{ work: '出勤', off: '休日', paid: '有給' }[s]}</small></button>`; }).join('')}</div>
   <p class="sub">記録のある日と過去の日は、日別記録で変更</p>`);
 }
@@ -693,6 +716,7 @@ document.addEventListener('click', e => {
   else if (d.mapday) { if (leaveOk()) openMap(d.mapday); }
   else if (d.car) { const i = $('[name=car]', sheet); i.value = d.car; i.dispatchEvent(new Event('input', { bubbles: true })); }
   else if (d.plan) cyclePlan(d.plan);
+  else if (d.planm) openPlan(d.planm);
   else if (d.day) openDay(d.day);
   else if (d.goal) openGoal(d.goal);
   else if (d.move) { shown = shiftMonth(shown || monthOf(today()), +d.move); render(); }

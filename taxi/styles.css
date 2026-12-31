@@ -244,3 +244,5 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .edge{margin-top:18px}.edge>p{margin-top:6px}
 .up{margin-top:12px;padding:12px 14px;border-radius:12px;background:#E6EEFF}
 .up b{color:#0B43D6;font-size:21px}
+.monthnav button:disabled{opacity:.25}.edge .link{margin-top:4px}
+.nb{white-space:nowrap}
