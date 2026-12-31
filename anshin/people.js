@@ -43,7 +43,7 @@ const Folk = (() => {
   }
   async function model(id, plain) {
     const g = await load(id + '.glb', 'arrayBuffer').then((b) => new Promise((ok, no) => new GLTFLoader().parse(b, '', ok, no))), mats = {}, bones = {}, skin = [];
-    g.scene.traverse((o) => { if (o.isBone || /^Bip/.test(o.name)) bones[o.name] = o; if (o.isSkinnedMesh) { skin.push(o); mats[o.material.name] = 0; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+    g.scene.traverse((o) => { if (o.isBone || /^Bip/.test(o.name)) bones[o.name] = o; if (o.isSkinnedMesh) { skin.push(o); mats[o.material.name] = 0; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.renderOrder = 8; } });   // 8: 玄関の中（genkan.js）より後に描く
     await Promise.all(Object.keys(mats).map(async (k) => { mats[k] = await material(id, k, plain); })); for (const o of skin) o.material = mats[o.material.name];
     return { root: g.scene, bones, skin, rest: bones.Bip.position.y };
   }
@@ -75,10 +75,17 @@ const Folk = (() => {
       m = a; C = c; m.root.rotation.y = Math.PI; const h = new T.Group(); h.scale.setScalar(size); h.add(m.root); g.add(h);
       if (L.prop === 'wheelchair') h.add(seat = wheelchair()); if (L.prop === 'cane') h.add(stick = cane()); if (L.prop === 'randoseru') h.add(bag = randoseru()); g.userData.h = h; g.userData.step('idle', 0, 0); });
     const lean = (n, a) => { const b = m.bones[n]; if (!b) return; b.parent.getWorldQuaternion(q); g.getWorldQuaternion(qa); v.copy(ax).applyQuaternion(qa).applyQuaternion(q.invert()); qb.setFromAxisAngle(v, a); b.quaternion.premultiply(qb); };
+    const reachTo = (to, w) => { const H = m.bones.Bip_R_Finger1 || m.bones.Bip_R_Hand, L = ['Bip_R_Forearm', 'Bip_R_UpperArm'].map((n) => m.bones[n]), was = L.map((b) => b.quaternion.clone()), a = V(), b = V(), c = V();
+      for (let i = 0; i < 10; i++) for (const B of L) { B.getWorldPosition(c); H.getWorldPosition(a).sub(c).normalize(); b.copy(to).sub(c).normalize(); qa.setFromUnitVectors(a, b); B.parent.getWorldQuaternion(q); qb.copy(q).invert().multiply(qa).multiply(q); B.quaternion.premultiply(qb); B.updateMatrixWorld(true); }
+      L.forEach((B, i) => { qa.copy(B.quaternion); B.quaternion.copy(was[i]).slerp(qa, w); }); g.updateMatrixWorld(true); };
     g.userData.step = (state, dt, speed) => { // speed: 1秒に進む距離（m、等身大）
       if (!m) return; const name = seat ? 'm_sit_chair_idle_neutral_01' : state === 'walk' ? `${F}_walk_${L.old ? 'slow' : 'neutral'}_01` : state === 'talk' ? `${F}_gestic_talk_neutral_01` : `${F}_idle_neutral_01`; if (name !== cur) { fade = cur ? 0 : 1; cur = name; } fade = Math.min(1, fade + dt * 3.5);
       t += dt * (state === 'walk' && !seat ? Math.max(.8, Math.min(1.9, speed / (L.old ? .95 : 1.35))) : 1); pose(m, C[name], t, fade < 1 ? 1 - Math.pow(1 - fade, dt * 12) : 1); g.updateMatrixWorld(true);
       if (L.old && !seat) { lean('Bip_Spine1', -.12); lean('Bip_Spine2', -.12); lean('Bip_Head', .1); g.updateMatrixWorld(true); }
+      const X = g.userData.act; if (X) { // 会釈と、呼び鈴へのばす手
+        if (X.bow > .001) { lean('Bip_Spine', -.24 * X.bow); lean('Bip_Spine1', -.2 * X.bow); lean('Bip_Spine2', -.12 * X.bow); lean('Bip_Head', -.16 * X.bow); g.updateMatrixWorld(true); }
+        if (X.reach > .001) reachTo(X.to, X.reach);
+      }
       if (stick) { m.bones.Bip_R_Hand.getWorldPosition(v); g.userData.h.worldToLocal(v); stick.position.set(v.x, Math.max(0, v.y - .86), v.z - .06); }
       if (seat) { m.root.position.set(0, .03, .04); roll -= (state === 'walk' ? speed : 0) * dt / .3; seat.userData.wheels.forEach((w) => { w.rotation.z = -roll; }); }
       if (bag) { const b = m.bones.Bip_Spine2; b.getWorldPosition(v); g.userData.h.worldToLocal(v); bag.position.set(v.x, v.y - .13, v.z + .1); bag.rotation.x = .05; }

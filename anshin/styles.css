@@ -62,6 +62,8 @@ summary{cursor:pointer;font-weight:700;font-size:15px;min-height:32px}details p{
 #clock{display:flex;align-items:center;gap:12px}#clock button{background:var(--red);color:#fff;border-radius:12px;padding:0 16px;min-width:86px}
 #time{flex:1;height:44px;accent-color:var(--ink)}#now{font-weight:900;font-size:21px;width:3em;text-align:right}
 .m-people #stories,.m-people #steps,.m-story #folk,.m-story #clock{display:none!important}
+#tags .bell{position:absolute;left:0;top:0;padding:5px 14px;border-radius:18px 18px 18px 4px;background:var(--paper);font-weight:900;font-size:17px;white-space:nowrap}
+#tags .bell[hidden]{display:none}
 #tags button.person{background:var(--ink);color:var(--paper);border-color:var(--c)}
 @media(max-width:760px){#folk{display:flex;overflow-x:auto;margin:0 -16px;padding:0 16px;flex:none}#folk button{flex:none;white-space:nowrap}#mode{padding:3px}#clock{position:sticky;bottom:0;background:var(--sun)}}
 

@@ -77,7 +77,7 @@ const Town = (() => {
       if (!clear(o.x, o.z, o.rad)) continue;
       const it = { x: o.x, z: o.z, a: turn(o), S: Math.floor(R() * 90) }; o.s = s;
       if (apt) { const n = 2 + Math.floor(R() * 3), k = n + (main ? 's' : 'a'), c = pick(SHOP); it.W = rgb(pick(WALL)); it.D = rgb(c); (flats[k] ||= []).push(it); o.h = 3.6 + (n - 1) * 2.95; if (main) stand(o, () => signs.add(fp, NAMES[shopN++ % NAMES.length], -4.9, 2.99, 5.3, 2.4, .45, c)); }
-      else { o.h = K.h; it.W = rgb(ty === 3 || ty === 5 ? pick(WALL2) : pick(WALL)); it.R = rgb(ty === 1 || ty === 4 ? pick(TILE) : pick(ROOF)); it.D = rgb(ty === 5 ? pick(['#a07a55', '#e9e4d8', '#6b7276']) : pick(ACC)); byType[ty].push(it); o.door = at(o, GX[ty] * o.m, d / 2 + .9); cap(pb, rect(o, w + 3.4, d + 5.2, 0, .4), .045, rgb(pick(['#b9ad94', '#aeb083', '#c0b7a4'])), [R() < .5 ? 3 : 4, 0, 0, 0]); }
+      else { o.h = K.h; it.W = rgb(ty === 3 || ty === 5 ? pick(WALL2) : pick(WALL)); it.R = rgb(ty === 1 || ty === 4 ? pick(TILE) : pick(ROOF)); it.D = rgb(ty === 5 ? pick(['#a07a55', '#e9e4d8', '#6b7276']) : pick(ACC)); byType[ty].push(it); o.door = at(o, GX[ty] * o.m, d / 2 + .9); o.ty = ty; o.dc = it.D; cap(pb, rect(o, w + 3.4, d + 5.2, 0, .4), .045, rgb(pick(['#b9ad94', '#aeb083', '#c0b7a4'])), [R() < .5 ? 3 : 4, 0, 0, 0]); }
       const H = add(o, '家'); H.house = !apt; if (H.house) houses.push(H);
     }
     for (const o of houses) { // 家の横に車、裏に木
