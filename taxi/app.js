@@ -150,7 +150,7 @@ function vToday() {
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
-  ${cur ? `${howPick(cur)}<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
+  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}${howPick(cur)}<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
   ${!cur && last && !last.how ? `<div class="quick after"><p>${showT(last.on)}〜${showT(last.off)} の乗車方法 <span class="sub">任意</span></p>${howPick(last)}</div>` : ''}
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
   ${!cur && last && last.amt == null && d.sales == null ? `<details class="quick"><summary>${showT(last.on)}〜${showT(last.off)} の金額を入力 <span class="sub">任意</span></summary><form data-form="quick" data-id="${esc(last.id)}"><input name="amt" aria-label="金額" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></details>` : ''}
@@ -898,7 +898,7 @@ function sample() {
 }
 
 S = load();
-render(); Wx.load();
+render(); Wx.load(); addEventListener('DOMContentLoaded', () => { if (DEMO && openRide()) render(); });
 if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist();
 /* 開いたとき・画面に戻ったときに最新版を確かめ、届いたら読み直す。
    入力中と、操作から20秒（位置の取得は最長15秒）は待つ。記録は localStorage にあるので消えない */

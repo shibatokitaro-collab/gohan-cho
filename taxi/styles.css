@@ -250,3 +250,7 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .wrap .big+p b{font-size:20px}
 .wrap .notice{margin-top:14px;padding:12px 14px;border-radius:12px;background:#E6EEFF;font-weight:600}
 .wrap section{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.wrap section .row{margin-top:6px}.wrap .stack{margin-top:22px}
+.nav{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);text-align:left}
+.nav p+p{margin-top:4px}.navin{display:flex;gap:8px;margin-top:6px}.navin input{flex:1;min-width:0}.navin .btn{flex:none;padding:0 16px}.navin [aria-pressed=true]{background:var(--blue);color:#fff}
+.nav a.btn{display:flex;align-items:center;justify-content:center;margin:8px 0 14px;text-decoration:none}
+.nav .hows{justify-content:flex-start;margin-top:8px}.nav .chip{display:inline-flex;align-items:center;min-height:48px;padding:6px 16px;border:1.5px solid #9DB4DB;border-radius:24px;background:#fff;color:var(--navy);font-size:17px;font-weight:600;text-decoration:none}
