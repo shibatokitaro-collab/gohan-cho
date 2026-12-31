@@ -43,8 +43,6 @@ textarea{min-height:84px}
 .sat{color:#1F5FAE}.sun{color:var(--stop)}
 
 /* 1日ずつの売上と、目標に要る1日あたりの線 */
-.chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:132px;margin-top:14px;border-bottom:1.5px solid var(--navy)}
-.chart .pace{position:absolute;left:0;right:0;border-top:2px dashed var(--navy)}
 .axis{display:flex;justify-content:space-between;color:var(--sub);font-size:14px}
 .gauge{height:14px;margin:10px 0 6px;border-radius:3px;background:#D5E0F6;overflow:hidden}
 .gauge span{display:block;height:100%;background:var(--go)}
@@ -81,9 +79,6 @@ dialog::backdrop{background:rgba(20,35,58,.55)}
 figure{margin:0}
 .x{font-size:32px;line-height:1;text-decoration:none;min-width:44px}
 .seg.tight{gap:6px}.seg.tight span{min-width:44px;min-height:44px;padding:4px 12px}
-.chart>div{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end}
-.chart i{width:100%;background:#A8C3F7;border-radius:3px 3px 0 0}
-.chart i.hit{background:var(--go)}
 .pick i{outline:2px solid var(--navy);outline-offset:1px}
 
 /* ダッシュボード */
@@ -94,15 +89,7 @@ figure{margin:0}
 .side{display:block;flex:0 1 200px;margin:0}
 .side div{padding:3px 0;border:0}
 .burn{display:block;width:100%;height:auto;margin-top:14px;overflow:visible}
-.burn .base{stroke:#5674C4;stroke-width:1}
-.burn .plan{fill:none;stroke:#B9CBF3;stroke-width:2;stroke-dasharray:5 5}
-.burn .act{fill:none;stroke:var(--sky);stroke-width:3;stroke-linejoin:round}
-.burn .area{fill:var(--sky);opacity:.14}
-.burn .dot{fill:var(--sky);stroke:var(--navy);stroke-width:2}
-.hits rect{fill:transparent}.hits .pick{fill:rgba(255,255,255,.18)}
-.legend{display:flex;gap:18px;font-size:14px}
-.legend i{display:inline-block;width:20px;margin-right:6px;vertical-align:middle;border-top:3px solid var(--sky)}
-.legend .k2{border-top:2px dashed #B9CBF3}
+.hits rect{fill:transparent}.hits .pick{fill:var(--hit)}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:12px;border-radius:8px;overflow:hidden}
 .tiles>div{padding:12px 14px;background:var(--white)}
 .tiles .sub{font-size:14px}.tiles .num{font-size:29px}
@@ -166,4 +153,21 @@ textarea.tall{min-height:46vh;font-size:16px}
 .rides button:first-child{grid-template-columns:108px 1fr auto}
 @media(prefers-reduced-motion:reduce){.press{transition:none}}
 .rides li button:first-child{flex:1;width:auto;min-width:0}
-.rides li .trash{width:44px}
+.rides li .trash{width:44px;grid-template-columns:1fr}
+.hero{--bar:#4F7BF0;--line2:#5CDDFF;--plan:#C6D5FA;--tx:#C6D5FA;--grid:rgba(255,255,255,.16);--bg:var(--deep);--hit:rgba(255,255,255,.18)}
+.light{--bar:#A8C3F7;--line2:#1557FF;--plan:#50617F;--tx:#50617F;--grid:#E1EAFB;--bg:#fff;--hit:rgba(21,87,255,.12)}
+.burn text{fill:var(--tx);font:500 12px var(--text)}
+.burn .bars{fill:var(--bar)}
+.burn .grid,.burn .base{stroke:var(--grid);stroke-width:1}
+.burn .plan{fill:none;stroke:var(--plan);stroke-width:1.5;stroke-dasharray:4 4}
+.burn .act{fill:none;stroke:var(--line2);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+.burn .dot{fill:var(--line2);stroke:var(--bg);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px}
+.legend i{display:inline-block;width:18px;margin-right:5px;vertical-align:middle;border-top:3px solid var(--line2,#1557FF)}
+.legend .k0{width:10px;height:12px;border:0;border-radius:2px;background:var(--bar)}
+.legend .k2{border-top:2px dashed var(--plan)}
+.hint{display:flex;align-items:center;min-height:52px;margin-top:6px}
+.go{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;padding:6px 12px;border:0;border-radius:10px;background:#E1EAFB;color:var(--navy);text-align:left;font-weight:600}
+.go b{flex:none;color:var(--blue)}
+.hero .go{background:rgba(255,255,255,.14);color:#fff}
+.hero .go b{color:var(--sky)}

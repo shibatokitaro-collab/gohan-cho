@@ -184,22 +184,30 @@ const METRICS = {
   hour: ['時間売上', perHour, v => yen(v), '円']
 };
 const hint = t => `<p class="hint sub" data-base="${esc(t)}">${esc(t)}</p>`;
-/* 累計売上と、目標までの均等ペース */
+/* 日別売上の棒（左目盛り）と、累計・目標ペースの線（右目盛り）。
+   棒は下半分に収め、桁の違う2つの目盛りを読み違えにくくする */
 function burnup(s) {
-  const W = 340, H = 150, t = today(), work = s.ks.map(k => day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || salesOf(k) != null));
-  const total = work.filter(Boolean).length || 1, goal = s.goal ? s.goal.yen : 0, max = Math.max(goal, s.sales, 1) * 1.06;
-  const x = i => (i + 1) / s.ks.length * W, y = v => H - v / max * H;
-  let sum = 0, n = 0; const act = [[0, H]], plan = [[0, H]], hits = [];
+  const W = 340, H = 180, L = 26, R = 306, t = today(), n = s.ks.length, step = (R - L) / n;
+  const work = s.ks.map(k => day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || salesOf(k) != null));
+  const total = work.filter(Boolean).length || 1, goal = s.goal ? s.goal.yen : 0;
+  const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(x => x * p >= v) * p; };
+  const dTop = nice(Math.max(10000, ...s.ks.map(k => salesOf(k) || 0))), cTop = nice(Math.max(goal, s.sales, 100000) * 1.02);
+  const x = i => L + (i + 1) * step, yd = v => H - v / dTop * H * .5, yc = v => H - v / cTop * H, man = v => `${+(v / 10000).toFixed(1)}`;
+  let sum = 0, c = 0; const act = [[L, H]], plan = [[L, H]], hits = [], bars = [];
   s.ks.forEach((k, i) => {
-    if (work[i]) n++; sum += salesOf(k) || 0;
-    const p = goal * n / total; plan.push([x(i), y(p)]); if (k <= t) act.push([x(i), y(sum)]);
-    hits.push(`<rect x="${x(i) - W / s.ks.length}" width="${W / s.ks.length}" height="${H}" data-tip="${md(k)}　${k <= t ? `累計 ${yen(sum)}円　` : ''}${goal ? `目標 ${yen(p)}円` : ''}"/>`);
+    const v = salesOf(k) || 0; if (work[i]) c++; sum += v;
+    const p = goal * c / total; plan.push([x(i), yc(p)]); if (k <= t) act.push([x(i), yc(sum)]);
+    if (v) bars.push(`<rect x="${(x(i) - step + 1).toFixed(1)}" y="${yd(v).toFixed(1)}" width="${(step - 2).toFixed(1)}" height="${(H - yd(v)).toFixed(1)}" rx="1.5"/>`);
+    hits.push(`<rect x="${x(i) - step}" width="${step}" height="${H}" data-goto="${k}" data-tip="${label(k)}　${v ? `${yen(v)}円` : '売上なし'}${k <= t ? `　累計 ${yen(sum)}円` : ''}"/>`);
   });
   const pts = a => a.map(p => p.map(v => v.toFixed(1)).join()).join(' '), e = act[act.length - 1];
-  return `<svg class="burn" viewBox="0 -6 ${W} ${H + 8}" role="img" aria-label="累計売上と目標ペースの折れ線グラフ"><line x1="0" y1="${H}" x2="${W}" y2="${H}" class="base"/>
-  ${goal ? `<polyline points="${pts(plan)}" class="plan"/>` : ''}${act.length > 1 ? `<polygon points="${pts(act)} ${e[0]},${H}" class="area"/><polyline points="${pts(act)}" class="act"/><circle cx="${Math.min(e[0], W - 5)}" cy="${e[1]}" r="5" class="dot"/>` : ''}<g class="hits">${hits.join('')}</g></svg>
-  <div class="axis"><span>${md(s.ks[0])}</span><span>${md(s.ks[s.ks.length - 1])}</span></div>
-  <p class="legend"><span><i class="k1"></i>累計売上</span>${goal ? '<span><i class="k2"></i>目標ペース</span>' : ''}</p>`;
+  return `<svg class="burn" viewBox="0 -14 ${W} ${H + 34}" role="img" aria-label="日別売上の棒グラフと累計売上の折れ線グラフ">
+  ${[.5, 1].map(q => `<line x1="${L}" x2="${R}" y1="${H - H * q}" y2="${H - H * q}" class="grid"/><text x="${R + 5}" y="${H - H * q + 4}" class="tline">${man(cTop * q)}</text>`).join('')}
+  ${[.5, 1].map(q => `<text x="${L - 5}" y="${yd(dTop * q) + 4}" text-anchor="end" class="tbar">${man(dTop * q)}</text>`).join('')}
+  <g class="bars">${bars.join('')}</g><line x1="${L}" y1="${H}" x2="${R}" y2="${H}" class="base"/>
+  ${goal ? `<polyline points="${pts(plan)}" class="plan"/>` : ''}${act.length > 1 ? `<polyline points="${pts(act)}" class="act"/><circle cx="${e[0]}" cy="${e[1]}" r="4.5" class="dot"/>` : ''}
+  <text x="${L}" y="${H + 16}">${md(s.ks[0])}</text><text x="${R}" y="${H + 16}" text-anchor="end">${md(s.ks[n - 1])}</text><g class="hits">${hits.join('')}</g></svg>
+  <p class="legend"><span><i class="k0"></i>日別（左・万円）</span><span><i class="k1"></i>累計（右・万円）</span>${goal ? '<span><i class="k2"></i>目標ペース（右）</span>' : ''}</p>`;
 }
 /* ---- 示唆。メモの言葉がある日と、その月の平均との差を見る。端末の中だけで計算 ---- */
 const TROUBLE = ['事故', '故障・修理', '早退'], SKIP = new Set(['閑散', '繁忙', '普通', '午前', '午後', '最後', '時間', '出庫', '出勤', '乗車', '降車', '売上', '今日', '本日', '全部', '結構', '修理', '故障', '事故', 'から', 'その後']);
@@ -270,8 +278,8 @@ function vDash() {
   const area = Object.entries(ar).map(([a, v]) => [a, v[0], `${v[1]}回`]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return `${monthNav(m, s)}
   <div class="hero"><div class="row"><div><p>達成率</p><p class="big">${pct == null ? '－' : Math.floor(pct)}<small>${pct == null ? '' : '%'}</small></p></div>
-  <dl class="side"><div><dt>売上</dt><dd>${yen(s.sales)}円</dd></div><div><dt>目標</dt><dd>${s.goal ? yen(s.goal.yen) + '円' : '未設定'}</dd></div>${s.goal ? `<div><dt>${s.rest > 0 ? '残額' : '超過'}</dt><dd>${yen(Math.abs(s.rest))}円</dd></div>` : ''}${s.pace ? `<div><dt>必要日額</dt><dd>${yen(s.pace)}円</dd></div>` : ''}</dl></div>
-  <figure>${burnup(s)}${hint(s.pace ? `残${s.left}日` : '図を押すと日ごとの数値を表示')}</figure>
+  <dl class="side"><div><dt>売上</dt><dd>${yen(s.sales)}円</dd></div><div><dt>目標</dt><dd>${s.goal ? yen(s.goal.yen) + '円' : '未設定'}</dd></div>${s.goal ? `<div><dt>${s.rest > 0 ? '残額' : '超過'}</dt><dd>${yen(Math.abs(s.rest))}円</dd></div>` : ''}${s.goal && s.left ? `<div><dt>残日数</dt><dd>${s.left}日</dd></div>` : ''}${s.pace ? `<div><dt>必要日額</dt><dd>${yen(s.pace)}円</dd></div>` : ''}</dl></div>
+  <figure>${burnup(s)}${hint('グラフの日付を押すと、その日を表示')}</figure>
   <button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
   <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${tile('回単価', perRide, yen, '円')}</div>
   <button class="btn wide mapbtn" data-act="map">動線地図</button>
@@ -286,8 +294,6 @@ function vDash() {
 }
 function vMonth() {
   const m = shown || monthOf(today()), s = summary(m);
-  const max = Math.max(1, s.pace || 0, ...s.ks.map(k => salesOf(k) || 0)) * 1.08;
-  const bars = s.ks.map(k => { const y = salesOf(k); return `<div data-tip="${label(k)}　${y ? yen(y) + '円' : '記録なし'}">${y ? `<i class="${s.pace && y >= s.pace ? 'hit' : ''}" style="height:${y / max * 100}%"></i>` : ''}</div>`; }).join('');
   const item = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
   const rows = s.ks.filter(k => S.days[k] || S.rides.some(r => r.day === k)).reverse().map(k => {
     const d = day(k), y = salesOf(k), w = toDate(k).getDay(), kind = { off: '休日', paid: '有給' }[d.kind];
@@ -295,8 +301,7 @@ function vMonth() {
     return `<li><button data-day="${k}"><span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${md(k)}（${WD[w]}）</span><span class="sub">${esc(info)}</span>${y != null ? `<strong>${yen(y)}円</strong>` : '<strong class="none">－</strong>'}</button></li>`;
   }).join('');
   return `${monthNav(m, s)}
-  <section><h2>日別売上</h2><figure><div class="chart" role="img" aria-label="日別売上の棒グラフ">${bars}${s.pace ? `<span class="pace" style="bottom:${s.pace / max * 100}%"></span>` : ''}</div>
-  <div class="axis"><span>${md(s.ks[0])}</span><span>${md(s.ks[s.ks.length - 1])}</span></div>${hint(s.pace ? `点線 必要日額 ${yen(s.pace)}円` : '棒を押すと金額を表示')}</figure></section>
+  <section class="panel light"><h2>売上</h2><figure>${burnup(s)}${hint("グラフの日付を押すと、その日を表示")}</figure></section>
   <section><h2>月計</h2><dl>${item('売上', yen(s.sales) + '円')}${item('出勤', s.n + '日')}${item('走行', yen(s.km) + 'km')}${item('実車', yen(s.occ) + 'km')}${item('営業時間', s.min ? (s.min / 60).toFixed(1) + '時間' : '－')}${item('休憩', +s.brk.toFixed(1) + '時間')}${item('乗車', s.rides + '回')}${item('チップ', yen(s.tip) + '円')}${item('休日', s.off + '日')}${item('有給', s.paid + '日')}</dl>
   <div class="row" style="margin-top:12px"><p class="sub monthmemo">${esc(S.notes[m] || '月メモなし')}</p><button class="link" data-act="monthnote">月メモ</button></div></section>
   <section class="stack two" style="margin-top:14px"><button class="btn" data-act="plan">出勤予定</button><button class="btn" data-act="search">記録検索</button></section>
@@ -632,7 +637,8 @@ document.addEventListener('change', async e => {
 /* 図の上を押す・なぞると、その位置の数値を下の一行に出す */
 for (const ev of ['pointerover', 'click']) document.addEventListener(ev, e => {
   const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) return;
-  const f = t.closest('figure'); $('.hint', f).textContent = t.dataset.tip;
+  const f = t.closest('figure'), h = $('.hint', f), k = t.dataset.goto;
+  h.innerHTML = k ? `<button class="go" data-day="${k}"><span>${esc(t.dataset.tip)}</span><b>開く</b></button>` : esc(t.dataset.tip);
   f.querySelectorAll('.pick').forEach(x => x.classList.remove('pick')); t.classList.add('pick');
 });
 /* 画面に戻ったときと1分ごとに、経過時間と日付を合わせる。入力中は触らない */
