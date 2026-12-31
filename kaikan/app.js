@@ -141,7 +141,10 @@ const city=new T.Group;scene.add(city);const cityM=[];
 {const v=b64(MODEL.v,Int16Array),ix=b64(MODEL.i,Uint16Array),K=[[],[],[],[]];let a=0,b=0;
  for(const [n,m,k] of MODEL.g){K[k].push([a,n,b,m]);a+=n;b+=m}
  K.forEach((L_,k)=>{const nv=L_.reduce((s,l)=>s+l[3],0),ni=L_.reduce((s,l)=>s+l[1],0),p=new Float32Array(nv*3),c=new Float32Array(nv*3),I=new Uint32Array(ni);let o=0,q=0;
-  for(const [ia,n,vb,m] of L_){const h=rnd(),col=k==1?[.93,.80,.76]:k==2?[.72,.36,.28]:k==3?[.80,.82,.83]:(q0=>{const w=rnd();return w<.3?[.74+.1*h,.70+.1*h,.63+.1*h]:w<.6?[.80+.08*h,.78+.08*h,.75+.08*h]:w<.8?[.62+.1*h,.60+.1*h,.58+.1*h]:[.66+.08*h,.56+.08*h,.47+.08*h]})();
+  for(const l_ of L_){const [ia,n,vb,m]=l_;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,zt=-1e9;for(let i=0;i<m;i++){const x=v[(vb+i)*3]/20,y=v[(vb+i)*3+1]/20;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);zt=Math.max(zt,v[(vb+i)*3+2]/20)}
+   // 目印の建物は実物の色に。背の低い建物(地下への入口・屋根など)は店にしない
+   const inn=(x,y)=>x>x0&&x<x1&&y>y0&&y<y1&&zt>25,LK=k?0:inn(70,85)&&!inn(-5,176)?[.0434,[.95,.95,.93]]:inn(-5,176)?[.11,[.84,.76,.64]]:0;l_.sd=LK?LK[0]:zt<9&&!k?-1:0;
+   const h=rnd(),col=LK?LK[1]:l_.sd<0?[.86,.87,.87]:k==1?[.93,.80,.76]:k==2?[.72,.36,.28]:k==3?[.80,.82,.83]:(q0=>{const w=rnd();return w<.3?[.74+.1*h,.70+.1*h,.63+.1*h]:w<.6?[.80+.08*h,.78+.08*h,.75+.08*h]:w<.8?[.62+.1*h,.60+.1*h,.58+.1*h]:[.66+.08*h,.56+.08*h,.47+.08*h]})();
    for(let i=0;i<m;i++){p[(o+i)*3]=v[(vb+i)*3]/20;p[(o+i)*3+1]=v[(vb+i)*3+2]/20;p[(o+i)*3+2]=-v[(vb+i)*3+1]/20;c.set(col,(o+i)*3)}
    for(let i=0;i<n;i++)I[q+i]=ix[ia+i]+o;o+=m;q+=n}
   const g=new T.BufferGeometry;g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('color',new T.BufferAttribute(c,3));g.setIndex(new T.BufferAttribute(I,1));
@@ -154,10 +157,10 @@ const city=new T.Group;scene.add(city);const cityM=[];
    void main(){if(w.y<clipY)discard;vec3 V=normalize(cameraPosition-w),n=normalize(nn);if(dot(n,V)<0.)n=-n;
     vec3 E=outL(w,n,1.);bool sta=st>1.5&&st<2.5,kai=st>.5&&st<1.5;vec3 col=lin(c);vec3 o;
     if(abs(n.y)<.35){vec2 t=normalize(vec2(-nn.z,nn.x)+1e-5);float u=dot(w.xz,t);vec3 v=vec3(-dot(V.xz,t),-V.y,dot(V,n)); // 壁に向かう視線
-     float hi=step(31.,w.y),sty=kai?(hi>.5?.5:.1):(hi>.5?fract(sD*7.3):sD*.62);
+     float hi=step(31.,w.y),sty=sD<0.?.5:kai?(hi>.5?.5:.1):(hi>.5?fract(sD*7.3):sD*.62);
      vec2 q=sta?vec2(3.1,4.6):sty<.36?vec2(3.2,3.95):sty<.7?vec2(1.55,3.95):vec2(2.1,3.95);
      vec4 wr=sta?vec4(.32,.68,.2,.76):sty<.36?vec4(.17,.83,.2,.80):sty<.7?vec4(.035,.965,.30,.985):vec4(.22,.97,.22,.97);float rec=sta?.28:sty<.36?.42:sty<.7?.07:.34;
-     bool shop=w.y<4.7&&st<1.5;if(shop){q=vec2(4.4,4.7);wr=vec4(.075,.925,.05,.80);rec=.5;}
+     bool shop=w.y<4.7&&st<1.5&&sD>=0.;if(shop){q=vec2(4.4,4.7);wr=vec4(.075,.925,.05,.80);rec=.5;}
      vec2 P=vec2(u,w.y)/q,f=fract(P),id=floor(P),e=max(fwidth(P),vec2(1e-4));float far=smoothstep(.22,.75,max(e.x,e.y));
      float win=bx(f.x,wr.x,wr.y,e.x*.7)*bx(f.y,wr.z,wr.w,e.y*.7);
      // 石や れんがの肌
@@ -173,7 +176,7 @@ const city=new T.Group;scene.add(city);const cityM=[];
       vec3 iv=1./(abs(rd)+1e-4);float tx=(rd.x>0.?rm.x-pf.x:pf.x)*iv.x,ty=(rd.y>0.?rm.y-pf.y:pf.y)*iv.y,tz=D*iv.z,tm=min(tx,min(ty,tz));vec3 hp=vec3(pf+rd.xy*tm,-rd.z*tm);
       float rr=h1(ri+floor(sD*97.)),on=shop?1.:step(.42,rr);vec3 warm=mix(vec3(1.,.80,.56),vec3(.95,.97,1.),shop?step(.7,rr)*.6:step(.62,rr));vec3 ic;
       if(tm==ty&&rd.y>0.)ic=vec3(.62)+3.5*step(.80,fract(hp.x/1.6))*step(.35,fract(hp.z/1.8));else if(tm==ty)ic=vec3(.25,.22,.19);
-      else if(tm==tz){ic=vec3(.55,.52,.47);if(shop){float ty_=h1(ri+floor(sD*31.));vec3 wl=mix(vec3(.80,.74,.64),vec3(.36,.24,.15),step(.55,ty_));vec2 k=vec2(hp.x*7.,hp.y/.42),ki=floor(k),kf=fract(k);float hh=h1(ki+ri*7.),sh=step(.12,ty_)*step(ty_,.8)*step(hp.y,2.5)*step(.35,hp.y);vec3 gc=mix(vec3(.62,.55,.46),.5+.32*cos(6.28*(vec3(0.,.33,.67)*.5+hh)),.38)*(.55+.6*h1(ki+3.));
+      else if(tm==tz){ic=vec3(.55,.52,.47);if(shop){float ty_=h1(ri+floor(sD*31.));vec3 wl=mix(vec3(.80,.74,.64),vec3(.36,.24,.15),step(.55,ty_));vec2 k=vec2(hp.x*7.,hp.y/.42),ki=floor(k),kf=fract(k);float hh=h1(ki+ri*7.),sh=step(.12,ty_)*step(ty_,.40)*step(hp.y,2.5)*step(.35,hp.y);vec3 gc=mix(vec3(.62,.55,.46),.5+.32*cos(6.28*(vec3(0.,.33,.67)*.5+hh)),.38)*(.55+.6*h1(ki+3.));
         ic=mix(wl,mix(wl*.8,gc,step(kf.x,.82)*step(kf.y,.35+.5*h1(ki+5.))),sh);ic=mix(ic,vec3(.20,.14,.10),sh*step(.92,kf.y));ic*=1.15-.25*hp.y/3.+.5*exp(-pow(fract(hp.x/1.1)-.5,2.)*18.)*smoothstep(1.,2.6,hp.y);}else ic*=.7+.5*h1(floor(hp.xy*vec2(1.2,.8)));}
       else ic=vec3(.60,.56,.50)*(shop?.85:.7);
       ic*=warm*(shop?.55:on>.5?.36:.05)*(1.-.07*hp.z);if(!shop&&h1(id+3.1)>.62&&!sta)ic=mix(ic,vec3(.42,.41,.38)*(.25+E*.35),step(1.-h1(id+9.)*.55,(hit.y-wr.z)/(wr.w-wr.z)));
@@ -182,7 +185,7 @@ const city=new T.Group;scene.add(city);const cityM=[];
       vec3 av=mix(vec3(.10,.12,.14)*(shop?3.2:1.),R,.38);gl=mix(gl,av,far*.85);o=mix(o,mix(gl,rv,side*(1.-far)),win);}
     }else{vec3 z=sta?vec3(.10,.105,.115):col*.62;if(n.y>.3)z*=.75+.35*lin(texture2D(tS,w.xz/7.).rgb).r;o=z*E;}
     gl_FragColor=vec4(tone(fog(o,d)),al);}`});
-  {const f=new Float32Array(ni);let q=0;for(const [ia,n] of L_){const h=rnd();f.fill(h,q,q+n);q+=n}g.setAttribute('sd',new T.BufferAttribute(f,1))}
+  {const f=new Float32Array(ni);let q=0;for(const l of L_){const h=rnd(),n=l[1];f.fill(l.sd||h,q,q+n);q+=n}g.setAttribute('sd',new T.BufferAttribute(f,1))}
   const me=new T.Mesh(g,mt);me.renderOrder=1;city.add(me);cityM.push(me)});
  delete window.MODEL}
 // 地面
@@ -404,7 +407,7 @@ const setPlay=v=>{play=v;$('play').querySelector('path').setAttribute('d',v?'M7 
 function load(line,m){const Wk=WALK[line.route];mode=Wk[m]?m:Wk.u?'u':'s';const W=Wk[mode];if(cur)for(const g of[cur.inn,cur.out,cur.tags]){scene.remove(g);g.traverse(o=>{if(o.isSprite){o.material.map.dispose();o.material.dispose()}else if(o.geometry&&!Object.values(PG).includes(o.geometry)&&!o.keep)o.geometry.dispose()})}
  if(cur&&cur.lm)cur.lm.dispose();cur={W,line,len:W.len,...buildRoute(W,line)};cur.names=texName(cur);cur.turns=turns(cur);relight(cur.inn,cur.names);relight(cur.out,cur.names);cur.tags=tags(cur);scene.add(cur.tags);{const c=cur;$('wait').hidden=false;bake(c,line.route+'-'+mode).catch(()=>0).then(()=>{if(cur===c)$('wait').hidden=true})}const e=cur.seg[cur.seg.length-1];cur.len=e.d+e.L;scene.add(cur.inn,cur.out);d=0;stepI=-1;
  $('rname').textContent=`${line.n} → 東京會舘`;$('mu').parentElement.hidden=!(Wk.u&&Wk.s);$('mu').setAttribute('aria-pressed',mode=='u');$('ms').setAttribute('aria-pressed',mode=='s');
- {const n=k=>cur.seg.filter(s=>s.k==k).length,a=n('es'),b=n('st'),T0=`約${Math.ceil(cur.len/60)}分・約${Math.round(cur.len/10)*10}m`,id=line.route+'-'+mode;$('sum').textContent=T0+(a?`・エスカレーター${a}回`:'')+(b?`・階段${b}回`:'')+(!a&&!b?'・階段なし':'');$('list').innerHTML=W.steps.map((s,i)=>`<li><button data-i="${i}"><u style="background-position:0 ${W.steps.length>1?i/(W.steps.length-1)*100:0}%"></u><span><b><i>${i+1}</i>${s.t}</b><small>${s.s}</small></span></button></li>`).join('');const l=$('list'),m=new Image;l.classList.remove('ph');m.onload=()=>{if(cur.route==id){l.style.setProperty('--ph',`url(${m.src})`);l.style.setProperty('--n',W.steps.length);l.classList.add('ph')}};cur.route=id;m.src=`steps/${id}.webp`};drawOv();hud()}
+ {const n=k=>cur.seg.filter(s=>s.k==k).length,a=n('es'),b=n('st'),T0=`約${Math.ceil(cur.len/60)}分・約${Math.round(cur.len/10)*10}m`,id=line.route+'-'+mode;$('sum').textContent=T0+(a?`・エスカレーター${a}回`:'')+(b?`・階段${b}回`:'')+(!a&&!b?'・階段なし':'');$('list').innerHTML=W.steps.map((s,i)=>`<li><button data-i="${i}"><u style="background-position:0 ${W.steps.length>1?i/(W.steps.length-1)*100:0}%"></u><span><b><i>${i+1}</i>${s.t}</b><small>${s.s}</small></span></button></li>`).join('');const l=$('list'),m=new Image;l.classList.remove('ph');m.onload=()=>{if(cur.route==id){l.style.setProperty('--ph',`url(${m.src})`);l.style.setProperty('--n',W.steps.length);l.classList.add('ph')}};cur.route=id;m.src=`steps/${id}.webp`};drawOv();hud();plan()}
 function hud(){const S=cur.W.steps;let i=0;while(i<S.length-1&&d>=S[i+1].d-(/left|right|esc/.test(S[i+1].ic)?6:2.5))i++;const s=S[i];if(i!=stepI){stepI=i;$('t').textContent=s.t;$('no').textContent=`${i+1} / ${S.length}`;$('s').textContent=s.s;const bad=/乗りません|行かず|出ません|ではなく|階段だけ|忘れずに|取り忘れ/;$('s').className=bad.test(s.s)?'warn':'';$('t').className=bad.test(s.t)?'warn':'';$('ic').innerHTML=svg(IC[s.ic]||IC.up);$('ic').style.background=s.ic=='flag'?'#f4b7c0':'#ffd21f';$('place').textContent=s.place||'';[...$('list').querySelectorAll('button')].forEach((b,k)=>k==i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'))}
  {const n=S[i+1],q=n?Math.max(0,n.d-d):0;$('nx').innerHTML=n?`<b>${q<6?'まもなく':'あと '+(q<30?Math.round(q/5)*5:Math.round(q/10)*10)+'m'}</b><i>${svg(IC[n.ic]||IC.up)}</i><span>${n.ic=='flag'?'到着':n.t}</span>`:''}
  if(!scrub)$('bar').value=d/cur.len*1000;const l=Math.max(0,cur.len-d);$('left').innerHTML=l<8?'到着':`約${Math.max(1,Math.ceil(l/60))}分<br>${Math.round(l/10)*10}m`}
@@ -423,8 +426,12 @@ $('prev').onclick=()=>{const S=cur.W.steps;setPlay(false);go(S[Math.max(0,d-S[st
 $('next').onclick=()=>{const S=cur.W.steps;setPlay(false);go(stepI<S.length-1?S[stepI+1].d:cur.len)};
 $('spd').onclick=()=>{speed={1:2,2:.5,.5:1}[speed];$('spd').textContent=(speed==.5?'½':speed)+'×'};
 $('bar').addEventListener('input',e=>{scrub=true;setPlay(false);d=e.target.value/1000*cur.len;hud()});$('bar').addEventListener('change',()=>scrub=false);
-$('txt').onclick=()=>{const o=$('list').hidden;$('list').hidden=$('sum').hidden=!o;$('txt').setAttribute('aria-expanded',o);$('txt').textContent=o?'とじる':'手順一覧';if(o)$('list').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'})};
-$('list').onclick=e=>{const b=e.target.closest('button');if(b){setPlay(false);if(view=='map')setView('walk');go(cur.W.steps[b.dataset.i].d)}};
+$('txt').onclick=()=>{const o=$('more').hidden;$('more').hidden=!o;$('card').classList.toggle('open',o);$('txt').setAttribute('aria-expanded',o);$('txt').textContent=o?'とじる':'手順一覧';if(o)$('list').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'})};
+// 着きたい時刻から、電車を降りる時刻を逆算する（歩く時間＋ゆとり10分）
+const plan=()=>{const v=$('at').value,n=cur?Math.ceil(cur.len/60):0,q=v.split(':').map(Number),t=(q[0]*60+q[1]-n-10+1440)%1440;$('dep').textContent=v?`${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`:'—';$('pn').textContent=`歩く時間 約${n}分と、ゆとり10分で計算`};
+try{$('at').value=localStorage.getItem('kaikan-at')||''}catch{}
+$('at').addEventListener('input',()=>{plan();try{localStorage.setItem('kaikan-at',$('at').value)}catch{}});
+$('list').onclick=e=>{const b=e.target.closest('button');if(b){$('txt').click();setPlay(false);if(view=='map')setView('walk');go(cur.W.steps[b.dataset.i].d)}};
 addEventListener('keydown',e=>{if(view=='home'||/INPUT|BUTTON|SUMMARY|A/.test(e.target.tagName)&&e.key==' ')return;if(e.target.tagName=='INPUT')return;if(e.key==' '){e.preventDefault();$('play').click()}if(e.key=='ArrowRight')$('next').click();if(e.key=='ArrowLeft')$('prev').click();if(e.key=='Escape')$('back').click()});
 const pt=new Map;let pinch=0;
 canvas.addEventListener('pointerdown',e=>{pt.set(e.pointerId,[e.clientX,e.clientY]);try{canvas.setPointerCapture(e.pointerId)}catch{}pinch=0});
@@ -451,7 +458,7 @@ function frame(dt){time+=dt;size();const W=pw,H=ph,desk=W>=900;
   const hi=s.a[2]>1||s.b[2]>1;city.visible=o||hi;sky.visible=o||hi;cur.out.visible=o;cur.inn.visible=!o;ov.visible=false;chev.forEach(m=>m.visible=true);arrows(d);cur.tags.visible=true;guide(d);cam.updateMatrixWorld();
   cityM.forEach((m,i)=>{m.material.uniforms.al.value=1;m.material.depthWrite=true;m.visible=!hi||o?true:i<2});city.ground.visible=city.far.visible=true;city.ground.position.y=o?-.06:-.4;
   const U=L.U,e=cur.E&&FOLK?FOLK.near(cur.E,p.x,p.y,p.z):[0,0,0,.6,.6,.58],m=(e[3]+e[4]+e[5])/3+.1,ex=o?1.38-.36*lit(p.x,p.z):Math.max(.62,Math.min(2.6,.60/Math.pow(m,.86)));U.inside.value=o?0:1;for(const [a,b] of[['r',3],['g',4],['b',5]])U.amb.value[a]+=(e[b]-U.amb.value[a])*(dt?Math.min(1,dt*3):1);
-  U.expo.value=smooth.x===undefined?ex:U.expo.value+(ex-U.expo.value)*(dt?1-Math.exp(-dt*2.5):1);smooth.x=1;U.fogN.value=120;U.fogF.value=1100;U.fogC.value.setRGB(.60,.68,.76);R.setClearColor(o||hi?'#dfe6ec':'#5b5750');U.time.value=time;U.scr.value.set(pw*R.getPixelRatio(),ph*R.getPixelRatio());
+  U.expo.value=smooth.x===undefined?ex:U.expo.value+(ex-U.expo.value)*(dt?1-Math.exp(-dt*2.5):1);smooth.x=1;U.fogN.value=120;U.fogF.value=1100;U.fogC.value.setRGB(.60,.68,.76);{const j=cur.seg.find(q=>q.d+q.L>d&&isOut(q));R.setClearColor(o||hi?'#dfe6ec':j&&j.d-d<70&&s.a[2]>-1?'#f1f4f4':'#5b5750')};U.time.value=time;U.scr.value.set(pw*R.getPixelRatio(),ph*R.getPixelRatio());
   if(FOLK){FOLK.G.visible=true;FOLK.upd(cur.FK.filter(f=>f.out==o),cam,still?0:time,cur.E,!o)}
   let fa=0;for(let i=1;i<cur.seg.length;i++)if(isOut(cur.seg[i])!=isOut(cur.seg[i-1]))fa=Math.max(fa,1-Math.abs(d-cur.seg[i].d)/2.2);$('fade').style.opacity=Math.max(0,Math.min(1,fa*1.25));
   if(!o&&mirror&&cur.lm)reflect(d-s.d<s.L*(Math.abs(s.a[2]-s.b[2])>.3?.5:2)?s.a[2]:s.b[2]);else U.rP.value.x=0;

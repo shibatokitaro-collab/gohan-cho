@@ -48,7 +48,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke
 #spd{font-weight:700;font-size:15px}
 #left{flex:1;white-space:nowrap;text-align:right;font-size:13.5px;line-height:1.25;padding-right:6px}
 #txt{width:auto!important;padding:0 10px;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:4px}
-#list{overflow:auto;margin:6px 0 4px;padding:0;list-style:none;overscroll-behavior:contain;min-height:120px}
+#more{overflow:auto;overscroll-behavior:contain;min-height:120px}#more[hidden]{display:none}#list{margin:6px 0 4px;padding:0;list-style:none}.card.open .msg,.card.open #nx,.card.open #bar{display:none}
 #list button{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:9px 10px;border-top:1px solid #ffffff2e;line-height:1.4}
 #list button[aria-current=step]{background:#ffffff1f}
 #list small{display:block;font-size:13.5px;opacity:.85}
@@ -72,3 +72,4 @@ progress{display:block;width:220px;margin-top:8px;accent-color:var(--red)}
 @media(max-height:520px){#nx,#no{display:none}}
 
 #walk.map .modes{display:none}
+#plan{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;margin:8px 10px 4px;padding:10px 12px;border-radius:12px;background:#ffffff1c;font-size:14.5px}#plan[hidden]{display:none}#plan input{font:700 18px/1 inherit;font-size:18px;height:44px;min-width:112px;padding:0 10px;border:0;border-radius:10px;background:#fff;color:#2a0d14;color-scheme:light}#plan p{margin:4px 0 0;grid-column:1/-1}#plan p b{font-size:22px;color:#ffd21f}#plan small{grid-column:1/-1;font-size:13px;opacity:.85}

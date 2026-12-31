@@ -11,14 +11,6 @@ def avg(k,imgs):
     else: im=Image.open(f"{D}/tex/{k.replace(':','_')}.png")
     a=np.asarray(im.convert('RGB').resize((64,64))).reshape(-1,3)/255.;_t[k]=lin(a).mean(0)
   return _t[k]
-def denoise(a):
-  import ctypes as C,glob
-  lib=C.CDLL(next(f for q in sys.path for f in glob.glob(q+'/bpy/lib/libOpenImageDenoise.so.2')));v=C.c_void_p
-  for f in('oidnNewDevice','oidnNewFilter'): getattr(lib,f).restype=v
-  d=v(lib.oidnNewDevice(1));lib.oidnCommitDevice(d);f=v(lib.oidnNewFilter(d,b'RT'));a=np.ascontiguousarray(a,np.float32);o=np.zeros_like(a);h,w=a.shape[:2]
-  lib.oidnSetSharedFilterImage.argtypes=[v,C.c_char_p,v,C.c_int]+[C.c_size_t]*5
-  lib.oidnSetSharedFilterImage(f,b'color',a.ctypes.data,3,w,h,0,0,0);lib.oidnSetSharedFilterImage(f,b'output',o.ctypes.data,3,w,h,0,0,0)
-  lib.oidnSetFilterBool.argtypes=[v,C.c_char_p,C.c_bool];lib.oidnSetFilterBool(f,b'hdr',True);lib.oidnCommitFilter(f);lib.oidnExecuteFilter(f);m=C.c_char_p();e=lib.oidnGetDeviceError(d,C.byref(m));assert not e,m.value;return o
 def export(job,P,U,C,K,L,nn,lm,keys,meta,S,SL,legs):
   import gzip;R=lm.shape[0];o=np.argsort(K,kind='stable');P,U,C,K,L,nn=(x[o] for x in(P,U,C,K,L,nn))
   # 場所ごとの明るさ（人や物を照らす）
@@ -53,6 +45,8 @@ for job in sys.argv[3:]:
   if os.environ.get('REPACK'):
     z=np.load(f'{D}/{job}-geo.npz');M=json.load(open(f'{D}/{job}-meta.json'));J=json.load(open(f'{D}/{job}.json'));path=np.array(J['path']);legs=J['legs'];ps=list(zip(path[:-1],path[1:]))
     S=np.concatenate([np.linspace(a,b,max(2,int(np.linalg.norm(b-a)/1.5))) for a,b in ps])+[0,0,1.5];SL=np.concatenate([[i]*max(2,int(np.linalg.norm(b-a)/1.5)) for i,(a,b) in enumerate(ps)])
+    if os.path.exists(f'{D}/{job}-raw.npy'):
+      from smooth import smooth;np.save(f'{D}/{job}-lm.npy',smooth(np.load(f'{D}/{job}-raw.npy'),z['L']).astype(np.float16))
     export(job,z['P'],z['U'],z['C'],z['K'],z['L'],z['N'],np.load(f'{D}/{job}-lm.npy').astype(np.float32),M['keys'],M['meta'],S,SL,legs);continue
   t0=time.time();bpy.ops.wm.read_factory_settings(use_empty=True);_t.clear();J=json.load(open(f'{D}/{job}.json'));path=np.array(J['path']);legs=J['legs']
   seg=[(path[i],path[i+1],legs[i]) for i in range(len(legs))]
@@ -132,9 +126,7 @@ for job in sys.argv[3:]:
   s=bpy.context.scene;s.render.engine='CYCLES';s.cycles.samples=SMP;s.cycles.max_bounces=5;s.cycles.diffuse_bounces=5;s.cycles.use_adaptive_sampling=False;s.cycles.sample_clamp_indirect=6;s.render.bake.margin=3;s.render.bake.margin_type='EXTEND'
   bpy.ops.object.bake(type='DIFFUSE',pass_filter={'DIRECT','INDIRECT'})
   a=np.empty(RES*RES*4,np.float32);im.pixels.foreach_get(a);a=a.reshape(RES,RES,4)
-  np.save(f'{D}/{job}-raw.npy',a[...,:3].astype(np.float16));rgb=a[...,:3];void=rgb.sum(-1)<=1e-6
-  # 島のあいだの黒い所を近くの色で埋めてから、ざらつきを取る
-  from scipy.ndimage import distance_transform_edt as edt;ii=edt(void,return_distances=False,return_indices=True);lm=denoise(rgb[ii[0],ii[1]])
+  np.save(f'{D}/{job}-raw.npy',a[...,:3].astype(np.float16));from smooth import smooth;lm=smooth(a[...,:3],L)
   np.save(f'{D}/{job}-lm.npy',lm.astype(np.float16));np.savez(f'{D}/{job}-geo.npz',P=P,U=U,C=C,K=K,L=L,N=nn,AL=AL,IE=IE);json.dump(dict(keys=keys,meta=meta),open(f'{D}/{job}-meta.json','w'))
   export(job,P,U,C,K,L,nn,lm,keys,meta,S,SL,legs)
   print(job,'done %.0fs'%(time.time()-t0),flush=True)
