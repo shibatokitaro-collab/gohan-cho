@@ -150,7 +150,7 @@ function vToday() {
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
-  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}${howPick(cur)}<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
+  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}${DEMO ? `<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div>` : howPick(cur)}<button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
   ${!cur && last && !last.how ? `<div class="quick after"><p>${showT(last.on)}〜${showT(last.off)} の乗車方法 <span class="sub">任意</span></p>${howPick(last)}</div>` : ''}
   ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
   ${!cur && last && last.amt == null && d.sales == null ? `<details class="quick"><summary>${showT(last.on)}〜${showT(last.off)} の金額を入力 <span class="sub">任意</span></summary><form data-form="quick" data-id="${esc(last.id)}"><input name="amt" aria-label="金額" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></details>` : ''}
@@ -678,7 +678,7 @@ function toast(text, back) {
   const t = $('#toast');
   t.innerHTML = `<span>${esc(text)}</span>${back ? '<button class="link" data-act="undo">取消</button>' : ''}`;
   t.classList.add('show');
-  timer = setTimeout(() => { t.classList.remove('show'); undo = null; }, back ? 8000 : 4000);
+  timer = setTimeout(() => { t.classList.remove('show'); undo = null; }, back ? 5000 : text.length > 14 ? 4000 : 2500);
 }
 function withUndo(text) { const before = JSON.stringify(S); return () => { save(); render(); toast(text, () => { S = JSON.parse(before); save(); render(); toast('取消済み'); }); }; }
 
