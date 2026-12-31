@@ -438,9 +438,9 @@ function nearest(xs: any[], lat: number, lng: number, now: Date) {
     const far = d < 950 ? Math.max(50, Math.round(d / 50) * 50) + 'm' : d < 2950 ? Math.round(d / 100) * 100 + 'm' : Math.round(d / 1000) + 'km';
     // 「.」はショートカットで区切りとして読まれるので使わない
     const n = (p.name + ' ' + far + (o?.until ? '（' + o.until + 'まで）' : o ? '' : '（時間は未確認）')).replace(/\./g, '．');
-    names.push(n); urls[n] = 'https://maps.apple.com/?daddr=' + p.lat + ',' + p.lng;
+    names.push(n); urls[n] = 'https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lng;
   }
-  if (!names.length) { names.push('いま開いている、行きたいお店はありません'); urls[names[0]] = 'https://maps.apple.com/'; }
+  if (!names.length) { names.push('いま開いている、行きたいお店はありません'); urls[names[0]] = 'https://www.google.com/maps'; }
   return { names, urls };
 }
 async function watch(b: any) {
