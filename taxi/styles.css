@@ -189,3 +189,8 @@ textarea.tall{min-height:46vh;font-size:16px}
 .stage .link{margin-top:16px}
 .stage strong{font-size:24px}
 @media(prefers-reduced-motion:reduce){.press{transition:none}}
+.pay .big{margin-top:4px}
+.goalpay{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.goalpay b{font-size:21px}
+.pay>.sub{margin-top:8px}
+.ask{display:grid;place-items:center;text-decoration:none}

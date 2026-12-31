@@ -157,7 +157,7 @@ function vToday() {
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
   <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${d.end ? '本日の記録を修正' : '営業終了'}</button></section>
   <section>${goalBox(monthOf(k), s)}</section>
-  ${rs.length ? `<section><div class="row"><h2>乗車履歴</h2><button class="link" data-act="map">動線地図</button></div><ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul></section>` : ''}`;
+  <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section>`;
 }
 function goalBox(m, s) {
   const name = `${+m.slice(5)}月目標`;
@@ -181,8 +181,24 @@ let metric = 'sales';
 const METRICS = {
   sales: ['売上', s => s.sales || null, v => (v / 10000).toFixed(1), '万円'],
   rate: ['実車率', rate, v => v.toFixed(1), '%'],
-  hour: ['時間売上', perHour, v => yen(v), '円']
+  hour: ['時間売上', perHour, v => yen(v), '円'],
+  pay: ['支給額', s => s.sales ? payOf(s.sales).yen : null, v => (v / 10000).toFixed(1), '万円']
 };
+/* 1車2人制の歩合率。[月間売上の下限, 率%]。該当する率を売上全体に掛ける */
+const RATES = [[0, 40], [370000, 41], [380000, 42], [390000, 43], [400000, 44], [410000, 45], [420000, 46], [430000, 47],
+  ...Array.from({ length: 18 }, (_, i) => [460000 + i * 30000, 48 + i])];
+function payOf(sales) {
+  const i = RATES.findLastIndex(r => sales >= r[0]), n = RATES[i + 1];
+  return { rate: RATES[i][1], yen: Math.floor(sales * RATES[i][1] / 100), next: n && { gap: n[0] - sales, rate: n[1], yen: Math.floor(n[0] * n[1] / 100) } };
+}
+function payBox(s) {
+  const p = payOf(s.sales), done = s.ks[s.ks.length - 1] < today(), g = s.goal && s.rest > 0 && !done ? payOf(s.goal.yen) : null;
+  return `<section class="panel pay"><div class="row"><h2>${done ? '支給額' : '支給額 現時点'}</h2><span class="sub">歩合率 ${p.rate}%</span></div>
+  <p class="big">${yen(p.yen)}<small>円</small></p>
+  ${!done && p.next ? `<p class="pill">あと ${yen(p.next.gap)}円の売上で ${p.next.rate}%</p>` : ''}
+  ${g ? `<p class="row goalpay"><span>目標達成時（${g.rate}%）</span><b>${yen(g.yen)}円</b></p>` : ''}
+  <p class="sub">1車2人制、控除前。売上×歩合率で計算</p></section>`;
+}
 const hint = t => `<p class="hint sub" data-base="${esc(t)}">${esc(t)}</p>`;
 /* 日別売上の棒（左目盛り）と、累計・目標ペースの線（右目盛り）。
    棒は下半分に収め、桁の違う2つの目盛りを読み違えにくくする */
@@ -232,8 +248,29 @@ function insightBox() {
   return `<section class="panel"><h2>示唆</h2>
   ${tr.length ? `<p class="sub">メモにある語句と、その月の平均売上との差</p><ul class="list tips">${tr.map(x => `<li><button data-find="${esc(x.w)}"><span>${esc(x.w)}</span><span class="sub">${x.n}日</span><strong>${x.v > 0 ? '▲' : '▼'}${Math.abs(x.v).toFixed(0)}%</strong></button></li>`).join('')}</ul><p class="sub">日数が少ないため参考値。原因とは限りません。</p>` : '<p class="sub">同じ語句のメモが3日分以上になると、売上との傾向を表示</p>'}
   ${past.length ? `<h3>昨年の同時期</h3><ul class="list days">${past.map(([k, s]) => `<li><button data-day="${k}"><span>${md(k)}</span><span class="sub wrap">${esc(s)}</span><strong>${salesOf(k) != null ? yen(salesOf(k)) + '円' : ''}</strong></button></li>`).join('')}</ul>` : ''}
-  <div class="stack"><button class="btn wide" data-act="ai">AI相談用の文章を作成</button></div></section>`;
+  <div class="stack"><a class="btn main wide ask" target="_blank" rel="noopener" data-ask href="${esc(askURL())}">ChatGPTに聞く</a></div>
+  <p class="sub">押すと、売上とメモの要約がChatGPTに送られます。<button class="link" data-act="ai">送る内容・詳細版</button></p></section>`;
 }
+/* 文章を入れた状態でChatGPTを開くURL。長すぎると開けないので、日別はメモのある日を優先して入る分だけにする */
+function shortText() {
+  const t = today(), m = monthOf(t), ms = [-5, -4, -3, -2, -1, 0].map(i => shiftMonth(m, i)).map(k => [k, summary(k)]).filter(([, s]) => s.sales);
+  const all = Object.keys(S.days).filter(k => k <= t && (k !== t || day(t).end) && k >= addDays(t, -380) && salesOf(k) != null && day(k).kind === 'work').sort().reverse();
+  const near = all.filter(k => k >= addDays(t, -180)), wd = [1, 2, 3, 4, 5, 6, 0].map(i => { const a = near.filter(k => toDate(k).getDay() === i); return a.length ? `${WD[i]}${yen(Math.round(a.reduce((q, k) => q + salesOf(k), 0) / a.length))}` : ''; }).filter(Boolean).join(' ');
+  const noted = k => day(k).memo || day(k).busy || day(k).tags.length, line = k => { const d = day(k); return [`${md(k)}${WD[toDate(k).getDay()]}`, salesOf(k), d.km && d.occ != null ? `${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); };
+  const make = ks => `タクシー運転手の営業記録です。売上が良い日・悪い日の傾向、メモから分かること、次に試すとよいことを、根拠の日付を添えて簡潔に教えてください。
+
+月別(売上円/出勤日数/実車率)
+${ms.map(([k, s]) => `${k} ${s.sales}/${s.n}/${rate(s) ? rate(s).toFixed(1) + '%' : '-'}${k === m ? ' 月の途中' : ''}`).join('\n')}
+
+曜日別の日平均(円)
+${wd}
+
+主な日(売上円 実車率 メモ)
+${ks.slice().sort().reverse().map(line).join('\n')}`;
+  const pick = []; for (const k of [...all.filter(noted), ...all.filter(k => !noted(k))]) { if (encodeURIComponent(make([...pick, k])).length > 5500) break; pick.push(k); }
+  return make(pick);
+}
+const askURL = () => `https://chatgpt.com/?q=${encodeURIComponent(shortText())}`;
 function aiText() {
   const t = today(), m = monthOf(t), ms = [-5, -4, -3, -2, -1, 0].map(i => shiftMonth(m, i)).map(k => [k, summary(k)]).filter(([, s]) => s.sales);
   const noted = k => day(k).memo || day(k).busy || day(k).tags.length;   // 直近90日と、1年以内のメモがある日
@@ -250,8 +287,9 @@ ${ms.map(([k, s]) => `${k} 売上${yen(s.sales)}円 出勤${s.n}日 日平均${y
 ${ks.map(k => { const d = day(k); return [`${k}(${WD[toDate(k).getDay()]})`, d.start && `${d.start}-${d.end}`, `${yen(salesOf(k))}円`, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); }).join('\n')}`;
 }
 function openAI() {
-  open(`<form data-form="ai">${head('AI相談用の文章')}<p class="sub">ChatGPTなどに渡す文章です。共有した先に、売上とメモの内容が送られます。人名などは、共有前に削除できます。</p>
-  <label class="field"><span>内容</span><textarea name="text" class="tall">${esc(aiText())}</textarea></label><div class="stack"><button class="btn main wide">共有</button></div></form>`);
+  open(`<form data-form="ai">${head('ChatGPTに送る内容')}<label class="field"><span>「ChatGPTに聞く」で送る要約</span><textarea class="tall" readonly>${esc(shortText())}</textarea></label>
+  <p class="sub" style="margin-top:16px">詳細版は長いため、共有かコピーで渡します。人名などは、送る前に削除できます。</p>
+  <label class="field"><span>詳細版</span><textarea name="text" class="tall">${esc(aiText())}</textarea></label><div class="stack"><button class="btn main wide">詳細版を共有</button></div></form>`);
 }
 function ring(pct) {
   const c = 2 * Math.PI * 50, v = Math.min(100, Math.max(0, pct)) / 100 * c;
@@ -299,6 +337,7 @@ function vDash() {
   <div class="lead">${pct == null ? '' : ring(pct)}<div><p class="big">${yen(s.sales)}<small>円</small></p>${s.goal ? `<p class="sub">目標 ${yen(s.goal.yen)}円</p>${paceNote(s)}` : ''}</div></div>
   ${s.goal ? `<div class="trio"><div><p class="sub">${s.rest > 0 ? '残額' : '超過'}</p><b>${yen(Math.abs(s.rest))}<small>円</small></b></div><div><p class="sub">残日数</p><b>${s.left}<small>日</small></b></div><div><p class="sub">必要日額</p><b>${s.pace ? `${yen(s.pace)}<small>円</small>` : '－'}</b></div></div>` : '<p class="sub">目標を設定すると、達成率と必要日額を表示</p>'}
   <figure>${burnup(s)}${hint('グラフの日付を押すと、その日を表示')}</figure></div>
+  ${payBox(s)}
   <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${tile('回単価', perRide, yen, '円')}</div>
   <button class="btn wide mapbtn" data-act="map">動線地図</button>
   ${insightBox()}
@@ -320,7 +359,7 @@ function vMonth() {
   }).join('');
   return `${monthNav(m, s)}
   <section class="panel light"><h2>売上</h2><figure>${burnup(s)}${hint("グラフの日付を押すと、その日を表示")}</figure></section>
-  <section><h2>月計</h2><dl>${item('売上', yen(s.sales) + '円')}${item('出勤', s.n + '日')}${item('走行', yen(s.km) + 'km')}${item('実車', yen(s.occ) + 'km')}${item('営業時間', s.min ? (s.min / 60).toFixed(1) + '時間' : '－')}${item('休憩', +s.brk.toFixed(1) + '時間')}${item('乗車', s.rides + '回')}${item('チップ', yen(s.tip) + '円')}${item('休日', s.off + '日')}${item('有給', s.paid + '日')}</dl>
+  <section><h2>月計</h2><dl>${item('売上', yen(s.sales) + '円')}${item('支給額', yen(payOf(s.sales).yen) + '円')}${item('歩合率', payOf(s.sales).rate + '%')}${item('出勤', s.n + '日')}${item('走行', yen(s.km) + 'km')}${item('実車', yen(s.occ) + 'km')}${item('営業時間', s.min ? (s.min / 60).toFixed(1) + '時間' : '－')}${item('休憩', +s.brk.toFixed(1) + '時間')}${item('乗車', s.rides + '回')}${item('チップ', yen(s.tip) + '円')}${item('休日', s.off + '日')}${item('有給', s.paid + '日')}</dl>
   <div class="row" style="margin-top:12px"><p class="sub monthmemo">${esc(S.notes[m] || '月メモなし')}</p><button class="link" data-act="monthnote">月メモ</button></div></section>
   <section class="stack two" style="margin-top:14px"><button class="btn" data-act="plan">出勤予定</button><button class="btn" data-act="search">記録検索</button></section>
   <section><div class="row"><h2>日別記録</h2><button class="link" data-act="pick">日付指定</button></div>${rows ? `<ul class="list days">${rows}</ul>` : '<p class="sub">記録なし</p>'}</section>`;
