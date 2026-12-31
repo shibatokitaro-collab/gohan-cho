@@ -2,6 +2,11 @@
 'use strict';
 
 const S = { places: [], visits: [], members: {}, home: null, edit: false, me: null, here: null, filter: 'all', ride: '', state: '', q: '', map: null, view: 'list' };
+// 自転車で行く範囲（km。0 は全部）。端末ごとに覚える
+let bikeKm = (() => { const v = localStorage.getItem('jikka-km'); return ['5', '10', '20', '0'].includes(v) ? +v : 10; })();
+// 自転車で何分くらいか：直線距離の1.3倍を 時速15km（信号待ちこみ）で
+const bikeMin = (d) => { const m = (d * 1.3) / 250; return m < 20 ? Math.max(1, Math.round(m)) : Math.round(m / 5) * 5; };
+const bikeTime = (d) => { const m = bikeMin(d); return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}`; };
 const placeById = (id) => S.places.find((p) => p.id === id);
 const KEPT = (p) => p.status === 'want' || p.status === 'went';   // 自分たちの帖に入っているお店
 const PARK = { yes: '駐車場あり', near: '近くに駐車場', no: '駐車場なし' };
@@ -83,13 +88,13 @@ function shown() {
   if (S.state) xs = xs.filter(S.state === 'gone' ? isGone : (p) => !isGone(p) && offToday(p));
   const base = S.home || S.here;
   if (S.ride && base) {
-    xs = xs.filter((p) => p.lat != null).map((p) => ({ p, d: distM(base, p) })).filter((x) => S.ride === 'car' || x.d <= 3000).sort((a, b) => a.d - b.d).map((x) => x.p);
+    xs = xs.filter((p) => p.lat != null).map((p) => ({ p, d: distM(base, p) })).filter((x) => S.ride === 'car' || !bikeKm || x.d <= bikeKm * 1000).sort((a, b) => a.d - b.d).map((x) => x.p);
   }
   return xs;
 }
 function card(p) {
   const base = S.home || S.here, ph = photoOf(p);
-  const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km</span>` : '';
+  const far = S.ride && base && p.lat != null ? `<span class="badge plain">${(distM(base, p) / 1000).toFixed(1)}km${S.ride === 'bike' ? ` · 約${bikeTime(distM(base, p))}` : ''}</span>` : '';
   return `<button class="card pcard${isGone(p) ? ' is-gone' : ''}" data-id="${p.id}"><div class="thumb ${p.status}" style="${ph ? bg(ph) : ''}">${ph ? '' : `<span class="emo">${emoji(p.genre)}</span>`}</div>
     <div class="info"><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.genre, shortArea(p.address)].filter(Boolean).join(' · '))}</div>
     <div class="tags">${stateMark(p)}${far}${p.status === 'want' ? '<span class="badge want">行きたい</span>' : ''}${S.ride === 'bike' ? '' : parkBadge(p)}</div></div>
@@ -98,9 +103,10 @@ function card(p) {
 function render() {
   const xs = shown(), kept = S.places.filter(KEPT), cnt = { off: kept.filter((p) => !isGone(p) && offToday(p)).length, gone: kept.filter(isGone).length };
   $$('button', $('#state')).forEach((b) => { b.classList.toggle('on', b.dataset.v === S.state); $('b', b).textContent = cnt[b.dataset.v] || ''; });
-  $('#list').innerHTML = xs.map(card).join('') || `<div class="empty"><i class="ti ti-tools-kitchen-2"></i>${S.state === 'off' ? '今日休みと分かっているお店はありません' : S.state === 'gone' ? '閉店・休業と分かっているお店はありません' : S.ride === 'bike' ? '3km以内のお店はまだありません' : S.q ? '見つかりませんでした' : 'まだお店がありません。下の＋から追加できます'}</div>`;
-  $('#rideNote').hidden = !S.ride;
-  $('#rideNote').textContent = S.ride === 'bike' ? `${S.home ? '家' : '今いる場所'}から3km以内を、近い順に出しています（直線距離）` : `${S.home ? '家' : '今いる場所'}から近い順です（直線距離）`;
+  $('#list').innerHTML = xs.map(card).join('') || `<div class="empty"><i class="ti ti-tools-kitchen-2"></i>${S.state === 'off' ? '今日休みと分かっているお店はありません' : S.state === 'gone' ? '閉店・休業と分かっているお店はありません' : S.ride === 'bike' && bikeKm ? `${bikeKm}km以内のお店はまだありません` : S.q ? '見つかりませんでした' : 'まだお店がありません。下の＋から追加できます'}</div>`;
+  $('#rideNote').hidden = !S.ride; $('#rideKm').hidden = S.ride !== 'bike';
+  $$('button', $('#rideKm')).forEach((b) => b.classList.toggle('on', +b.dataset.v === bikeKm));
+  $('#rideNote').textContent = S.ride === 'bike' ? `${S.home ? '家' : '今いる場所'}から近い順（直線距離。時間は目安）` : `${S.home ? '家' : '今いる場所'}から近い順です（直線距離）`;
   if (S.view === 'map') drawMap();
   drawCount(); if (S.view === 'recs') renderRecs();
   if (typeof renderGuide === 'function' && S.view === 'guide') renderGuide();
@@ -122,6 +128,7 @@ $('#locBtn').onclick = async () => { const h = await locate(); if (h) { S.map.me
 $('#q').oninput = (e) => { S.q = e.target.value.trim(); render(); };
 $('#filter').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.filter = b.dataset.v; $$('button', $('#filter')).forEach((x) => x.classList.toggle('on', x === b)); render(); };
 $('#state').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.state = S.state === b.dataset.v ? '' : b.dataset.v; render(); };
+$('#rideKm').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; bikeKm = +b.dataset.v; localStorage.setItem('jikka-km', b.dataset.v); render(); };
 $('#ride').onclick = async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const v = S.ride === b.dataset.v ? '' : b.dataset.v;
