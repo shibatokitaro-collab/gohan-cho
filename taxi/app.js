@@ -118,12 +118,12 @@ function summary(m) {
     if (w) { r.min += w; if (y != null) r.minSales += y; }
   }
   for (const x of S.rides) if (x.off && x.day >= ks[0] && x.day <= ks[ks.length - 1]) { r.rides++; if (x.amt != null) { r.amtN++; r.amt += x.amt; } }
-  const g = goalOf(m);
+  const g = goalOf(m), live = ks.includes(t) && !day(t).end;
+  const left = ks.filter(k => (k > t || (k === t && live)) && day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || S.days[k])).length;
+  const before = r.sales - (live ? salesOf(t) || 0 : 0);
+  Object.assign(r, { left, before });
   if (g) {
-    const live = ks.includes(t) && !day(t).end;
-    const left = ks.filter(k => (k > t || (k === t && live)) && day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || S.days[k])).length;
-    const before = r.sales - (live ? salesOf(t) || 0 : 0);
-    Object.assign(r, { goal: g, rest: g.yen - r.sales, left, pace: left ? Math.max(0, g.yen - before) / left : null });
+    Object.assign(r, { goal: g, rest: g.yen - r.sales, pace: left ? Math.max(0, g.yen - before) / left : null });
   }
   return r;
 }
@@ -159,6 +159,7 @@ function vToday() {
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
   <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button></section></div>
   <div><section>${goalBox(monthOf(k), s)}</section>
+  ${edgeBox(monthOf(k), s)}
   <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section></div></div>`;
 }
 function goalBox(m, s) {
@@ -192,6 +193,19 @@ const RATES = [[0, 40], [370000, 41], [380000, 42], [390000, 43], [400000, 44], 
 function payOf(sales) {
   const i = RATES.findLastIndex(r => sales >= r[0]), n = RATES[i + 1];
   return { rate: RATES[i][1], yen: Math.floor(sales * RATES[i][1] / 100), next: n && { gap: n[0] - sales, rate: n[1], yen: Math.floor(n[0] * n[1] / 100) } };
+}
+/* 今のペースで締め日を迎えた見込みと、次の歩合率までの上乗せ額。月初で実績がなければ前月の日平均を使う */
+function edge(m, s) {
+  const own = perDay(s), avg = own ?? perDay(summary(shiftMonth(m, -1))); if (avg == null && s.left) return null;
+  const sales = Math.round(Math.max(s.sales, s.before + (avg || 0) * s.left)), p = payOf(sales);
+  return { sales, p, prev: own == null && s.left > 0, gain: p.next ? p.next.yen - p.yen : 0, each: p.next && s.left ? Math.ceil(p.next.gap / s.left) : null };
+}
+function edgeBox(m, s) {
+  const e = edge(m, s); if (!e || !e.sales) return '';
+  const end = s.ks[s.ks.length - 1];
+  return `<section class="panel edge"><div class="row"><h2>歩合の境目</h2><span class="sub">${md(end)}締め　残${s.left}日</span></div>
+  <p>${s.left ? (e.prev ? '前月のペースだと' : 'このペースだと') : '今月の売上'} <b>${yen(e.sales)}円</b><br>歩合率 <b>${e.p.rate}%</b>　支給額 <b>${yen(e.p.yen)}円</b></p>
+  ${e.p.next ? `<div class="up"><p>${s.left ? 'さらに' : '次の率まで'} <b>${yen(e.p.next.gap)}円</b>${s.left ? ` で <b>${e.p.next.rate}%</b>` : `（${e.p.next.rate}%）`}</p><p>支給額 <b>＋${yen(e.gain)}円</b>${s.left > 1 ? `　1日あたり ＋${yen(e.each)}円` : ''}</p></div>` : '<p class="sub">最も高い歩合率です</p>'}</section>`;
 }
 function payBox(s) {
   const p = payOf(s.sales), done = s.ks[s.ks.length - 1] < today(), g = s.goal && s.rest > 0 && !done ? payOf(s.goal.yen) : null;
