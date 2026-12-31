@@ -226,9 +226,9 @@ function addForm(s, extra) {
   const old = same(s); if (old && KEPT(old)) { toast('もう入っています'); return openPlace(old.id); }
   const r = shopRow(s); let st = extra.status || 'want', g = r.genre;
   openSheet(`<div class="sheet-title"><h2>${esc(s.name)}</h2>${closeBtn}</div><div class="form">
-    <div class="field"><span>どこに入れる？</span><div class="choice coral" id="fS"><button data-v="want">行きたい</button><button data-v="went">行った</button><button data-v="pool">お客さんに勧める候補</button></div></div>
+    <div class="field"><span>どこに入れる？</span><div class="choice coral" id="fS"><button data-v="want">行きたい</button><button data-v="went">行った</button><button data-v="pool">お客様用の候補</button></div></div>
     <div class="field"><span>ジャンル</span><div class="choice" id="fG">${ALLG.map((x) => `<button data-v="${x.k}">${x.e} ${x.k}</button>`).join('')}</div></div>
-    <label class="field"><span>お客さんに伝えるひとこと</span><input id="fP" maxlength="60" placeholder="例：だしがおいしい、うどんのお店です" value="${esc(old?.pitch || '')}"></label>
+    <label class="field"><span>お客様に伝えるひとこと</span><input id="fP" maxlength="60" placeholder="例：だしがおいしい、うどんのお店です" value="${esc(old?.pitch || '')}"></label>
     <label class="field"><span>メモ</span><input id="fM" value="${esc(old?.memo || '')}"></label><button class="btn primary block" id="fOk">追加</button></div>`);
   const paint = () => { $$('#fS button').forEach((b) => b.classList.toggle('on', b.dataset.v === st)); $$('#fG button').forEach((b) => b.classList.toggle('on', b.dataset.v === g)); };
   paint();

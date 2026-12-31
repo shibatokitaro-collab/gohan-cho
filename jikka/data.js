@@ -25,7 +25,7 @@ const ALLG = [...GENRES, ...OTHER];
 const genreOf = (t) => ALLG.find((g) => g.re.test(t || ''))?.k || '';
 const emoji = (g) => ALLG.find((x) => x.k === g)?.e || '🍽️';
 
-// お客さんの行き先（だいたいの中心）
+// お客様の行き先（だいたいの中心）
 const AREAS = [
   { k: '祇園・清水', lat: 35.0005, lng: 135.779, re: /祇園|清水|八坂|東山|ぎおん|きよみず/ },
   { k: '河原町', lat: 35.0037, lng: 135.769, re: /河原町|四条|錦|先斗町|かわらまち/ },

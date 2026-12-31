@@ -1,4 +1,4 @@
-/* 実家の帖：届いたおすすめ（右：行きたい 左：見送る ／ お客さん用に残すこともできる） */
+/* 実家の帖：届いたおすすめ（右：行きたい 左：見送る ／ お客様用に残すこともできる） */
 'use strict';
 
 const R = { area: '', genre: '', busy: false, swiped: 0 };
@@ -18,7 +18,7 @@ function renderRecs() {
       <div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${rates(p)}${u ? `<span class="badge open">${u}まで営業予定</span>` : openBadge(p)}</div>
       <p class="small muted">${esc(nearSpot(p, ''))}${ph && p.photo_by ? ` · 写真：${esc(p.photo_by)}（Google）` : ''}</p>${p.reason ? `<div class="reason">${esc(p.reason)}</div>` : ''}
       <div class="row gap12 rec-links small"><a href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタで見る</a><a href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a></div>
-      ${S.edit ? `<div class="acts" style="margin-top:12px"><button class="btn line" data-to="skipped">見送る</button><button class="btn line" data-to="pool">お客さん用</button><button class="btn honey" data-to="want">行きたい</button></div><button class="btn ghost block" data-to="went">もう行った</button>` : ''}</div></article>`; }).join('')
+      ${S.edit ? `<div class="acts" style="margin-top:12px"><button class="btn line" data-to="skipped">見送る</button><button class="btn line" data-to="pool">お客様用</button><button class="btn honey" data-to="want">行きたい</button></div><button class="btn ghost block" data-to="went">もう行った</button>` : ''}</div></article>`; }).join('')
       || '<div class="empty"><i class="ti ti-sparkles"></i>新しいおすすめはありません</div>'}</div>`;
   v.scrollTop = top;
   if (!S.edit) return;
@@ -29,7 +29,7 @@ function renderRecs() {
     R.busy = false; if (S.view === 'recs') renderRecs();
   };
 }
-const TOLD = { skipped: '見送りました', pool: 'お客さん用に入れました', want: '行きたいに入れました' };
+const TOLD = { skipped: '見送りました', pool: 'お客様用に入れました', want: '行きたいに入れました' };
 async function decide(id, to) {
   const p = placeById(id); if (!p) return;
   if (to === 'went') return visitForm(p);   // 記録を保存したときに「行った」へ移る

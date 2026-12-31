@@ -1,4 +1,4 @@
-/* 実家の帖：お客さんへの「ご案内」と 運転モード（声） */
+/* 実家の帖：お客様への「ご案内」と 運転モード（声） */
 'use strict';
 
 const G = { area: '', genre: null, list: [] };
@@ -34,7 +34,7 @@ function renderGuide() {
     : `<button class="btn line" id="gB"><i class="ti ti-chevron-left"></i>${G.genre || 'おまかせ'}を選び直す</button><div style="height:12px"></div>
       ${G.list.map(sugCard).join('') || '<div class="empty"><i class="ti ti-mood-puzzled"></i>近くに、いま開いていそうな候補がありません。<br>場所かジャンルを変えてみてください</div>'}`;
   v.innerHTML = `<div class="guide"><button class="drive-btn" id="gD"><i class="ti ti-steering-wheel"></i>運転モード（声で使う）</button>
-    <h2>お客さんへのご案内</h2>${chips}${body}</div>`;
+    <h2>お客様へのご案内</h2>${chips}${body}</div>`;
   $('#gD').onclick = () => Drive.start();
   $('#gA').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; G.area = b.dataset.v; if (G.genre != null) pickGenre(G.genre); else renderGuide(); };
   $$('[data-g]', v).forEach((b) => { b.onclick = () => pickGenre(b.dataset.g); });
@@ -65,7 +65,7 @@ function showGuest(p) {
 function understand(text) {
   const t = String(text || '').normalize('NFKC').replace(/[\s、。！？!?]/g, '').replace(/の(そば|傍)(?=[でにのは]|$)/g, 'の近く');
   const area = AREAS.find((a) => a.re.test(t))?.k || '', genre = GENRES.find((g) => g.re.test(t))?.k || '';
-  if (t.length <= 12) {   // 命令は短いことばのときだけ。お客さんとの会話に反応しないように
+  if (t.length <= 12) {   // 命令は短いことばのときだけ。お客様との会話に反応しないように
     if (/^(おわり|終わり|終了|ストップ|止めて|とめて)/.test(t)) return { cmd: 'end' };
     if (/^(もう一回|もういっかい|もう一度|もういちど)/.test(t)) return { cmd: 'again' };
     if (/^(次|つぎ|ほか|他)(は|の|に)?(お店|店|ある)?$/.test(t)) return { cmd: 'next' };
