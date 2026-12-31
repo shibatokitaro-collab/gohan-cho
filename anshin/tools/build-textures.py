@@ -5,7 +5,7 @@ import sys, json, glob, os, struct
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-GREY = {'sakura': 1.0, 'yoko': .92}; WRINKLE = {'sakura': .85, 'yoko': .5}
+GREY = {'sakura': 1.0, 'yoko': .92}; WRINKLE = {'sakura': .85, 'yoko': .5, 'megumi': .4}
 # 肌の目標（Lab）。年と男女で少し変える
 SKINLAB = {'f': (71, 11.5, 19), 'm': (66, 12.5, 21), 'old': (66, 13, 20), 'kid': (72, 12.5, 19.5)}
 KIND = {'sakura': 'old', 'yoko': 'old', 'takeshi': 'old', 'tanaka': 'old', 'mori': 'old', 'haruto': 'kid', 'satou': 'm', 'kobayashi': 'm', 'c2': 'm', 'c3': 'm'}
