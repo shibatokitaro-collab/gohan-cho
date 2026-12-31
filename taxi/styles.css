@@ -246,4 +246,3 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .up b{color:#0B43D6;font-size:21px}
 .monthnav button:disabled{opacity:.25}.edge .link{margin-top:4px}
 .nb{white-space:nowrap}
-.tosheet{margin-top:22px}.tosheet .two{margin-top:10px}.tosheet .btn{display:block;height:auto;padding:12px 6px;line-height:1.35}.tosheet small{display:block;color:var(--sub);font-size:13px;font-weight:500}.tosheet .btn:disabled{opacity:.4}

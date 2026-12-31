@@ -157,8 +157,7 @@ function vToday() {
   <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
   <section class="row"><div><h2>本日売上</h2>${y == null ? `<p class="sub later">${d.end ? '未入力' : '営業終了時に入力'}</p>` : `<p class="num">${yen(y)}<small>円</small></p>`}${d.sales == null && y != null && noAmt ? '<p class="sub">入力済みの乗車のみの合計</p>' : ''}</div>
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
-  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button></section>
-  ${d.end ? sheetBox(k) : ''}</div>
+  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button></section></div>
   <div><section>${goalBox(monthOf(k), s)}</section>
   ${edgeBox(monthOf(k), s)}
   <section><div class="row"><h2>乗車履歴</h2><span><button class="link" data-addride="${today()}">手入力</button>　<button class="link" data-act="map">動線地図</button></span></div>${rs.length ? `<ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul>` : '<p class="sub">記録なし</p>'}</section></div></div>`;
@@ -549,18 +548,6 @@ function find(q) {
 function openMonthNote(m) {
   open(`<form data-form="monthnote" data-m="${m}">${head(`${+m.slice(5)}月 メモ`)}${memoField(S.notes[m] || '', '')}<div class="stack"><button class="btn main wide">保存</button></div></form>`);
 }
-/* 併用中のスプレッドシートへの転記。列は 日付|開始|終了|営業時間(式)|休憩|売上|走行|実車|実車率(式)。
-   式を消さないよう、式の列をはさんで2回に分ける。後ろの未入力は省き、シート側の値を空で上書きしない */
-function sheetCells(k, part) {
-  const d = day(k), a = part === '1' ? [d.start, d.end] : [d.rest, salesOf(k), d.km, d.occ];
-  while (a.length && (a[a.length - 1] == null || a[a.length - 1] === '')) a.pop();
-  return a.map(v => v ?? '').join('\t');
-}
-function sheetBox(k) {
-  if (day(k).kind !== 'work' || salesOf(k) == null) return '';
-  const b = (p, t, to) => `<button type="button" class="btn" data-sheetcopy="${k}" data-part="${p}" ${sheetCells(k, p) ? '' : 'disabled'}>${t}<small>${to}</small></button>`;
-  return `<section class="tosheet"><h2>シート用にコピー</h2><p class="sub">${md(k)}の行に、2回に分けて貼付</p><div class="two">${b('1', '① 時刻', '「開始時間」に貼付')}${b('2', '② 売上・距離', '「休憩時間」に貼付')}</div></section>`;
-}
 function openDay(k, closing) {
   const d = day(k), sum = rideSum(k), rs = ridesOf(k);
   const cars = [...new Set(Object.keys(S.days).sort().reverse().map(x => S.days[x].car).filter(Boolean))].slice(0, 4);
@@ -582,7 +569,6 @@ function openDay(k, closing) {
   ${memoField(d.memo, '例 駅前が混雑、午後から閑散')}
   <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button></div>
   <section><div class="row"><h2>乗車履歴</h2><span>${rs.some(r => r.onPos) ? `<button type="button" class="link" data-mapday="${k}">地図</button>　` : ''}<button type="button" class="link" data-addride="${k}">乗車追加</button></span></div>${rs.length ? `<ul class="list rides">${rs.map(rideRow).join('')}</ul>` : ''}</section>
-  ${closing ? '' : sheetBox(k)}
   ${S.days[k] || rs.length ? `<section class="stack"><button type="button" class="btn bad wide" data-delday="${k}">この日の記録を削除</button></section>` : ''}</form>`);
   calc();
 }
@@ -731,11 +717,6 @@ document.addEventListener('click', e => {
   else if (d.car) { const i = $('[name=car]', sheet); i.value = d.car; i.dispatchEvent(new Event('input', { bubbles: true })); }
   else if (d.plan) cyclePlan(d.plan);
   else if (d.planm) openPlan(d.planm);
-  else if (d.sheetcopy) {
-    if (dirty) return toast('先に「保存」を押してください');
-    const one = d.part === '1';
-    navigator.clipboard.writeText(sheetCells(d.sheetcopy, d.part)).then(() => toast(`コピーしました。シートの「${one ? '開始時間' : '休憩時間'}」に貼付`), () => toast('コピーできませんでした'));
-  }
   else if (d.day) openDay(d.day);
   else if (d.goal) openGoal(d.goal);
   else if (d.move) { shown = shiftMonth(shown || monthOf(today()), +d.move); render(); }
