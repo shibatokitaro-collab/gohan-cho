@@ -7,6 +7,7 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 const cfg = window.GOHAN_CONFIG;
 // お父さん・お母さん用のリンク（#k=鍵）。鍵は URL に残しておく：ホーム画面のアイコンから開いたときも、控えが消えたときも、開くだけで入り直せる
 const LINK = DEMO ? '' : (location.hash.match(/k=([0-9a-f]{64})/) || [])[1] || '';
+if (new URLSearchParams(location.search).has('me')) document.querySelector('meta[name="apple-mobile-web-app-title"]').content = '実家の帖';   // 自分たちの入り口：お店帖と並べても見分けられる名前にする
 // リンクのときは控えの置き場所を分ける。ふたりの端末でためしに開いても、ふたりのログインを上書きしない
 const sb = DEMO ? null : supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, LINK ? { auth: { storageKey: 'jikka-' + LINK.slice(0, 12), detectSessionInUrl: false } } : {});
 async function enterByLink() {

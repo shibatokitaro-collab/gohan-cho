@@ -88,14 +88,14 @@ function welcome() {
     const d = document.createElement('div'); d.className = 'home-tip';
     d.innerHTML = '<b>Safari でひらくと、ホーム画面に置けます</b><p>画面のメニューから「ブラウザで開く」を押してください。</p>'; $('#demoBar').after(d); return;
   }
-  if (LINK && IPHONE && !ALONE && once('jikka-tip')) return openHome(true);
+  if (LINK && IPHONE && !ALONE && (once('jikka-tip') || new URLSearchParams(location.search).has('home'))) return openHome(true);
   if (once('jikka-guide')) Tour.start();
 }
 function openHome(first) {
   const li = (n, icon, t, sub = '') => `<li><b class="n">${n}</b><i class="ti ti-${icon}"></i><span>${t}${sub ? `<small>${sub}</small>` : ''}</span></li>`;
   openSheet(`<div class="sheet-title"><h2>ホーム画面に置く</h2>${closeBtn}</div><p>一度置くと、次からはアイコンを押すだけでひらけます。</p>
     <ol class="steps">${li(1, 'share-2', '共有ボタンを押す', '画面の下か上にあります。見えないときは「…」を押して「共有」')}${li(2, 'square-plus', '「ホーム画面に追加」を選ぶ', '見えないときは、下へ動かすか「もっと見る」')}${li(3, 'check', '右上の「追加」を押す')}</ol>
-    ${DEMO ? '<p class="hint">これはお試し版です。実際に置くのは、送られてきたリンクをひらいた画面からにしてください。</p>' : ALONE ? '<p class="hint">いまは、ホーム画面のアイコンからひらいています。</p>' : '<p class="hint">このあと、ホーム画面にできた「おみせ帖」からひらいてください。アイコンのリンクは家族専用なので、ほかの人には送らないでください。</p>'}
+    ${DEMO ? '<p class="hint">これはお試し版です。実際に置くのは、送られてきたリンクをひらいた画面からにしてください。</p>' : ALONE ? '<p class="hint">いまは、ホーム画面のアイコンからひらいています。</p>' : '<p class="hint">このあと、ホーム画面にできた「' + document.querySelector('meta[name="apple-mobile-web-app-title"]').content + '」からひらいてください。アイコンのリンクは家族専用なので、ほかの人には送らないでください。</p>'}
     ${first ? '<button class="btn ghost block" id="hL">あとにして、このまま使う</button>' : ''}`);
   if ($('#hL')) $('#hL').onclick = () => { closeSheet(); if (once('jikka-guide')) Tour.start(); };
 }

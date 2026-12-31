@@ -1908,13 +1908,21 @@ async function renderGuest() {
 /* ---------- 実家の帖：お父さん・お母さん用のリンク ---------- */
 // 1人に1本。開くだけで その人として使える（作るのは jikka-recs の invite）
 const jikkaUrl = (token) => new URL('jikka/?openExternalBrowser=1', location.origin + location.pathname.replace(/[^/]*$/, '')).href + '#k=' + token;   // LINE から押しても Safari でひらく
+// 自分たちの入り口：お店帖とは別に ホーム画面へ置く。置けるのは Safari だけなので、アイコンからひらいているときは Safari へ渡す
+const jikkaOwn = (token) => jikkaUrl(token).replace('#', '&me=1&home=1#');
+async function jikkaDoor(token) {
+  const url = jikkaOwn(token), alone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (!(alone && /iPhone|iPad|iPod/.test(navigator.userAgent))) { location.href = url; return; }
+  try { await navigator.clipboard.writeText(url); toast('Safari がひらかないときは、アドレス欄に貼り付けてください', null, null, 6000); } catch { /* コピーできなくても Safari はひらける */ }
+  location.href = url.replace(/^https:/, 'x-safari-https:');
+}
 async function renderJikkaLinks() {
   const { data, error } = await sb.from('book_links').select('label,token,used_at');
   const box = $('#sJikka'); if (!box) return;
   if (error) { console.error(error); box.innerHTML = '<p class="hint">確認できませんでした。通信を確認して設定を開き直してください</p>'; return; }
   const who = ['お父さん', 'お母さん', 'ふたり'].map((label) => ({ label, n: { お父さん: '父', お母さん: '母' }[label] || label, ...(data.find((x) => x.label === label && x.token) || {}) }));
   box.innerHTML = who.map((w, i) => `<div class="form" data-i="${i}"><p class="small" style="margin:0"><b>${w.n}用</b>${w.label === 'ふたり' ? '（自分たちも書きこむ）' : ''}　${w.token ? (w.used_at ? 'ひらいて使っています' : 'まだひらいていません') : 'リンクはまだありません'}</p>
-      ${w.token ? `${w.label === 'ふたり' ? `<a class="btn primary block" href="${esc(jikkaUrl(w.token))}"><i class="ti ti-pencil"></i>両親と同じ画面でひらく</a><button class="btn line block" data-do="send" type="button"><i class="ti ti-share"></i>リンクを送る</button>` : `<button class="btn primary block" data-do="send" type="button"><i class="ti ti-share"></i>${w.n}に送る</button>`}
+      ${w.token ? `${w.label === 'ふたり' ? `<button class="btn primary block" data-do="door" type="button"><i class="ti ti-device-mobile-plus"></i>入り口をホーム画面に置く</button><a class="btn line block" href="${esc(jikkaUrl(w.token))}"><i class="ti ti-pencil"></i>このままひらく</a><button class="btn line block" data-do="send" type="button"><i class="ti ti-share"></i>リンクを送る</button>` : `<button class="btn primary block" data-do="send" type="button"><i class="ti ti-share"></i>${w.n}に送る</button>`}
       <div class="btn-pair"><button class="btn line" data-do="renew" type="button"><i class="ti ti-refresh"></i>作り直す</button><button class="btn line" data-do="stop" type="button"><i class="ti ti-link-off"></i>やめる</button></div>`
     : `<button class="btn line block" data-do="make" type="button"><i class="ti ti-link-plus"></i>${w.n}用のリンクを作る</button>`}</div>`).join('')
     + '<p class="hint">ひらくだけで使えます。リンクを知っている人は誰でもその人として使えるので、本人だけに送ってください。</p>';
@@ -1930,7 +1938,8 @@ async function renderJikkaLinks() {
     if (b.dataset.do === 'make') return call(b, { label }, `${w.n}用のリンクを作りました`);
     if (b.dataset.do === 'renew') { if (confirm(`${w.n}用のリンクを作り直しますか？前のリンクは使えなくなります。記録は残ります。`)) call(b, { label }, '作り直しました。新しいリンクを送ってください'); return; }
     if (b.dataset.do === 'stop') { if (confirm(`${w.n}用のリンクをやめますか？送ったリンクは使えなくなります。記録は残ります。`)) call(b, { label, stop: true }, 'やめました'); return; }
-    const url = jikkaUrl(w.token);
+    if (b.dataset.do === 'door') return jikkaDoor(w.token);
+    const url = w.label === 'ふたり' ? jikkaOwn(w.token) : jikkaUrl(w.token);
     if (navigator.share) { try { await navigator.share({ title: 'おみせ帖', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(url); toast('リンクをコピーしました'); } catch { prompt('このリンクをコピーしてください', url); }
   };
