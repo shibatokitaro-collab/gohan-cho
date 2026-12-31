@@ -35,14 +35,14 @@ const emoji = (g) => ALLG.find((x) => x.k === g)?.e || '🍽️';
 
 // お客様の行き先（だいたいの中心）
 const AREAS = [
-  { k: '祇園・清水', lat: 35.0005, lng: 135.779, re: /祇園|清水|八坂|東山|ぎおん|きよみず/ },
-  { k: '河原町', lat: 35.0037, lng: 135.769, re: /河原町|四条|錦|先斗町|かわらまち/ },
-  { k: '京都駅', lat: 34.9858, lng: 135.7588, re: /京都駅|駅の近く|駅前/ },
-  { k: '嵐山', lat: 35.013, lng: 135.6778, re: /嵐山|渡月橋|嵯峨|あらしやま/ },
-  { k: '金閣寺', lat: 35.0394, lng: 135.7292, re: /金閣|きんかく/ },
-  { k: '銀閣寺', lat: 35.027, lng: 135.7982, re: /銀閣|哲学の道|ぎんかく/ },
-  { k: '二条城', lat: 35.0142, lng: 135.7482, re: /二条/ },
-  { k: '伏見稲荷', lat: 34.9671, lng: 135.7727, re: /伏見|稲荷|いなり/ },
+  { k: '祇園・清水', lat: 35.0005, lng: 135.779 },
+  { k: '河原町', lat: 35.0037, lng: 135.769 },
+  { k: '京都駅', lat: 34.9858, lng: 135.7588 },
+  { k: '嵐山', lat: 35.013, lng: 135.6778 },
+  { k: '金閣寺', lat: 35.0394, lng: 135.7292 },
+  { k: '銀閣寺', lat: 35.027, lng: 135.7982 },
+  { k: '二条城', lat: 35.0142, lng: 135.7482 },
+  { k: '伏見稲荷', lat: 34.9671, lng: 135.7727 },
 ];
 const SPOTS = [
   ['清水寺', 34.9949, 135.785], ['八坂神社', 35.0037, 135.7785], ['京都駅', 34.9858, 135.7588], ['渡月橋', 35.0129, 135.6777], ['金閣寺', 35.0394, 135.7292],
@@ -136,28 +136,37 @@ const DB = DEMO ? {
     return {};
   },
 } : {
-  book: null, me: null,
+  book: null, me: null, urls: {},
+  memo() { return { book: this.book, me: this.me, urls: this.urls }; },
+  recall(m, d) {
+    Object.assign(this, m); const ok = new Set(Object.values(m.urls).filter((x) => x.t > Date.now() - 72e6).map((x) => x.u));
+    d.visits.forEach((v) => { v.photos = (v.photos || []).filter((u) => ok.has(u)); });
+  },
   async load() {
-    const { data: { user } } = await sb.auth.getUser();
-    this.me = user.id;
+    const { data: { session } } = await sb.auth.getSession(); if (!session) throw new Error('ログインが切れました');   // 見られるかどうかは サーバーの決まり（RLS）が確かめる
+    const user = session.user; this.me = user.id;
+    const get = () => Promise.all([
+      sb.from('books').select('home_lat,home_lng,taste_own,taste_guest').eq('id', this.book).single(),
+      sb.from('book_places').select('*').eq('book_id', this.book).order('created_at', { ascending: false }),
+      sb.from('book_visits').select('*').eq('book_id', this.book).order('visited_on', { ascending: false, nullsFirst: false }),
+    ]);
+    const guess = this.book, ahead = guess ? get() : null;   // 前にひらいた帖が分かっていれば 待たずに同時に読む
+    ahead?.catch(() => {});
     const mb = await sb.from('book_members').select('book_id,user_id,label,can_edit');
     if (mb.error) throw mb.error;
     const mine = mb.data.filter((m) => m.user_id === user.id).sort((a, b) => b.can_edit - a.can_edit)[0];
     if (!mine) throw new Error('この帖のメンバーではありません');
     this.book = mine.book_id;
-    const [bk, p, v] = await Promise.all([
-      sb.from('books').select('home_lat,home_lng,taste_own,taste_guest').eq('id', this.book).single(),
-      sb.from('book_places').select('*').eq('book_id', this.book).order('created_at', { ascending: false }),
-      sb.from('book_visits').select('*').eq('book_id', this.book).order('visited_on', { ascending: false, nullsFirst: false }),
-    ]);
+    const [bk, p, v] = await (ahead && guess === mine.book_id ? ahead : get());
     for (const r of [bk, p, v]) if (r.error) throw r.error;
-    const paths = v.data.flatMap((x) => x.photos || []), url = {};
+    // 写真の期限つきURLは 20時間使い回す（毎回作り直すと 同じ写真をまた読みこむことになる）
+    const now = Date.now(), url = this.urls, all = v.data.flatMap((x) => x.photos || []), paths = all.filter((k) => !(url[k]?.t > now - 72e6));
     for (let i = 0; i < paths.length; i += 100) {
       const { data } = await sb.storage.from('book-photos').createSignedUrls(paths.slice(i, i + 100), 86400);
-      (data || []).forEach((x) => { if (x.signedUrl) url[x.path] = x.signedUrl; });
+      (data || []).forEach((x) => { if (x.signedUrl) url[x.path] = { u: x.signedUrl, t: now }; });
     }
     return {
-      places: p.data, visits: v.data.map((x) => ({ ...x, photos: (x.photos || []).map((k) => url[k]).filter(Boolean) })), edit: mine.can_edit, me: user.id,
+      places: p.data, visits: v.data.map((x) => ({ ...x, photos: (x.photos || []).map((k) => url[k]?.u).filter(Boolean) })), edit: mine.can_edit, me: user.id,
       members: Object.fromEntries(mb.data.filter((m) => m.book_id === this.book).map((m) => [m.user_id, m.label])),
       taste: { own: bk.data.taste_own || '', guest: bk.data.taste_guest || '' },
       home: bk.data.home_lat != null ? { lat: bk.data.home_lat, lng: bk.data.home_lng } : null,

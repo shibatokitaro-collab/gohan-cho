@@ -1,14 +1,15 @@
-/* 実家の帖：お客様への「ご案内」と 運転モード（声） */
+/* 実家の帖：お客様への「ご案内」。車を動かす前に、画面で使う */
 'use strict';
 
-const G = { area: '', genre: null, list: [], busy: false, asked: new Set() };
+const ANY = '*';   // 方面：'' は今いる場所、ANY は どこでもよい
+const G = { area: '', genre: null, list: [], busy: false, lang: '', abroad: false, asked: new Set() };
 // 実際に案内したお店から、選ばれやすいジャンルを少し上に（喜ばれたかは運転手にはわからないので聞かない）
 const guestLike = (g) => Math.max(-3, Math.min(3, S.places.filter((p) => p.genre === g).reduce((a, p) => a + (LISTED(p) ? 1 : p.guest === 'no' ? -1 : 0) + 2 * (p.guided || 0), 0)));
 const untilOf = (p) => { const o = openState(p); return o?.open ? o.until : ''; };
 
 // 条件に合うお店を選ぶ。閉まっていそうなお店と、家族の点数が低いお店は出さない
 function suggest({ genre = '', area = '' } = {}, n = 8) {
-  const a = AREAS.find((x) => x.k === area), base = a || S.here;
+  const a = AREAS.find((x) => x.k === area), base = area === ANY ? null : a || S.here;
   const fit = (p) => !genre || p.genre === genre || (genre === 'うどん・そば' && p.genre === 'にしんそば');
   let xs = S.places.filter((p) => p.lat != null && !isGone(p) && (LISTED(p) || (p.guest !== 'no' && !KEPT(p) && p.status !== 'skipped' && (DEMO || photoOf(p)))) && fit(p) && !(p.status === 'went' && p.score != null && p.score < 40))
     .map((p) => ({ p, o: openState(p), d: base ? distM(base, p) : null })).filter((x) => !x.o || x.o.open);
@@ -26,35 +27,49 @@ function suggest({ genre = '', area = '' } = {}, n = 8) {
 }
 // おすすめが少ないときに その場で京都のお店を探して足す。同じ探し方は ひらいているあいだ1回だけ
 async function seek(q) {
+  if (q.area === ANY) q = { ...q, area: '河原町' };   // どこでもよいのに手持ちが少ないときは 街なかで探す
   const at = q.area ? {} : S.here ? { lat: +S.here.lat.toFixed(3), lng: +S.here.lng.toFixed(3) } : null, key = [q.genre, q.area || `${at?.lat},${at?.lng}`].join('/');
   if (!S.edit || !at || G.asked.has(key) || suggest(q).filter((p) => !LISTED(p)).length >= 3) return false;
   G.asked.add(key);
   try { const n = await DB.guide({ genre: q.genre || '', area: q.area || '', ...at }); if (n) await reload(); return n > 0; } catch (e) { G.asked.delete(key); console.warn('guide', e); return false; }
 }
-// いちばん近い観光地から歩いて何分くらいか（直線距離を1.3倍して計算）
-function nearSpot(p, area) {
-  const s = SPOTS.map((x) => ({ k: x.k, d: distM(x, p) })).sort((a, b) => a.d - b.d)[0];
-  const m = Math.max(1, Math.round((s.d * 1.3) / 80)); return m <= 25 ? `${s.k}から歩いて約${m}分` : area || '';
+// いちばん近い観光地と、歩いて何分くらいか（直線距離を1.3倍して計算）
+function spotOf(p) {
+  const s = SPOTS.map((x) => ({ k: x.k, d: distM(x, p) })).sort((a, b) => a.d - b.d)[0], m = Math.max(1, Math.round((s.d * 1.3) / 80));
+  return m <= 25 ? { k: s.k, m } : null;
 }
+const nearSpot = (p, area) => { const s = spotOf(p); return s ? `${s.k}から歩いて約${s.m}分` : area || ''; };
 
 /* ---------- 画面 ---------- */
 function renderGuide() {
-  const v = $('#view-guide');
-  const chips = `<div class="scroll-x" id="gA"><button class="chip ${G.area ? '' : 'on'}" data-v=""><i class="ti ti-current-location"></i>今いる場所</button>${AREAS.map((a) => `<button class="chip ${G.area === a.k ? 'on' : ''}" data-v="${a.k}">${a.k}</button>`).join('')}</div>`;
-  const grid = (kyo) => `<div class="g-grid">${GENRES.filter((g) => !!g.kyo === kyo).map((g) => `<button data-g="${g.k}"><span>${g.e}</span>${g.k}</button>`).join('')}</div>`;
+  const v = $('#view-guide'), l = G.lang, top = v.scrollTop, sub = (t) => (l ? `<small lang="${LANG_TAG[l]}">${esc(t)}</small>` : '');
+  const areas = [['', '今いる場所', l && WORDS[l].here], [ANY, 'どこでもよい', l && WORDS[l].anywhere], ...AREAS.map((a) => [a.k, a.k, l && AREA_NAMES[a.k][LI[l]]])];
+  const chips = `<div class="${G.genre == null ? 'areas' : 'scroll-x'}" id="gA">${areas.map(([k, t, f]) => `<button class="chip ${G.area === k ? 'on' : ''}" data-v="${k}" aria-pressed="${G.area === k}">${k ? '' : '<i class="ti ti-current-location"></i>'}<span>${t}${sub(f)}</span></button>`).join('')}</div>`;
+  const step = (n, t, f) => `<h3 class="stp"><b>${n}</b><span>${t}${sub(f)}</span></h3>`;
+  const grid = (kyo) => `<div class="g-grid">${GENRES.filter((g) => !!g.kyo === kyo).map((g) => `<button data-g="${g.k}"><span>${g.e}</span><b>${g.k}${sub(foodName(g.k, l))}</b></button>`).join('')}</div>`;
   const body = G.genre == null
-    ? `<button class="big-any" data-g=""><i class="ti ti-sparkles"></i>おまかせ</button><h3>京都らしいもの</h3>${grid(true)}<h3>普通においしいもの</h3>${grid(false)}`
+    ? `${step(2, '何を食べたい？', l && WORDS[l].ask)}<button class="big-any" data-g=""><i class="ti ti-sparkles"></i><b>おまかせ${sub(l && WORDS[l].any)}</b></button><h4>京都らしいもの</h4>${grid(true)}<h4>普通においしいもの</h4>${grid(false)}`
     : `<button class="btn line" id="gB"><i class="ti ti-chevron-left"></i>${G.genre || 'おまかせ'}を選び直す</button><div style="height:12px"></div>
-      ${G.list.map((p) => placeById(p.id) || p).map(sugCard).join('') || (G.busy ? '' : '<div class="empty"><i class="ti ti-mood-puzzled"></i>近くに、いま開いていそうな候補がありません。<br>場所かジャンルを変えてみてください</div>')}${G.busy ? '<div class="empty"><i class="ti ti-loader-2 spin"></i>ほかのおすすめも探しています</div>' : ''}`;
-  v.innerHTML = `<div class="guide"><button class="drive-btn" id="gD"><i class="ti ti-steering-wheel"></i>運転モード（声で使う）</button>
-    <h2>お客様へのご案内</h2>${chips}${body}</div>`;
-  $('#gD').onclick = () => Drive.start();
+      ${G.list.map((p) => placeById(p.id) || p).map(sugCard).join('') || (G.busy ? '' : '<div class="empty"><i class="ti ti-mood-puzzled"></i>近くに、いま開いていそうな候補がありません。<br>場所かジャンルを変えてみてください</div>')}${G.busy ? '<div class="empty"><i class="ti ti-loader-2 spin"></i>ほかのおすすめも探しています</div>' : elsewhere()}`;
+  const keepX = ['gA', 'gL'].map((k) => [k, $('#' + k)?.scrollLeft || 0]);
+  v.innerHTML = `<div class="guide"><h2>お客様へのご案内</h2><p class="small muted" style="margin:-6px 0 8px">車を動かす前に使ってください</p>${langBar('gL', l)}${G.genre == null ? step(1, 'どのあたりで？', l && WORDS[l].where) : ''}${chips}${body}</div>`;
+  keepX.forEach(([k, x]) => { $('#' + k).scrollLeft = x; }); v.scrollTop = top;
+  { const r = $('#gA'), c = $('.on', r); if (c && (c.offsetLeft - r.offsetLeft < r.scrollLeft || c.offsetLeft - r.offsetLeft + c.offsetWidth > r.scrollLeft + r.clientWidth)) r.scrollLeft = c.offsetLeft - r.offsetLeft - 12; }   // 選んだ方面が 横に隠れないように
+  $('#gL').onclick = (e) => { if (pickLang(e)) renderGuide(); };
   $('#gA').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; G.area = b.dataset.v; if (G.genre != null) pickGenre(G.genre); else renderGuide(); };
   $$('[data-g]', v).forEach((b) => { b.onclick = () => pickGenre(b.dataset.g); });
+  $$('[data-area]', v).forEach((b) => { b.onclick = () => { G.area = b.dataset.area; pickGenre(G.genre); }; });
   if ($('#gB')) $('#gB').onclick = () => { G.genre = null; renderGuide(); };
   $$('[data-show]', v).forEach((b) => { b.onclick = () => showGuest(placeById(b.dataset.show)); });
   $$('[data-fb]', v).forEach((b) => { b.onclick = () => feedback(placeById(b.dataset.id), b.dataset.fb); });
-  $$('[data-want]', v).forEach((b) => { b.onclick = () => addWant(placeById(b.dataset.want)); });
+}
+// 選んだ方面に少ししかないとき、同じ食べものがある ほかの方面を軒数つきで出す
+function elsewhere() {
+  const base = AREAS.find((a) => a.k === G.area) || S.here; if (G.area === ANY || !base) return '';
+  if (G.list.filter((p) => distM(base, placeById(p.id) || p) <= 2000).length >= 3) return '';
+  const n = {}; suggest({ genre: G.genre, area: ANY }, 999).forEach((p) => { const a = AREAS.map((x) => ({ k: x.k, d: distM(x, p) })).sort((x, y) => x.d - y.d)[0]; if (a.d <= 2000 && a.k !== G.area && distM(base, p) > 2000) n[a.k] = (n[a.k] || 0) + 1; });
+  const xs = Object.entries(n).sort((x, y) => y[1] - x[1]).slice(0, 4);
+  return xs.length ? `<div class="else"><b>ほかの方面なら</b><div>${xs.map(([k, c]) => `<button class="chip" data-area="${k}">${k}に${c}軒<i class="ti ti-chevron-right"></i></button>`).join('')}</div></div>` : '';
 }
 async function pickGenre(g) {
   if (!G.area && !S.here && !(await locate())) { toast('今いる場所が分からないので、上から行き先を選んでください', null, null, 4500); return; }
@@ -70,122 +85,26 @@ function sugCard(p) {
   const ph = photoOf(p), u = untilOf(p);
   return `<article class="sug"><div class="pic" style="${ph ? bg(ph) : ''}">${ph ? '' : emoji(p.genre)}</div><div class="in"><h4>${esc(p.name)}</h4>
     <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}${LISTED(p) ? '<span class="badge gd">ご案内リスト</span>' : '<span class="badge plain">おすすめ</span>'}${kindBadge(p)}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
-    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(nearSpot(p, G.area))}${telOf(p) ? ` · <a href="${telOf(p)}"><i class="ti ti-phone"></i>${esc(p.phone)}</a>` : ''}</p>
-    <div class="acts"><button class="btn primary" data-show="${p.id}">見せる</button>${S.edit && !KEPT(p) ? `<button class="btn line" data-want="${p.id}">行きたい</button>` : `<button class="btn line" disabled>${p.status === 'went' ? '行った' : '追加済み'}</button>`}<a class="btn line" style="text-decoration:none" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener">地図</a></div>${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>ここへ案内した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>` : ''}</div></article>`;
+    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(nearSpot(p, G.area === ANY ? '' : G.area))}${telOf(p) ? ` · <a href="${telOf(p)}"><i class="ti ti-phone"></i>${esc(p.phone)}</a>` : ''}</p>
+    <div class="acts wide"><button class="btn primary" data-show="${p.id}"><i class="ti ti-device-mobile"></i>お客様に見せる</button><a class="btn line" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener">地図</a></div>${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>ここへ案内した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>${into(p, ['want'])}` : ''}</div></article>`;
 }
 // 案内したことを覚える。案内したお店は ご案内リストに入り、次から上に出る
-async function feedback(p, how) {
+function feedback(p, how) {
   if (!p || !S.edit) return;
-  const back = { guest: p.guest ?? null, guided: p.guided || 0 };
-  const row = how === 'took' ? { guest: 'yes', guided: back.guided + 1 } : { guest: 'no' };
-  try {
-    await DB.savePlace(row, p.id); if (how === 'no') G.list = G.list.filter((x) => x.id !== p.id); await reload();
-    toast(how === 'took' ? '案内したお店として覚えました' : 'もう出しません', '元に戻す', () => DB.savePlace(back, p.id).then(reload).then(() => { if (how === 'no') { G.list.push(placeById(p.id)); renderGuide(); } }).catch(fail), 5000);
-  } catch (e) { fail(e); }
+  const back = { guest: p.guest ?? null, guided: p.guided || 0 }, no = how === 'no';
+  if (no) G.list = G.list.filter((x) => x.id !== p.id);
+  put(p.id, no ? { guest: 'no' } : { guest: 'yes', guided: back.guided + 1 });
+  toast(no ? 'もう出しません' : '案内したお店として覚えました', '元に戻す', () => { if (no) G.list.push(p); put(p.id, back); }, 5000);
 }
-async function addWant(p) { if (KEPT(p) || !S.edit) return; try { await DB.savePlace({ status: 'want' }, p.id); await reload(); toast('自分たちの「行きたい」に入れました'); } catch (e) { fail(e); } }
+// お客様に見せる画面。ことばを変えると 説明もそのことばになる（店名は看板と見くらべられるよう 日本語のまま）
 function showGuest(p) {
-  const ph = photoOf(p), url = /^https:\/\//.test(p.gmaps_url || '') ? p.gmaps_url : `https://www.google.com/maps/search/?api=1&query=${DEMO ? `${p.lat},${p.lng}` : encodeURIComponent(`${p.name} ${p.address || ''}`)}`;
+  const l = G.lang, tag = LANG_TAG[l], w = WORDS[l], ph = photoOf(p), u = untilOf(p), s = spotOf(p), f = l && FOOD[p.genre]?.[l];
+  const url = /^https:\/\//.test(p.gmaps_url || '') ? p.gmaps_url : `https://www.google.com/maps/search/?api=1&query=${DEMO ? `${p.lat},${p.lng}` : encodeURIComponent(`${p.name} ${p.address || ''}`)}`;
   let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { console.warn('qr', e); }
-  openSheet(`<div class="sheet-title"><span></span>${closeBtn}</div><div class="show">${ph ? `<div class="sug" style="margin:0"><div class="pic" style="${bg(ph)}"></div></div>` : `<div style="font-size:72px;line-height:1.2">${emoji(p.genre)}</div>`}
-    <h2>${esc(p.name)}</h2><p class="pitch">${esc(p.pitch || '')}</p><p class="muted">${esc(nearSpot(p, ''))}</p>${qr ? `<div class="qr">${qr}</div><p>カメラで読むと地図がひらきます</p>` : ''}</div>`);
+  const near = !s ? '' : l ? w.near(PLACES[s.k][LI[l]], s.m) : nearSpot(p, '');
+  const facts = [near, u && (l ? w.until(u) : `${u}まで営業予定`), p.reserve && (l ? w.reserve : '要予約'), p.rating && `Google ★ ${Number(p.rating).toFixed(1)}`].filter(Boolean);
+  openSheet(`<div class="sheet-title"><span></span>${closeBtn}</div>${langBar('shL', l)}<div class="show" lang="${tag}">${ph ? `<div class="sug" style="margin:0"><div class="pic" style="${bg(ph)}"></div></div>` : `<div style="font-size:72px;line-height:1.2">${emoji(p.genre)}</div>`}
+    <h2 lang="ja">${esc(p.name)}</h2>${l ? (f ? `<p class="food">${f[0]}</p><p class="pitch">${f[1]}</p>` : '') : `<p class="pitch">${esc(p.pitch || p.genre || '')}</p>`}
+    <ul class="facts">${facts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${qr ? `<div class="qr">${qr}</div><p>${l ? w.qr : 'カメラで読むと地図がひらきます'}</p>` : ''}</div>`);
+  $('#shL').onclick = (e) => { const x = $('#shL').scrollLeft; if (!pickLang(e)) return; showGuest(p); $('#shL').scrollLeft = x; if (S.view === 'guide') renderGuide(); };
 }
-
-/* ---------- 声の聞き取り（ことばだけで決める部分） ---------- */
-function understand(text) {
-  const t = String(text || '').normalize('NFKC').replace(/[\s、。！？!?]/g, '').replace(/の(そば|傍)(?=[でにのは]|$)/g, 'の近く');
-  const area = AREAS.find((a) => a.re.test(t))?.k || '', genre = GENRES.find((g) => g.re.test(t))?.k || '';
-  if (t.length <= 12) {   // 命令は短いことばのときだけ。お客様との会話に反応しないように
-    if (/^(おわり|終わり|終了|ストップ|止めて|とめて)/.test(t)) return { cmd: 'end' };
-    if (/^(もう一回|もういっかい|もう一度|もういちど)/.test(t)) return { cmd: 'again' };
-    if (/^(次|つぎ|ほか|他)(は|の|に)?(お店|店|ある)?$/.test(t)) return { cmd: 'next' };
-    if (/^(ここ[にへ])?(ご?案内した|ご?案内しました|連れて[行い]った)/.test(t)) return { cmd: 'took' };
-    if (/行きたい|いきたいに/.test(t) && !genre && !area) return { cmd: 'want' };
-  }
-  if (/おすすめ|オススメ|お勧め|おまかせ|お任せ/.test(t)) return { cmd: 'find', area, genre };
-  if ((area || genre) && t.length <= 24) return { cmd: 'find', area, genre };
-  return null;
-}
-const sayTime = (u) => { const [h, m] = u.split(':').map(Number); return `${h}時${m ? m + '分' : ''}`; };
-function sayShop(p, i) {
-  const u = untilOf(p);
-  return `${i}軒目は、${p.name}。${nearSpot(p, '')}。${p.pitch || (p.genre ? p.genre + 'のお店です' : '')}。${u ? sayTime(u) + 'まで営業予定です' : '営業時間は、電話で確かめてください'}。${p.reserve ? '予約がいるお店です。' : ''}${p.status === 'went' && (p.score ?? 0) >= 70 ? '家族も行って、おいしかったお店です。' : ''}`;
-}
-
-/* ---------- 運転モード ----------
-   発車前に1回押す → 声だけで使う。3分なにもなければ止まる。聞き取った文字は保存しない */
-const Drive = {
-  on: false, rec: null, talking: false, idle: null, lock: null, list: [], at: 0, last: '', recent: [], fails: 0,
-  paint(st, sub, listen) { const d = $('#drive'); d.classList.toggle('listen', !!listen); $('.st', d).textContent = st; $('.sub', d).textContent = sub; },
-  log(t) { $('#drive .log').textContent = t; },
-  async start() {
-    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const d = $('#drive'); d.hidden = false;
-    d.innerHTML = '<div class="top"><div class="dot"><i class="ti ti-microphone"></i></div><div class="st"></div></div><p class="sub"></p><p class="log"></p><button class="end">おわる</button>';
-    $('.end', d).onclick = () => this.stop();
-    this.on = true; this.fails = 0; this.recent = []; this.list = [];
-    if (!R) { this.paint('声で使えません', 'このブラウザは聞き取りに対応していません。iPhoneのSafariでひらいてみてください。'); return; }
-    navigator.wakeLock?.request('screen').then((l) => { if (this.on) this.lock = l; else l.release(); }).catch(() => {});
-    if (!S.here) locate();
-    this.rec = new R(); Object.assign(this.rec, { lang: 'ja-JP', continuous: false, interimResults: false, maxAlternatives: 1 });
-    this.rec.onresult = (e) => { this.fails = 0; const t = e.results[e.results.length - 1][0].transcript; this.log('聞こえたことば：' + t); this.hear(t); };
-    this.rec.onerror = (e) => {
-      if (e.error === 'no-speech' || e.error === 'aborted') return;
-      this.log('エラー：' + e.error);
-      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) { this.on = false; this.release(); this.paint('マイクを使えません', navigator.standalone ? 'iPhoneの設定で、マイクと音声認識を許可してください。それでも使えないときは、送られてきたリンクを Safari でひらいてください。' : 'iPhoneの設定で、マイクと音声認識を許可してください。'); } else this.fails++;
-    };
-    this.rec.onend = () => { if (this.on && !this.talking) setTimeout(() => this.listen(), 300); };
-    this.touch();
-    this.say('運転モードです。場所と、食べたいものを話してください。');
-  },
-  listen() {
-    if (!this.on || this.talking) return;
-    if (this.fails >= 5) { this.on = false; this.release(); this.paint('聞き取りが止まりました', '停車してから、もう一度始めてください。'); return; }
-    this.paint('聞いています', '「清水寺の近くで、にしんそば」「おまかせ」「次」「もう一回」「行きたいに追加」「おわり」', true);
-    try { this.rec.start(); } catch { /* もう始まっている */ }
-  },
-  say(t, then) {
-    this.talking = true; this.last = t; try { this.rec?.abort(); } catch { /* まだ始まっていない */ }
-    this.paint('お話し中', t);
-    const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; this.utt = u;   // 参照を残さないと 途中で消えることがある
-    let done = false; const fin = () => { if (done) return; done = true; clearTimeout(tm); this.talking = false; if (then) then(); else this.listen(); };
-    const tm = setTimeout(fin, 4000 + t.length * 350);   // 読み終わりの知らせが来ない端末のため
-    u.onend = u.onerror = fin; speechSynthesis.cancel(); speechSynthesis.speak(u);
-  },
-  touch() { clearTimeout(this.idle); this.idle = setTimeout(() => this.say('しばらく声がなかったので、終わります。', () => this.stop()), 180000); },
-  hear(text) {
-    const c = understand(text); if (!c) return;   // 関係のない会話には答えない
-    this.touch();
-    if (c.cmd === 'end') return this.say('終わります。', () => this.stop());
-    if (c.cmd === 'again') return this.say(this.last);
-    if (c.cmd === 'next') return this.read();
-    if (c.cmd === 'took') {
-      const p = this.recent[this.recent.length - 1], q = p && placeById(p.id);
-      if (!q || !S.edit) return this.say('先に、お店を探してください。');
-      return void DB.savePlace({ guest: 'yes', guided: (q.guided || 0) + 1 }, q.id).then(reload).then(() => this.say(`${q.name}へ案内したと、覚えました。`)).catch(() => this.say('保存できませんでした。'));
-    }
-    if (c.cmd === 'want') {
-      const p = this.recent[this.recent.length - 1];
-      if (!p) return this.say('先に、お店を探してください。');
-      if (!S.edit || KEPT(p)) return this.say(`${p.name}は、もう入っています。`);
-      return void DB.savePlace({ status: 'want' }, p.id).then(reload).then(() => this.say(`${p.name}を、行きたいに入れました。`)).catch(() => this.say('保存できませんでした。'));
-    }
-    if (!c.area && !S.here) return this.say('今いる場所が分かりません。祇園、嵐山、のように、行き先も話してください。');
-    G.area = c.area; const q = { genre: c.genre, area: c.area }, tell = () => { this.list = suggest(q); this.at = 0; if (!this.list.length) return this.say('近くに、いま開いていそうな候補がありません。ほかの場所か、ジャンルを話してください。');
-    this.read(); };
-    const have = suggest(q).length;
-    if (have < 2) return this.say('お探しします。少しお待ちください。', () => { this.paint('探しています', ''); Promise.race([seek(q), new Promise((r) => setTimeout(r, 25000))]).then(() => { if (this.on) { this.touch(); tell(); } }); });
-    tell(); const L = this.list; seek(q).then((ok) => { if (!ok) return; const has = new Set(L.map((p) => p.id)); L.push(...suggest(q, 12).filter((p) => !has.has(p.id))); });   // 読んでいるあいだに 続きを足す
-  },
-  read() {   // 2軒ずつ
-    const xs = this.list.slice(this.at, this.at + 2);
-    if (!xs.length) return this.say(this.list.length ? 'ほかの候補はありません。' : '先に、お店を探してください。');
-    const t = xs.map((p, i) => sayShop(p, this.at + i + 1)).join(''); this.at += xs.length; this.recent.push(...xs); this.say(t);
-  },
-  release() { clearTimeout(this.idle); try { this.rec?.abort(); } catch { /* 止まっている */ } this.lock?.release?.().catch(() => {}); this.lock = null; },
-  stop() {
-    this.on = false; this.talking = false; this.release(); speechSynthesis?.cancel(); $('#drive').hidden = true;
-    if (this.recent.length) { G.genre = ''; G.list = [...new Map(this.recent.map((p) => [p.id, placeById(p.id) || p])).values()].reverse(); renderGuide(); toast('さっき話したお店です', null, null, 4000); }
-  },
-};
-document.addEventListener('visibilitychange', () => { if (document.hidden && Drive.on) Drive.stop(); });

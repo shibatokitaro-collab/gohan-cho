@@ -35,11 +35,34 @@ const locate = () => new Promise((res) => {
 });
 
 /* ---------- はじまり ---------- */
-async function reload() { Object.assign(S, await DB.load()); render(); }
+// 前回の中身を端末に控えておき、次にひらいたときは すぐ出してから 新しい中身に入れかえる（家族のリンクのときだけ）
+const SNAP = LINK ? 'jikka-snap-' + LINK.slice(0, 12) : '';
+function saveSnap() { if (!SNAP) return; try { localStorage.setItem(SNAP, JSON.stringify({ v: 1, db: DB.memo(), d: { places: S.places, visits: S.visits, members: S.members, home: S.home, taste: S.taste, edit: S.edit, me: S.me } })); } catch { try { localStorage.removeItem(SNAP); } catch { /* 使えない */ } } }
+function readSnap() { if (!SNAP) return false; try { const s = JSON.parse(localStorage.getItem(SNAP)); if (s?.v !== 1) return false; DB.recall(s.db, s.d); Object.assign(S, s.d); return true; } catch { return false; } }
+const dropSnap = () => { try { localStorage.removeItem(SNAP); } catch { /* 使えない */ } };
+// あとから始めた読みこみだけを使う（古い中身で 上書きしない）。保存の途中のものは 上から重ねる
+let seq = 0, latest = null, saving = 0, chain = Promise.resolve(); const pend = new Map();
+function reload() {
+  const n = ++seq;
+  return latest = (async () => {
+    const d = await DB.load(); if (n !== seq) return latest;
+    d.places.forEach((p) => { if (pend.has(p.id)) Object.assign(p, pend.get(p.id)); });
+    Object.assign(S, d); saveSnap(); render();
+  })();
+}
+// 画面を先に変えて、保存はうしろで順番に。だめだったら元に戻す
+function put(id, row) {
+  const p = placeById(id); if (!p) return;
+  const back = Object.fromEntries(Object.keys(row).map((k) => [k, p[k] ?? null]));
+  Object.assign(p, row); pend.set(id, { ...pend.get(id), ...row }); saving++; render();
+  chain = chain.then(() => DB.savePlace(row, id)).catch((e) => { pend.delete(id); const q = placeById(id); if (q) Object.assign(q, back); render(); fail(e); })
+    .then(() => { if (!--saving) { pend.clear(); reload().catch((e) => console.warn('reload', e)); } });
+}
 async function begin() {
   $('#login').hidden = true; $('#app').hidden = false; $('#demoBar').hidden = !DEMO;
   try { await reload(); } catch (e) {
     console.error(e);
+    if (LINK && S.quick && (!navigator.onLine || /fetch|network|load failed/i.test(e.message || ''))) { toast('電波が届かないので、前回の内容を出しています', null, null, 5000); return; }
     if (LINK) { const net = !navigator.onLine || /fetch|network|load failed/i.test(e.message || ''); if (!net) await sb.auth.signOut({ scope: 'local' }).catch(() => {}); return linkTrouble(!net); }
     $('#list').innerHTML = `<div class="empty"><i class="ti ti-lock"></i>この帖をひらけませんでした。<br>${esc(e.message || '')}</div>`; return;
   }
@@ -50,6 +73,7 @@ async function begin() {
   await MapKit.ready;
 }
 function linkTrouble(dead) {
+  if (dead) { dropSnap(); Object.assign(S, { places: [], visits: [], edit: false }); render(); $('#tabs').hidden = true; }
   $('#addBtn').hidden = true;
   $('#list').innerHTML = `<div class="empty"><i class="ti ti-${dead ? 'link-off' : 'wifi-off'}"></i>${dead ? 'このリンクは使えなくなりました。<br>新しいリンクを送ってもらってください' : 'ひらけませんでした。<br>電波のよいところで、もう一度どうぞ'}<br><button class="btn line" id="lkR" style="margin-top:14px">もう一度ひらく</button></div>`;
   $('#lkR').onclick = () => location.reload();
@@ -65,7 +89,7 @@ function welcome() {
     d.innerHTML = '<b>Safari でひらくと、ホーム画面に置けます</b><p>画面のメニューから「ブラウザで開く」を押してください。</p>'; $('#demoBar').after(d); return;
   }
   if (LINK && IPHONE && !ALONE && once('jikka-tip')) return openHome(true);
-  if (once('jikka-tour')) openTour();
+  if (once('jikka-guide')) Tour.start();
 }
 function openHome(first) {
   const li = (n, icon, t, sub = '') => `<li><b class="n">${n}</b><i class="ti ti-${icon}"></i><span>${t}${sub ? `<small>${sub}</small>` : ''}</span></li>`;
@@ -73,30 +97,16 @@ function openHome(first) {
     <ol class="steps">${li(1, 'share-2', '共有ボタンを押す', '画面の下か上にあります。見えないときは「…」を押して「共有」')}${li(2, 'square-plus', '「ホーム画面に追加」を選ぶ', '見えないときは、下へ動かすか「もっと見る」')}${li(3, 'check', '右上の「追加」を押す')}</ol>
     ${DEMO ? '<p class="hint">これはお試し版です。実際に置くのは、送られてきたリンクをひらいた画面からにしてください。</p>' : ALONE ? '<p class="hint">いまは、ホーム画面のアイコンからひらいています。</p>' : '<p class="hint">このあと、ホーム画面にできた「おみせ帖」からひらいてください。アイコンのリンクは家族専用なので、ほかの人には送らないでください。</p>'}
     ${first ? '<button class="btn ghost block" id="hL">あとにして、このまま使う</button>' : ''}`);
-  if ($('#hL')) $('#hL').onclick = () => { closeSheet(); if (once('jikka-tour')) openTour(); };
-}
-const TOUR = [
-  ['list-details', '二人のお店の帖です', '行きたいお店と、行ったお店をためていきます。お父さん・お母さんの、どちらが入れても同じ帖に入ります。'],
-  ['sparkles', 'おすすめが届きます', 'いつも10軒くらい並びます。気になったら「行きたい」、お客様によさそうなら「ご案内」、違うなと思ったら「見送る」。選ぶほど、好みに近づきます。'],
-  ['message-circle', 'お客様に聞かれたら「ご案内」', '場所と食べたいものを選ぶと、今日ひらいていそうなお店が出ます。運転の前に「運転モード」を押すと、声で使えます。'],
-  ['plus', 'お店は「＋」で足せます', '店名で探すほか、前に撮った写真からも足せます。インスタの画面を写したものでも大丈夫です。'],
-];
-function openTour(i = 0) {
-  const [icon, t, x] = TOUR[i], last = i === TOUR.length - 1;
-  openSheet(`<div class="tour"><button class="btn ghost sm skip" data-close>とばす</button><div class="tour-i"><i class="ti ti-${icon}"></i></div><h2>${t}</h2><p>${x}</p>
-    <div class="dots" aria-label="${TOUR.length}枚中${i + 1}枚目">${TOUR.map((_, n) => `<i class="${n === i ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="tour-b">${i ? '<button class="btn line" id="tB">もどる</button>' : ''}<button class="btn primary" id="tN">${last ? 'はじめる' : 'つぎへ'}</button></div>${last ? '<button class="btn ghost block" id="tT">先に好みを教える</button>' : ''}</div>`);
-  $('#tN').onclick = () => (last ? closeSheet() : openTour(i + 1));
-  if ($('#tB')) $('#tB').onclick = () => openTour(i - 1);
-  if ($('#tT')) $('#tT').onclick = openTaste;
+  if ($('#hL')) $('#hL').onclick = () => { closeSheet(); if (once('jikka-guide')) Tour.start(); };
 }
 async function init() {
   if (DEMO) return begin();
+  if (readSnap()) { S.quick = true; $('#app').hidden = false; $('#addBtn').hidden = !S.edit; render(); }
   const { data } = await sb.auth.getSession();
   if (data.session) return begin();
   if (LINK) {
-    $('#app').hidden = false; $('#list').innerHTML = '<div class="empty"><i class="ti ti-loader-2 spin"></i>ひらいています</div>';
-    try { await enterByLink(); } catch (e) { console.error(e); return linkTrouble(e.message === 'dead'); }
+    $('#app').hidden = false; if (!S.quick) $('#list').innerHTML = '<div class="empty"><i class="ti ti-loader-2 spin"></i>ひらいています</div>';
+    try { await enterByLink(); } catch (e) { console.error(e); if (e.message !== 'dead' && S.quick) return toast('電波が届かないので、前回の内容を出しています', null, null, 5000); return linkTrouble(e.message === 'dead'); }
     return begin();
   }
   $('#login').hidden = false;
@@ -144,13 +154,14 @@ function drawMap(fit) {
   S.map.setPins(xs.map((p) => ({ lat: p.lat, lng: p.lng, html: pinHtml(p), status: p.status, title: p.name, onClick: () => openPlace(p.id) })));
   if (fit) S.map.fit(xs, { maxZoom: 15, padding: 60 });
 }
-$('#tabs').onclick = async (e) => {
-  const b = e.target.closest('[data-view]'); if (!b) return;
-  S.view = b.dataset.view;
-  $$('.tab', $('#tabs')).forEach((x) => x.classList.toggle('on', x === b));
+$('#tabs').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); };
+async function setView(k) {
+  if (k === 'recs' && S.view !== 'recs') { R.done.clear(); R.order = []; }
+  S.view = k;
+  $$('.tab', $('#tabs')).forEach((x) => x.classList.toggle('on', x.dataset.view === k));
   $$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + S.view; });
   if (S.view === 'map') { await MapKit.ready; drawMap(); S.map.resize(); } else render();
-};
+}
 $('#locBtn').onclick = async () => { const h = await locate(); if (h) { S.map.me(h); S.map.setView(h, 15); } else toast('今いる場所を読めませんでした'); };
 $('#q').oninput = (e) => { S.q = e.target.value.trim(); render(); };
 $('#filter').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.filter = b.dataset.v; $$('button', $('#filter')).forEach((x) => x.classList.toggle('on', x === b)); render(); };
@@ -177,7 +188,7 @@ function openPlace(id) {
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
     ${dirLinks(p)}
     ${S.edit ? `<button class="btn primary block" id="went"><i class="ti ti-check"></i>${vs.length ? 'また行った' : '行った'}</button>
-    <div class="field" style="margin-top:14px"><span>リスト</span><div class="choice coral" id="ls">${p.status === 'went' ? '' : `<button data-v="want" class="${p.status === 'want' ? 'on' : ''}">行きたい</button>`}<button data-v="guest" class="${LISTED(p) ? 'on' : ''}">お客様にすすめる</button></div>${p.guided ? `<p class="hint">お客様を${p.guided}回ご案内しました</p>` : ''}</div>
+    <div class="field" style="margin-top:14px"><span>入れるリスト</span><div id="ls">${into(p)}</div>${p.guided ? `<p class="hint">お客様を${p.guided}回ご案内しました</p>` : ''}</div>
     <div class="field" style="margin-top:14px"><span>駐車場</span><div class="choice" id="pk">${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
     ${p.memo ? `<p>${esc(p.memo)}</p>` : ''}${p.hours ? `<p class="small muted">営業時間：${esc(p.hours)}</p>` : ''}
     ${p.via || p.ref_url ? `<p class="small muted">${p.via ? esc(p.via) + ' の紹介 ' : ''}${/^https:\/\//.test(p.ref_url || '') ? `<a href="${esc(p.ref_url)}" target="_blank" rel="noopener">元の投稿</a>` : ''}</p>` : ''}
@@ -186,11 +197,6 @@ function openPlace(id) {
     ${S.edit ? '<button class="btn ghost block" id="del"><i class="ti ti-trash"></i>このお店を消す</button>' : ''}`);
   if (!S.edit) return;
   $('#went').onclick = () => visitForm(p);
-  $('#ls').onclick = async (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    const row = b.dataset.v === 'guest' ? { guest: LISTED(p) ? 'no' : 'yes' } : { status: p.status === 'want' ? 'pool' : 'want' }, back = { guest: p.guest ?? null, status: p.status };
-    try { await DB.savePlace(row, id); await reload(); openPlace(id); toast(row.guest === 'yes' ? 'ご案内リストに入れました' : row.guest ? 'ご案内には出しません' : row.status === 'want' ? '行きたいに入れました' : '行きたいから外しました', '元に戻す', () => DB.savePlace(back, id).then(reload).then(() => { if (!$('#sheet').hidden) openPlace(id); }).catch(fail), 5000); } catch (x) { fail(x); }
-  };
   $('#pk').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     try { await DB.savePlace({ parking: b.dataset.v }, id); await reload(); openPlace(id); } catch (x) { fail(x); }
@@ -293,7 +299,7 @@ function addForm(s, extra) {
   const old = same(s); if (old && (KEPT(old) || LISTED(old))) { toast('もう入っています'); return openPlace(old.id); }
   const r = shopRow(s); let st = extra.status === 'pool' ? '' : 'want', gd = extra.status === 'pool', g = r.genre;
   openSheet(`<div class="sheet-title"><h2>${esc(s.name)}</h2>${closeBtn}</div><div class="form">
-    <div class="field"><span>どこに入れる？（両方でもよい）</span><div class="choice coral" id="fS"><button data-v="want">行きたい</button><button data-v="went">行った</button><button data-v="guest">お客様にすすめる</button></div></div>
+    <div class="field"><span>どのリストに入れる？（両方でもかまいません）</span><div class="choice coral" id="fS"><button data-v="want">行きたいリスト</button><button data-v="went">行った</button><button data-v="guest">ご案内リスト</button></div></div>
     <div class="field"><span>ジャンル</span><div class="choice" id="fG">${ALLG.map((x) => `<button data-v="${x.k}">${x.e} ${x.k}</button>`).join('')}</div></div>
     <label class="field"><span>お客様に伝えるひとこと</span><input id="fP" maxlength="60" placeholder="例：だしがおいしい、うどんのお店です" value="${esc(old?.pitch || '')}"></label>
     <label class="field"><span>メモ</span><input id="fM" value="${esc(old?.memo || '')}"></label><button class="btn primary block" id="fOk">追加</button></div>`);
@@ -391,7 +397,7 @@ $('#setBtn').onclick = () => {
     ${S.edit ? `<button class="btn line block" id="sT"><i class="ti ti-heart-cog"></i>好みを教える</button><button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
     ${S.edit ? '<button class="btn line block" id="sU"><i class="ti ti-help-circle"></i>使い方を見る</button><button class="btn line block" id="sA"><i class="ti ti-device-mobile-plus"></i>ホーム画面に置く方法</button>' : ''}
     ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit && !LINK ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
-  if ($('#sU')) { $('#sU').onclick = () => openTour(); $('#sA').onclick = () => openHome(); }
+  if ($('#sU')) { $('#sU').onclick = () => Tour.start(); $('#sA').onclick = () => openHome(); }
   if ($('#sT')) $('#sT').onclick = openTaste;
   if ($('#sH')) $('#sH').onclick = async () => { const h = await locate(); if (!h) return toast('今いる場所を読めませんでした'); try { await DB.setHome(h); await reload(); closeSheet(); toast('家の場所を決めました'); } catch (x) { fail(x); } };
   if ($('#sR')) $('#sR').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
