@@ -126,7 +126,7 @@ async function readPostWithAI(text: string, imageUrl: string) {
   return gemini(parts);
 }
 
-const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const UA = 'Mozilla/5.0 (compatible)';   // iPhone を名乗ると 食べログの検索が 404 になる（2026-12 に確認）
 const dec = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
 
 // 曜日ごとの営業時間 → 「火〜日 17:00–23:00」のような短いメモ（曜日は 0=日 … 6=土）
@@ -241,15 +241,17 @@ async function tabelogFind(name: string, lat?: number, lng?: number) {
   const near = typeof lat === 'number' && typeof lng === 'number';
   // 全角スペースだと食べログが「見つからない」を返すので半角にそろえる。だめなら空白なしでもう一度
   const clean = name.replace(/[\s　]+/g, ' ').trim().slice(0, 60);
-  let links: string[] = [];
+  let links: string[] = [], read = false;
   for (const q of [...new Set([clean, clean.replace(/ /g, '')])]) {
     const r = await fetch('https://tabelog.com/rstLst/?sw=' + encodeURIComponent(q), { headers: { 'user-agent': UA, 'accept-language': 'ja' } });
-    if (!r.ok) continue;
+    if (!r.ok) { console.error('tabelog search', r.status); continue; }
+    read = true;
     const html = await r.text();
     // 場所が分かっているときは チェーン店の別の店舗をよけるため 少し多めに見る
     links = [...new Set([...html.matchAll(/https:\/\/(?:s\.)?tabelog\.com\/[a-z]+\/A\d{4}\/A\d{6}\/\d{8}\//g)].map((m) => m[0]))].slice(0, near ? 4 : 2);
     if (links.length) break;
   }
+  if (!read) throw new Error('食べログを読めない');   // 「見つからない」とは区別する
   for (const url of links) {
     const shop = await tabelogPage(url);
     if (!shop || shop.lat == null || !sameName(shop.name, name)) continue;
@@ -534,7 +536,7 @@ Deno.serve(async (req) => {
         if (shop) s = { ...shop, url: url.replace('//s.tabelog', '//tabelog') };
       } else {
         const name = String(b.name ?? '').trim().slice(0, 80);
-        if (name) { try { s = await tabelogFind(name, lat, lng); } catch { s = null; } }
+        if (name) { try { s = await tabelogFind(name, lat, lng); } catch (e) { console.error('tabelog', errOf(e)); return json({ error: 'いま食べログを読めません' }, 502); }   // 空で覚えさせず、また今度 }
       }
       if (!s) return json({ url: '' });
       return json({ url: s.url, score: s.score ?? null, reserve: s.reserve ?? '', reservation: s.reservation ?? null, closed_days: s.closed_days, hours: s.hours });

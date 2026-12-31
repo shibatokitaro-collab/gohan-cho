@@ -64,8 +64,10 @@ async function fillFood() {
   if (DEMO || filling || !S.edit) return; filling = true;
   try {
     let done = 0;
-    for (const p of S.places.filter((x) => x.photo_food == null && x.lat != null && x.status !== 'skipped').slice(0, 4)) {
-      try { const f = await DB.find({ action: 'photo', name: p.name, lat: p.lat, lng: p.lng }); if (f.url && f.food == null) continue; await DB.savePlace({ photo_food: !!f.food, ...(f.food ? { photo_url: f.url, photo_by: f.by || null } : p.status === 'new' ? { status: 'pool' } : {}) }, p.id); done++; } catch (e) { console.warn('photo', e); }
+    // AI が混んでいるときは 仮の1枚を入れて また今度選び直す
+    for (const p of S.places.filter((x) => x.photo_food == null && x.lat != null && x.status !== 'skipped').sort((a, b) => !!a.photo_url - !!b.photo_url || KEPT(b) - KEPT(a)).slice(0, 4)) {
+      try { const f = await DB.find({ action: 'photo', name: p.name, lat: p.lat, lng: p.lng }); if (f.url && f.food == null) { if (!p.photo_url) { await DB.savePlace({ photo_url: f.url, photo_by: f.by || null }, p.id); done++; } continue; }
+        await DB.savePlace({ photo_food: !!f.food, ...(f.url ? { photo_url: f.url, photo_by: f.by || null } : {}), ...(!f.food && p.status === 'new' ? { status: 'pool' } : {}) }, p.id); done++; } catch (e) { console.warn('photo', e); }
     }
     if (done && $('#sheet').hidden) await reload();
   } finally { filling = false; }
@@ -95,9 +97,9 @@ async function keepFull() {
   R.filling = false; if (S.view === 'recs') renderRecs();
 }
 // Google の写真は しばらくすると見られなくなる。出す前に確かめて、だめなら選び直す
-async function checkPhotos() {
+async function checkPhotos(list) {
   if (DEMO || !S.edit) return;
-  const xs = [...stock().slice(0, SHOW + 2), ...S.places.filter((p) => KEPT(p) && p.photo_url)].slice(0, 40);
+  const xs = list || [...stock().slice(0, SHOW + 2), ...S.places.filter((p) => KEPT(p) && p.photo_url)].slice(0, 40);   // list：ご案内に出したお店だけ
   const bad = (await Promise.all(xs.map((p) => new Promise((r) => { const i = new Image(); i.onload = () => r(null); i.onerror = () => r(p); i.src = p.photo_url; })))).filter((p) => p);
   if (!bad.length || !navigator.onLine) return;
   for (const p of bad) await DB.savePlace({ photo_url: null, photo_food: null }, p.id).catch(() => {});

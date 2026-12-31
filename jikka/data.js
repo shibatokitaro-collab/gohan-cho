@@ -123,6 +123,7 @@ const DB = DEMO ? {
     xs.forEach((r) => this.d.places.unshift({ id: uid(), status: 'new', photo_food: true, closed_days: [], source: 'google', score: null, address: '京都市（見本）', created_at: new Date().toISOString(), hours: '7:00–23:30', ...r }));
     this.put(); return xs.length;
   },
+  async guide({ area, genre }) { const n = await this.more({ area, genre }); this.d.places.slice(0, n).forEach((p) => { p.status = 'pool'; }); this.put(); return n; },
   async setHome(h) { this.d.home = h; this.put(); },
   async find(b) {
     const pool = [...EXTRA, ...sample().places];
@@ -177,6 +178,7 @@ const DB = DEMO ? {
     if (error) { let m = ''; try { m = (await error.context.json()).error; } catch { /* 返事が読めない */ } throw new Error(m || '探せませんでした'); }
     return data.made;
   },
+  async guide(q) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'guide', book: this.book, ...q } }); if (error) throw error; return data.made; },
   async look(id) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'look', place: id } }); if (error) throw error; return data; },
   async setHome(h) { const { error } = await sb.from('books').update({ home_lat: h.lat, home_lng: h.lng }).eq('id', this.book); if (error) throw error; },
   async find(body) { const { data, error } = await sb.functions.invoke('find-place', { body }); if (error) throw error; if (data?.error) throw new Error(data.error); return data; },

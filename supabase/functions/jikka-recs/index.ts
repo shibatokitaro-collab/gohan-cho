@@ -2,6 +2,7 @@
 // ・daily：毎朝、閉店していないかを少しずつ確かめ、在庫が減っていたら足す（予約実行だけ。x-cron-key を確かめる）
 // ・auto ：画面で在庫が減ったときに うしろで足す（1日3回まで）
 // ・more ：「もっと探す」（帖に書けるメンバーだけ。1日6回まで）
+// ・guide：ご案内で そのジャンルの手持ちが少ないときに、いま開いているお店をお客様用の候補へ足す（帖に書けるメンバーだけ）
 // ・look ：お店を追加した直後に、その1軒の営業時間・電話・評価を調べる（帖に書けるメンバーだけ）
 // ・invite：お父さん・お母さん用のリンクを作る／作り直す／やめる（ふたりだけ）
 // ・enter ：リンクの鍵を確かめて、その人のログインを裏で済ませる
@@ -19,7 +20,8 @@ const PLACES_KEY = Deno.env.get('GOOGLE_PLACES_KEY') ?? '', GEMINI_KEY = Deno.en
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
 
 const PICK = 6, RUNS: Record<string, number> = { more: 6, auto: 3 };   // 1回に6軒／1日の回数
-const MONTH_MAX = 200;  // ひと月に集める数（Google の写真は1軒4枚まで読む。無料の枠を使い切らないための歯止め）
+const MONTH_MAX = 130;  // おすすめで ひと月に集める数（Google の写真は1軒4枚まで読む。無料の枠を使い切らないための歯止め）
+const GUIDE = { pick: 4, photos: 3, day: 40, month: 90 };   // ご案内で足す分：1回に4軒・写真は3枚まで見る。おすすめと合わせても 写真は月800枚まで
 const PILE = 20;        // 見ていないおすすめが これだけあれば 自動では足さない（画面に出すのは10軒。残りは在庫）
 const STOCK = 14, DAILY = 3;
 const CHECK = 12;       // 1日に確かめる軒数
@@ -61,20 +63,20 @@ function hoursOf(periods: any[]) {
   };
 }
 
-async function search(q: string, a: { lat: number; lng: number; r: number }) {
+async function search(q: string, a: { lat: number; lng: number; r: number }, openNow = false) {
   const r = await fetchT('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
       'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.regularOpeningHours.periods,places.photos,places.reviews.text,places.nationalPhoneNumber' },
-    body: JSON.stringify({ textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 20, locationBias: { circle: { center: { latitude: a.lat, longitude: a.lng }, radius: a.r } } }),
+    body: JSON.stringify({ textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 20, ...(openNow ? { openNow: true } : {}), locationBias: { circle: { center: { latitude: a.lat, longitude: a.lng }, radius: a.r } } }),
   });
   if (!r.ok) throw new Error('places ' + r.status);
   return (await r.json()).places ?? [];
 }
 // Google の写真4枚と口コミを AI に見せて、看板メニューらしい料理の写真を1枚選ぶ
 // food：true 料理の写真 / false 料理の写真がない / null AI が答えられない（あとで画面から find-place で選び直す）
-async function dishPhoto(c: any) {
-  const got = (await Promise.all((c.photos ?? []).slice(0, 4).map(async (ph: any) => {
+async function dishPhoto(c: any, n = 4) {
+  const got = (await Promise.all((c.photos ?? []).slice(0, n).map(async (ph: any) => {
     try {
       const q = await fetchT('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true', { headers: { 'X-Goog-Api-Key': PLACES_KEY } });
       const u = q.ok ? (await q.json()).photoUri : ''; if (!u) return null;
@@ -160,7 +162,7 @@ async function choose(cands: any[], mine: any[], n: number) {
 
 async function make(book: string, batch: string, area = '', genre = '') {
   const month = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7) + '-01T00:00:00+09:00';
-  if ((await db('book_places?select=id&batch=not.is.null&created_at=gte.' + encodeURIComponent(month))).length >= MONTH_MAX) throw new Limit('今月はたくさん探したので、来月また探します');
+  if ((await db('book_places?select=id&batch=in.(daily,auto,more)&created_at=gte.' + encodeURIComponent(month))).length >= MONTH_MAX) throw new Limit('今月はたくさん探したので、来月また探します');
   const mine = await db('book_places?select=name,genre,status,score&book_id=eq.' + book);
   const known = new Set(mine.map((p: any) => norm(p.name)));
   const areas = AREAS[area] ? [area] : shuffle(Object.keys(AREAS)).slice(0, 3);
@@ -203,6 +205,39 @@ async function make(book: string, batch: string, area = '', genre = '') {
   }));
   if (rows.length) await db('book_places', { method: 'POST', body: JSON.stringify(rows) });
   return rows.filter((r) => r.photo_food).length;
+}
+
+// ご案内：行き先（または今いる場所）のまわりで、いま開いているお店を足す。待たせないように 選ぶのは評価の順
+const CHAIN = /一蘭|丸亀製麺|スターバックス|ドトール|タリーズ|コメダ|スシロー|くら寿司|はま寿司|かっぱ寿司|サイゼリヤ|ガスト|ジョイフル|吉野家|すき家|松屋|なか卯|マクドナルド|ミスタードーナツ/;
+const NOTFOOD = /食料品|食品|スーパー|市場|卸|土産|酒屋|専門店街|ショッピング/;
+async function guide(book: string, b: any) {
+  const lat = Number(b.lat), lng = Number(b.lng);
+  const A = AREAS[String(b.area ?? '')] ?? (lat > 34.85 && lat < 35.15 && lng > 135.6 && lng < 135.88 ? { lat, lng, r: 1800 } : null);
+  if (!A) return 0;   // 京都のまわりだけ
+  const month = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7) + '-01T00:00:00+09:00';
+  const done = await db('book_places?select=created_at,book_id&batch=eq.guide&created_at=gte.' + encodeURIComponent(month));
+  if (done.length >= GUIDE.month || done.filter((x: any) => x.book_id === book && Date.parse(x.created_at) >= Date.parse(dayStart())).length >= GUIDE.day) return 0;
+  const known = new Set((await db('book_places?select=name&book_id=eq.' + book)).map((p: any) => norm(p.name)));
+  const gs = GENRES.includes(b.genre) ? [b.genre as string] : [...shuffle(KYO).slice(0, 2), ...shuffle(COMMON).slice(0, 2)];
+  const found = await Promise.allSettled(gs.map(async (g) => ({ g, res: await search('京都 ' + g.replace('・', ' '), A, true) })));
+  if (found.every((f) => f.status === 'rejected')) throw new Error('いまお店を探せません');
+  const seen = new Set<string>(), piles = found.map((f) => (f.status !== 'fulfilled' ? [] : f.value.res.filter((p: any) => {
+    const n = p.displayName?.text ?? '', x = p.location;
+    return n && x && !known.has(norm(n)) && !CHAIN.test(n) && !NOTFOOD.test(p.primaryTypeDisplayName?.text ?? '') && p.photos?.length && (p.businessStatus ?? 'OPERATIONAL') === 'OPERATIONAL'
+      && (p.rating ?? 0) >= 3.8 && (p.userRatingCount ?? 0) >= 50 && distM(A.lat, A.lng, x.latitude, x.longitude) <= A.r * 1.6;
+  }).map((p: any) => ({ p, g: f.value.g })).sort((a: any, c: any) => c.p.rating * Math.log10(c.p.userRatingCount + 10) - a.p.rating * Math.log10(a.p.userRatingCount + 10))));
+  const top: any[] = [];   // ジャンルごとに 1軒ずつ順番に取る
+  for (let k = 0; top.length < GUIDE.pick && piles.some((x) => x[k]); k++) for (const x of piles) if (x[k] && top.length < GUIDE.pick && !seen.has(x[k].p.id)) { seen.add(x[k].p.id); top.push(x[k]); }
+  const rows = await Promise.all(top.map(async ({ p, g }) => {
+    const name = p.displayName.text as string, reviews = (p.reviews ?? []).map((v: any) => String(v.text?.text ?? '').replace(/\s+/g, ' ').slice(0, 200)).filter((x: string) => x).slice(0, 5);
+    const f: any = await dishPhoto({ name, photos: p.photos, reviews }, GUIDE.photos), h: any = hoursOf(p.regularOpeningHours?.periods);
+    return { book_id: book, source: 'google', batch: 'guide', status: 'pool', name: name.slice(0, 120), lat: p.location.latitude, lng: p.location.longitude,
+      address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''), genre: g === 'にしんそば' && !/にしん|鰊|ニシン/.test(name + reviews.join(' ')) ? 'うどん・そば' : g,
+      gmaps_url: p.googleMapsUri ?? null, place_id: p.id, phone: p.nationalPhoneNumber ?? null, biz: 'open', checked_at: new Date().toISOString(), hours: h.hours ?? null, closed_days: h.closed_days ?? [],
+      rating: p.rating, rating_count: p.userRatingCount, photo_url: f.url ?? null, photo_by: f.by ?? null, photo_food: f.food, dish: f.dish ?? null, pitch: f.pitch ?? null };
+  }));
+  if (rows.length) await db('book_places', { method: 'POST', body: JSON.stringify(rows) });
+  return rows.length;
 }
 
 
@@ -282,6 +317,11 @@ Deno.serve(async (req) => {
       if (!p || !(await canEdit(req, p.book_id))) return json({ error: 'この帖では使えません' }, 403);
       if ((await db('book_places?select=id&book_id=eq.' + p.book_id + '&checked_at=gte.' + dayStart())).length >= LOOKS) return json({ ok: false });   // 残りは毎朝の分で
       return json({ ok: true, checked: await check(p.book_id, id) });
+    }
+    if (b.action === 'guide') {
+      const book = String(b.book ?? '');
+      if (!/^[0-9a-f-]{36}$/.test(book) || !(await canEdit(req, book))) return json({ error: 'この帖では使えません' }, 403);
+      return json({ made: await guide(book, b) });
     }
     if (b.action === 'more' || b.action === 'auto') {
       const book = String(b.book ?? ''); if (!/^[0-9a-f-]{36}$/.test(book)) return json({ error: '帖が分かりません' }, 400);
