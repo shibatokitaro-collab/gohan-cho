@@ -64,11 +64,14 @@
 .tab{position:relative}
 .cnt{position:absolute;top:6px;left:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:#D43C5E;color:#fff;font-size:11px;line-height:18px;padding:0 4px;text-align:center}
 
-.badge.off{background:#F6E7C8;color:#7A5200}
+.badge.off{background:#7A5200;color:#fff;gap:3px}
 .badge.gone{background:#F3D9D6;color:#8C2B21}
-.pcard.is-gone .thumb{filter:grayscale(1);opacity:.6}
+.pcard.is-gone{background:#EDEAE6;box-shadow:none}
+.pcard.is-gone .thumb,.pcard.is-gone .badge{filter:grayscale(1)}
+.pcard.is-gone .thumb{opacity:.5}
+.pcard.is-gone .score{color:var(--ink2)}
 .pcard.is-gone .name{color:var(--ink2)}
-#ride button,#state button{padding-left:10px;padding-right:10px}
+#ride button{padding-left:10px;padding-right:10px}
 .home-tip{margin:10px 16px 0;padding:12px 16px;border-radius:16px;background:#EFE7F8;font-size:14px;line-height:1.7}
 .home-tip p{margin:4px 0 8px}
 #rideKm{align-self:flex-start;width:fit-content}

@@ -192,6 +192,6 @@ function offToday(p) {
   const m = openState(p, d); return !!m && !m.open && !m.next;
 }
 const isGone = (p) => p.biz === 'closed' || p.biz === 'temp';
-const stateMark = (p) => (p.biz === 'closed' ? '<span class="badge gone">閉店</span>' : p.biz === 'temp' ? '<span class="badge gone">しばらく休業</span>' : offToday(p) ? '<span class="badge off">今日休み</span>' : '');
+const stateMark = (p) => (p.biz === 'closed' ? '<span class="badge gone">閉店</span>' : p.biz === 'temp' ? '<span class="badge gone">しばらく休業</span>' : offToday(p) ? '<span class="badge off"><i class="ti ti-calendar-off"></i>今日は定休日</span>' : '');
 const stateBadge = (p) => stateMark(p) || openBadge(p);
 const telOf = (p) => (/^[\d+][\d\-() ]{7,19}$/.test(p.phone || '') ? 'tel:' + p.phone.replace(/[^\d+]/g, '') : '');
