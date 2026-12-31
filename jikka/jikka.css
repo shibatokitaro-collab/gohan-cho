@@ -230,3 +230,13 @@ button.way{cursor:pointer}
 .pkb{cursor:pointer;position:relative}.pkb::after{content:"";position:absolute;inset:-9px 0}.pkb .ti-pencil{opacity:.6}
 #pk:not([hidden]){margin:0 0 10px}#pk[hidden]{display:none}
 .guide .far{margin:0 0 10px}
+/* お店のくわしい情報 */
+.d-pic{height:210px;margin:12px 0 0;border-radius:16px;background:var(--cream2) center/cover}
+.hint.cr{margin:4px 0 0}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:14px 0 16px;font-size:15px;line-height:1.55}
+.facts dt{color:var(--ink2);font-size:13px;line-height:1.8}.facts dd{margin:0;overflow-wrap:anywhere}
+.facts dd span{color:var(--ink2);margin-right:8px}.facts .now{font-weight:700}.facts .now span{color:inherit}
+.rec-links button{color:#54358A;font:inherit;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;min-height:36px}
+.rec [data-open]{cursor:pointer}
+#sheetBody .about p{margin:10px 0 0}#sheetBody .about .reason{font-size:14px;background:var(--honey-soft);border-radius:12px;padding:8px 10px;margin:10px 0 0}
+.facts + .hint{margin:-8px 0 14px}

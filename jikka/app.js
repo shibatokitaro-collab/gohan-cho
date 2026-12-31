@@ -188,20 +188,33 @@ function awayOf(p) {
 const dirLinks = (p) => {
   return `${awayOf(p)}<div class="gm-row"><a class="gm-btn" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図・行き方</a>${telOf(p) ? `<a class="gm-btn" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>`;
 };
+/* お店のくわしい情報：持っているものだけを出す（ない項目は出さない） */
+const about = (p) => { const x = `${p.dish ? `<p><b>${esc(p.dish)}</b><span class="small muted"> が口コミで話題</span></p>` : ''}${p.pitch ? `<p>${esc(p.pitch)}</p>` : ''}${p.reason ? `<div class="reason">${esc(p.reason)}</div>` : ''}`; return x && `<div class="about">${x}</div>`; };
+function facts(p) {
+  const day = '日月火水木金土', now = day[new Date().getDay()], off = (p.closed_days || []).map((d) => day[d]).filter(Boolean);
+  const days = (l) => (l.match(/^[日月火水木金土]+(?= )/) || [''])[0];
+  const hrs = (p.hours || '').split(/\s+\/\s+/).filter(Boolean).map((l) => { const d = days(l), t = esc(d ? l.slice(d.length + 1) : l); return `<div class="${d.includes(now) ? 'now' : ''}">${d ? `<span>${d.length === 7 ? '毎日' : [...d].join('・')}</span>` : ''}${t}</div>`; }).join('');
+  const rows = [['営業時間', hrs], ['定休日', off.length && off.length < 7 ? off.join('・') : ''], ['場所', [esc(nearSpot(p, '')), esc(p.address || '')].filter(Boolean).join('<br>')]].filter((x) => x[1]);
+  return rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${p.checked_at ? `<p class="hint">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認。祝日や年末年始は変わることがあります</p>` : ''}` : '';
+}
 function openPlace(id) {
   const p = placeById(id); if (!p) return;
-  const vs = S.visits.filter((v) => v.place_id === id);
-  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${kindBadge(p)}${S.edit ? `<button class="badge pkb ${p.parking === 'no' ? 'nopark' : p.parking ? 'park' : 'plain'}" id="pkB" aria-expanded="false"><i class="ti ti-parking"></i>${p.parking ? PARK[p.parking] : '駐車場は？'}<i class="ti ti-pencil"></i></button>` : parkBadge(p)}${rates(p)}</div>${p.checked_at && (isGone(p) || p.hours) ? `<p class="small muted" style="margin:4px 0 0">${fmtDate(p.checked_at.slice(0, 10))} に Google で確認</p>` : ''}</div>
+  const vs = S.visits.filter((v) => v.place_id === id), ph = photoOf(p);
+  openSheet(`<div class="d-head"><div class="grow"><h2>${esc(p.name)}</h2><div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${stateBadge(p)}${kindBadge(p)}${S.edit ? `<button class="badge pkb ${p.parking === 'no' ? 'nopark' : p.parking ? 'park' : 'plain'}" id="pkB" aria-expanded="false"><i class="ti ti-parking"></i>${p.parking ? PARK[p.parking] : '駐車場は？'}<i class="ti ti-pencil"></i></button>` : parkBadge(p)}${rates(p)}</div></div>
       ${p.score != null ? `<div class="d-score"><div class="score">${p.score}<small>点</small></div></div>` : ''}${closeBtn}</div>
     ${S.edit ? `<div class="choice" id="pk" hidden>${Object.entries(PARK).map(([k, l]) => `<button data-v="${k}" class="${p.parking === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+    ${ph ? `<div class="d-pic"${pho(ph)}></div>${ph === p.photo_url && p.photo_by ? `<p class="hint cr">写真：${esc(p.photo_by)}（Google）</p>` : ''}` : ''}
+    ${about(p)}
     ${dirLinks(p)}
+    ${facts(p)}
     ${S.edit ? `<button class="btn primary block" id="went"><i class="ti ti-check"></i>${vs.length ? 'また行った' : '行った'}</button>
     <div class="field" style="margin-top:14px"><span>入れるリスト</span><div id="ls">${into(p)}</div>${p.guided ? `<p class="hint">お客様に${p.guided}回紹介しました</p>` : ''}</div>` : ''}
-    ${p.memo ? `<p>${esc(p.memo)}</p>` : ''}${p.hours ? `<p class="small muted">営業時間：${esc(p.hours)}</p>` : ''}
+    ${p.memo ? `<p>${esc(p.memo)}</p>` : ''}
     ${p.via || p.ref_url ? `<p class="small muted">${p.via ? esc(p.via) + ' の紹介 ' : ''}${/^https:\/\//.test(p.ref_url || '') ? `<a href="${esc(p.ref_url)}" target="_blank" rel="noopener">元の投稿</a>` : ''}</p>` : ''}
     ${vs.length ? `<h3 class="section-h">行った記録</h3>` : ''}
     ${vs.map((v) => `<div class="visit"><b>${fmtDate(v.visited_on)}</b>${v.score != null ? ` · ${v.score}点` : ''}${S.members[v.created_by] ? `<span class="small muted">（${esc(S.members[v.created_by])}）</span>` : ''}${v.comment ? `<div>${esc(v.comment)}</div>` : ''}${v.photos?.length ? `<div class="vpics">${v.photos.map((u) => `<div style="${bg(u)}"></div>`).join('')}</div>` : ''}</div>`).join('')}
-    ${S.edit ? '<button class="btn ghost block" id="del"><i class="ti ti-trash"></i>このお店を消す</button>' : ''}`);
+    <a class="btn ghost block" href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタでもっと写真を見る</a>
+    ${S.edit && (KEPT(p) || LISTED(p)) ? '<button class="btn ghost block" id="del"><i class="ti ti-trash"></i>このお店を消す</button>' : ''}`);
   if ($('#awB')) $('#awB').onclick = async () => { if (await locate()) openPlace(id); else toast('今いる場所を読めませんでした'); };
   if (!S.edit) return;
   $('#pkB').onclick = (e) => { const x = $('#pk'); x.hidden = !x.hidden; e.currentTarget.setAttribute('aria-expanded', !x.hidden); };
@@ -210,7 +223,7 @@ function openPlace(id) {
     const b = e.target.closest('button'); if (!b) return;
     try { await DB.savePlace({ parking: b.dataset.v }, id); await reload(); openPlace(id); } catch (x) { fail(x); }
   };
-  $('#del').onclick = (e) => {
+  if ($('#del')) $('#del').onclick = (e) => {
     const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.innerHTML = '記録ごと消えて戻せません。消しますか？'; return; }
     DB.delPlace(id).then(reload).then(() => { closeSheet(); toast('消しました'); }).catch(fail);
   };

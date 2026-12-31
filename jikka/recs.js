@@ -47,10 +47,10 @@ function recCard(p) {
   const ph = photoOf(p);
   if (R.done.has(p.id)) return `<article class="rec-done" data-r="${p.id}"><h4><i class="ti ti-circle-check-filled"></i>${esc(p.name)}</h4>${into(p)}</article>`;
   return `<article class="card rec sug" data-r="${p.id}"><span class="swipe-tag yes">行きたいリストへ</span><span class="swipe-tag no">見送る</span>
-      <div class="pic"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</div><div class="in"><h4>${esc(p.name)}</h4>
+      <div class="pic" data-open="${p.id}"${pho(ph)}>${phoIn(ph, 720, emoji(p.genre))}</div><div class="in"><h4 data-open="${p.id}">${esc(p.name)}</h4>
       <div class="d-meta">${p.genre ? `<span class="badge plain">${esc(p.genre)}</span>` : ''}${kindBadge(p)}${stateMark(p)}${rates(p)}</div>
       ${p.dish ? `<p style="margin:4px 0"><b>${esc(p.dish)}</b><span class="small muted"> が口コミで話題</span></p>` : ''}<p class="small muted">${esc(nearSpot(p, ''))}${ph && p.photo_by ? ` · 写真：${esc(p.photo_by)}（Google）` : ''}</p>${p.reason ? `<div class="reason">${esc(p.reason)}</div>` : ''}
-      <div class="row gap12 rec-links small"><a href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタで見る</a><a href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a></div>
+      <div class="row gap12 rec-links small"><a href="${instaUrl(p)}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram"></i>インスタで見る</a><button data-open="${p.id}"><i class="ti ti-list-details"></i>くわしく</button></div>
       ${S.edit ? `${into(p)}<div class="rec-sub"><button data-to="skipped">見送る</button><button data-to="went">もう行った</button></div>` : ''}</div></article>`;
 }
 function renderRecs() {
@@ -84,6 +84,7 @@ function decide(id, to) {
   if (to === 'want') return toggleList(id, 'want');
   put(id, { status: 'skipped' }); keepFull(); toast('見送りました', '元に戻す', () => { R.order.unshift(id); put(id, { status: 'new' }); }, 5000);
 }
+$('#view-recs').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b && Date.now() - R.swiped > 400) openPlace(b.dataset.open); });
 $('#view-recs').addEventListener('click', (e) => { const b = e.target.closest('[data-to]'); if (b && Date.now() - R.swiped > 400) decide(b.closest('[data-r]').dataset.r, b.dataset.to); });
 (() => {
   const v = $('#view-recs'); let c = null, x0 = 0, y0 = 0, dx = 0, mode = '';

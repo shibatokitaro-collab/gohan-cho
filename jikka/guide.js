@@ -120,8 +120,8 @@ function sugCard(p) {   // 「くわしく」の中。写真と地図のQRは �
   const u = untilOf(p);
   return `<article class="sug"><div class="in"><h4>${esc(p.name)}</h4>
     <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}${LISTED(p) ? '<span class="badge gd">お客様向けリスト</span>' : '<span class="badge plain">おすすめ</span>'}${kindBadge(p)}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
-    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(walkOf(p))}</p>
-    <div class="acts two"><a class="btn line" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a>${telOf(p) ? `<a class="btn line" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>紹介した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>` : ''}</div></article>`;
+    ${about({ ...p, reason: '' }) || `<p>${esc(p.genre || '')}</p>`}<p class="small muted">${esc(walkOf(p))}</p>
+    <div class="acts two"><a class="btn line" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>地図</a>${telOf(p) ? `<a class="btn line" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>${facts(p)}${S.edit ? `<div class="fb"><button data-fb="took" data-id="${p.id}"><i class="ti ti-check"></i>紹介した${p.guided ? `（${p.guided}回）` : ''}</button><button data-fb="no" data-id="${p.id}">出さない</button></div>` : ''}</div></article>`;
 }
 // 紹介したことを覚える。紹介したお店は お客様向けリストに入り、次から上に出る
 function feedback(p, how) {
