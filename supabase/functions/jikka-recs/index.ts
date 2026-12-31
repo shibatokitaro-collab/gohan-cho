@@ -6,6 +6,7 @@
 // ・look ：お店を追加した直後に、その1軒の営業時間・電話・評価を調べる（帖に書けるメンバーだけ）
 // ・menu ：お店をひらいたときに、予算の目安と 口コミに出てくる料理を1回だけ調べて残す（帖に書けるメンバーだけ）
 //   あわせて 食べログのお店のページから「百名店」に選ばれた年を読む（daily も1日30軒ずつ。90日ごとに見直す）
+// ・photos：写真がまだないお店の写真を 裏でそろえる（5分ごとの予約実行だけ。1軒1枚）
 // ・invite：お父さん・お母さん用のリンクを作る／作り直す／やめる（ふたりだけ）
 // ・enter ：リンクの鍵を確かめて、その人のログインを裏で済ませる
 // 鍵は Supabase の Secrets：GOOGLE_PLACES_KEY / GEMINI_API_KEY（おみせ帖と共通）
@@ -29,6 +30,7 @@ const STOCK = 14, DAILY = 3;
 const CHECK = 12;       // 1日に確かめる軒数
 const LOOKS = 60;       // 追加した直後に調べる分も合わせて 1日に60軒まで
 const MENUS = 300;      // メニューを調べるのは ひと月に300軒まで（口コミを読む分。Google の無料の枠を使い切らないための歯止め）
+const SHOTS = 800, SHOT_RUN = 30;   // 裏でそろえる写真は ひと月に800枚まで・1回に30軒
 const KEEP_DAYS = 30;   // 見ないまま30日たったら お客様用の候補へ移す
 
 const AREAS: Record<string, { lat: number; lng: number; r: number }> = {
@@ -207,6 +209,31 @@ async function check(book: string, only = '') {
   const out: Record<string, number> = {};
   for (const r of res) { const k = r.status === 'fulfilled' ? r.value : '失敗'; out[k] = (out[k] ?? 0) + 1; if (r.status === 'rejected') console.error('check', String((r.reason as Error).message)); }
   return out;
+}
+
+// 写真がまだないお店に Google のいちばん上の写真を1枚入れる。料理かどうかは見ない（photo_food は null のまま）
+async function shots() {
+  const month = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7) + '-01T00:00:00+09:00';
+  const used = (await db('book_places?select=id&photo_at=gte.' + encodeURIComponent(month) + '&limit=' + SHOTS)).length, n = Math.min(SHOT_RUN, SHOTS - used);
+  if (n <= 0) return { done: 0, full: true };
+  const xs = await db('book_places?select=id,place_id&photo_url=is.null&photo_at=is.null&photo_food=is.null&place_id=not.is.null&status=neq.skipped&order=created_at.desc,id&limit=' + n);
+  let done = 0, stop = false;
+  const ask = async (path: string, mask = '') => {
+    const r = await fetchT('https://places.googleapis.com/v1/' + path, { headers: { 'X-Goog-Api-Key': PLACES_KEY, ...(mask ? { 'X-Goog-FieldMask': mask } : {}) } });
+    if (r.ok) return await r.json();
+    if (r.status === 400 || r.status === 404) return null;   // 番号が古い：このお店はあきらめて次へ
+    stop = true; throw new Error('places ' + r.status);      // 混雑・上限：この回はやめて また次に
+  };
+  const one = async (p: any) => {
+    const ph = (await ask('places/' + encodeURIComponent(p.place_id), 'photos'))?.photos?.[0];
+    const url = ph ? (await ask(ph.name + '/media?maxWidthPx=800&skipHttpRedirect=true'))?.photoUri : null;
+    await db('book_places?id=eq.' + p.id, { method: 'PATCH', body: JSON.stringify({ photo_at: new Date().toISOString() }) });
+    // そのあいだに だれかが写真を入れていたら 上書きしない
+    if (url) { await db('book_places?photo_url=is.null&id=eq.' + p.id, { method: 'PATCH', body: JSON.stringify({ photo_url: url, photo_by: ph.authorAttributions?.[0]?.displayName ?? null }) }); done++; }
+  };
+  const work = async () => { while (xs.length && !stop) { const p = xs.shift(); try { await one(p); } catch (e) { console.error('shots', String((e as Error).message)); } } };
+  await Promise.all(Array.from({ length: 5 }, work));
+  return { done, stop };
 }
 
 // 知る人ぞ知る（評価が高く 口コミが少ない）／京都の定番（口コミがとても多い）
@@ -485,6 +512,11 @@ Deno.serve(async (req) => {
       const out: Record<string, number> = {};
       for (const { id } of await db('books?select=id&recs_on=is.true')) out[id] = await guide(id, b, true);
       return json({ made: out });
+    }
+    if (b.action === 'photos') {
+      const key = (await db('app_secrets?select=value&name=eq.jikka-cron'))?.[0]?.value;
+      if (!key || req.headers.get('x-cron-key') !== key) return json({ error: '使えません' }, 403);
+      return json(await shots());
     }
     if (b.action === 'enter') return await enter(String(b.key ?? ''));
     if (b.action === 'watch') return await watch(b);

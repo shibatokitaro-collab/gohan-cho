@@ -102,14 +102,15 @@ $('#view-recs').addEventListener('click', (e) => { const b = e.target.closest('[
   v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
 })();
 
-// 届いたお店の写真を 料理の写真に取りかえる（ひらくたびに4軒まで。find-place の photo を使う）
+// 届いたおすすめの写真を 料理の写真に取りかえる（ひらくたびに4軒まで。find-place の photo を使う）
+// 自分たちのお店の写真は サーバーが裏でそろえる（jikka-recs の photos）。ここでは いま画面に出ていて まだない分だけ
 let filling = false;
 async function fillFood(first = []) {   // first：いま画面に出ているお店を先に
   if (DEMO || filling || !S.edit) return; filling = true;
   try {
     let done = 0;
     // AI が混んでいるときは 仮の1枚を入れて また今度選び直す
-    for (const p of S.places.filter((x) => x.photo_food == null && x.lat != null && x.status !== 'skipped').sort((a, b) => first.includes(b.id) - first.includes(a.id) || !!a.photo_url - !!b.photo_url || KEPT(b) - KEPT(a)).slice(0, Math.max(4, first.length))) {
+    for (const p of S.places.filter((x) => x.photo_food == null && x.lat != null && x.status !== 'skipped' && (x.photo_url ? x.status === 'new' : !x.photo_at && (!x.place_id || first.includes(x.id)))).sort((a, b) => first.includes(b.id) - first.includes(a.id) || !!a.photo_url - !!b.photo_url || KEPT(b) - KEPT(a)).slice(0, Math.max(4, first.length))) {
       try { const f = await DB.find({ action: 'photo', name: p.name, lat: p.lat, lng: p.lng }); if (f.url && f.food == null) { if (!p.photo_url) { await DB.savePlace({ photo_url: f.url, photo_by: f.by || null }, p.id); done++; } continue; }
         await DB.savePlace({ photo_food: !!f.food, ...(f.url ? { photo_url: f.url, photo_by: f.by || null } : {}), ...(!f.food && p.status === 'new' ? { status: 'pool' } : {}) }, p.id); done++; } catch (e) { console.warn('photo', e); }
     }
