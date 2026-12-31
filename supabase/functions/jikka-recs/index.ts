@@ -241,16 +241,17 @@ async function make(book: string, batch: string, area = '', genre = '') {
 // ご案内：行き先（または今いる場所）のまわりで、いま開いているお店を足す。待たせないように 選ぶのは評価の順
 const CHAIN = /一蘭|丸亀製麺|スターバックス|ドトール|タリーズ|コメダ|スシロー|くら寿司|はま寿司|かっぱ寿司|サイゼリヤ|ガスト|ジョイフル|吉野家|すき家|松屋|なか卯|マクドナルド|ミスタードーナツ/;
 const NOTFOOD = /食料品|食品|スーパー|市場|卸|土産|酒屋|専門店街|ショッピング/;
-async function guide(book: string, b: any) {
+// near：行き先から歩ける 1.2km だけを探す（まとめて集めるとき用。いま開いているかは問わない）
+async function guide(book: string, b: any, near = false) {
   const lat = Number(b.lat), lng = Number(b.lng);
-  const A = AREAS[String(b.area ?? '')] ?? (lat > 34.85 && lat < 35.15 && lng > 135.6 && lng < 135.88 ? { lat, lng, r: 1800 } : null);
+  const A = (near ? null : AREAS[String(b.area ?? '')]) ?? (lat > 34.85 && lat < 35.15 && lng > 135.6 && lng < 135.88 ? { lat, lng, r: near ? 750 : 1800 } : null);
   if (!A) return 0;   // 京都のまわりだけ
   const month = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7) + '-01T00:00:00+09:00';
   const done = await db('book_places?select=created_at,book_id&batch=eq.guide&created_at=gte.' + encodeURIComponent(month));
   if (done.length >= GUIDE.month || done.filter((x: any) => x.book_id === book && Date.parse(x.created_at) >= Date.parse(dayStart())).length >= GUIDE.day) return 0;
   const known = new Set((await db('book_places?select=name&book_id=eq.' + book)).map((p: any) => norm(p.name)));
   const gs = GENRES.includes(b.genre) ? [b.genre as string] : [...shuffle(KYO).slice(0, 2), ...shuffle(COMMON).slice(0, 2)];
-  const found = await Promise.allSettled(gs.map(async (g) => ({ g, res: await search('京都 ' + g.replace('・', ' '), A, true) })));
+  const found = await Promise.allSettled(gs.map(async (g) => ({ g, res: await search('京都 ' + g.replace('・', ' '), A, !near) })));
   if (found.every((f) => f.status === 'rejected')) throw new Error('いまお店を探せません');
   const seen = new Set<string>(), piles = found.map((f) => (f.status !== 'fulfilled' ? [] : f.value.res.filter((p: any) => {
     const n = p.displayName?.text ?? '', x = p.location;
@@ -345,6 +346,13 @@ Deno.serve(async (req) => {
         } catch (e) { console.error('daily', id, String((e as Error).message)); }
       }
       return json({ made: out, checked });
+    }
+    if (b.action === 'near') {   // 候補の少ない行き先のお店を まとめて集める（毎朝の分と同じ鍵が必要。上限は guide と同じ）
+      const key = (await db('app_secrets?select=value&name=eq.jikka-cron'))?.[0]?.value;
+      if (!key || req.headers.get('x-cron-key') !== key) return json({ error: '使えません' }, 403);
+      const out: Record<string, number> = {};
+      for (const { id } of await db('books?select=id&recs_on=is.true')) out[id] = await guide(id, b, true);
+      return json({ made: out });
     }
     if (b.action === 'enter') return await enter(String(b.key ?? ''));
     if (b.action === 'invite') return (await isDuo(req)) ? await invite(b) : json({ error: 'この機能は使えません' }, 403);
