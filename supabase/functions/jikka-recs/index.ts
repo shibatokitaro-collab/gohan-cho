@@ -3,6 +3,8 @@
 // ・auto ：画面で在庫が減ったときに うしろで足す（1日3回まで）
 // ・more ：「もっと探す」（帖に書けるメンバーだけ。1日6回まで）
 // ・look ：お店を追加した直後に、その1軒の営業時間・電話・評価を調べる（帖に書けるメンバーだけ）
+// ・invite：お父さん・お母さん用のリンクを作る／作り直す／やめる（ふたりだけ）
+// ・enter ：リンクの鍵を確かめて、その人のログインを裏で済ませる
 // 鍵は Supabase の Secrets：GOOGLE_PLACES_KEY / GEMINI_API_KEY（おみせ帖と共通）
 
 const CORS = {
@@ -35,7 +37,7 @@ const GENRES = [...KYO, ...COMMON, '居酒屋', '中華', 'イタリアン', '�
 
 const fetchT = (url: string, init: RequestInit = {}, ms = 10000) => fetch(url, { ...init, signal: AbortSignal.timeout(ms) });   // 時間切れを必ず付ける
 async function db(path: string, init: RequestInit = {}) {
-  const r = await fetchT(SB_URL + '/rest/v1/' + path, { ...init, headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' } });
+  const r = await fetchT(SB_URL + '/rest/v1/' + path, { ...init, headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation', ...(init.headers ?? {}) } });
   const t = await r.text(); if (!r.ok) throw new Error('db ' + r.status + ' ' + t.slice(0, 200));
   return t ? JSON.parse(t) : null;
 }
@@ -211,6 +213,44 @@ async function canEdit(req: Request, book: string) {
   return w.ok && (await w.json()) === 'edit';
 }
 
+const auth = async (path: string, body: unknown) => {
+  const r = await fetchT(SB_URL + '/auth/v1/' + path, { method: 'POST', headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error('auth ' + r.status + ' ' + String(d.msg ?? d.message ?? '').slice(0, 120)); return d;
+};
+const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, '0')).join('');
+async function isDuo(req: Request) {
+  const r = await fetchT(SB_URL + '/rest/v1/rpc/is_duo', { method: 'POST', body: '{}', headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '', 'Content-Type': 'application/json' } });
+  return r.ok && (await r.json()) === true;
+}
+const LABELS = ['お父さん', 'お母さん'];
+async function invite(b: any) {
+  const label = String(b.label ?? ''); if (!LABELS.includes(label)) return json({ error: 'だれ用か分かりません' }, 400);
+  const book = (await db('books?select=id&name=eq.' + encodeURIComponent('実家')))[0]?.id; if (!book) return json({ error: '実家の帖がありません' }, 404);
+  const at = 'book_links?book_id=eq.' + book + '&label=eq.' + encodeURIComponent(label), old = (await db(at + '&select=user_id'))[0];
+  const kick = (u: string) => db('rpc/jikka_kick', { method: 'POST', body: JSON.stringify({ u }) });
+  if (b.stop) {
+    if (old) { await db('book_members?book_id=eq.' + book + '&user_id=eq.' + old.user_id, { method: 'DELETE' }); await db(at, { method: 'PATCH', body: JSON.stringify({ token: null, used_at: null }) }); await kick(old.user_id); }
+    return json({ ok: true });
+  }
+  const token = hex(32);
+  if (old) { await db(at, { method: 'PATCH', body: JSON.stringify({ token, used_at: null }) }); await kick(old.user_id); }
+  // メールは送られない。受け取れない形の住所にして、メールでの入り直しにも使えないようにする
+  const user = old?.user_id ?? (await auth('admin/users', { email: 'jikka-' + hex(10) + '@example.invalid', email_confirm: true })).id;
+  if (!user) throw new Error('user');
+  if (!old) await db('book_links', { method: 'POST', body: JSON.stringify({ book_id: book, label, user_id: user, token }) });
+  await db('book_members?on_conflict=book_id,user_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ book_id: book, user_id: user, label, can_edit: true }) });
+  return json({ token });
+}
+async function enter(key: string) {
+  const l = /^[0-9a-f]{64}$/.test(key) ? (await db('book_links?select=user_id&token=eq.' + key))[0] : null;
+  if (!l) return json({ error: 'リンクが使えません' }, 403);
+  const u = await fetchT(SB_URL + '/auth/v1/admin/users/' + l.user_id, { headers: { apikey: SB_KEY, authorization: 'Bearer ' + SB_KEY } });
+  const email = u.ok ? (await u.json()).email : ''; if (!/^jikka-[0-9a-f]+@example\.invalid$/.test(email ?? '')) return json({ error: 'リンクが使えません' }, 403);   // このリンク用に作ったログイン以外には 絶対に入れない
+  const g = await auth('admin/generate_link', { type: 'magiclink', email });
+  await db('book_links?token=eq.' + key, { method: 'PATCH', body: JSON.stringify({ used_at: new Date().toISOString() }) });
+  return json({ token_hash: g.hashed_token ?? g.properties?.hashed_token });
+}
+
 class Limit extends Error {}
 
 Deno.serve(async (req) => {
@@ -235,6 +275,8 @@ Deno.serve(async (req) => {
       }
       return json({ made: out, checked });
     }
+    if (b.action === 'enter') return await enter(String(b.key ?? ''));
+    if (b.action === 'invite') return (await isDuo(req)) ? await invite(b) : json({ error: 'この機能は使えません' }, 403);
     if (b.action === 'look') {
       const id = String(b.place ?? ''), p = /^[0-9a-f-]{36}$/.test(id) ? (await db('book_places?select=book_id&id=eq.' + id))[0] : null;
       if (!p || !(await canEdit(req, p.book_id))) return json({ error: 'この帖では使えません' }, 403);
@@ -254,6 +296,6 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof Limit) return json({ error: e.message }, 429);
     console.error(String((e as Error).message));
-    return json({ error: '探せませんでした。少しあとでもう一度どうぞ' }, 500);
+    return json({ error: 'うまくいきませんでした。少しあとでもう一度どうぞ' }, 500);
   }
 });

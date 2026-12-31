@@ -101,7 +101,7 @@ const Drive = {
     this.rec.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
       this.log('エラー：' + e.error);
-      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) { this.on = false; this.release(); this.paint('マイクを使えません', 'iPhoneの設定で、マイクと音声認識を許可してください。'); } else this.fails++;
+      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) { this.on = false; this.release(); this.paint('マイクを使えません', navigator.standalone ? 'iPhoneの設定で、マイクと音声認識を許可してください。それでも使えないときは、送られてきたリンクを Safari でひらいてください。' : 'iPhoneの設定で、マイクと音声認識を許可してください。'); } else this.fails++;
     };
     this.rec.onend = () => { if (this.on && !this.talking) setTimeout(() => this.listen(), 300); };
     this.touch();

@@ -5,7 +5,15 @@
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const cfg = window.GOHAN_CONFIG;
-const sb = DEMO ? null : supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+// お父さん・お母さん用のリンク（#k=鍵）。鍵は URL に残しておく：ホーム画面のアイコンから開いたときも、控えが消えたときも、開くだけで入り直せる
+const LINK = DEMO ? '' : (location.hash.match(/k=([0-9a-f]{64})/) || [])[1] || '';
+// リンクのときは控えの置き場所を分ける。ふたりの端末でためしに開いても、ふたりのログインを上書きしない
+const sb = DEMO ? null : supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, LINK ? { auth: { storageKey: 'jikka-' + LINK.slice(0, 12), detectSessionInUrl: false } } : {});
+async function enterByLink() {
+  const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'enter', key: LINK } });
+  if (error) { const e = new Error(error.context?.status === 403 ? 'dead' : 'net'); throw e; }
+  const r = await sb.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' }); if (r.error) throw r.error;
+}
 
 const GENRES = [
   { k: 'おばんざい', e: '🍲', kyo: true, re: /おばんざい|お番菜|家庭料理/ },

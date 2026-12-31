@@ -33,17 +33,38 @@ async function begin() {
   $('#login').hidden = true; $('#app').hidden = false; $('#demoBar').hidden = !DEMO;
   try { await reload(); } catch (e) {
     console.error(e);
+    if (LINK) { const net = !navigator.onLine || /fetch|network|load failed/i.test(e.message || ''); if (!net) await sb.auth.signOut({ scope: 'local' }).catch(() => {}); return linkTrouble(!net); }
     $('#list').innerHTML = `<div class="empty"><i class="ti ti-lock"></i>この帖をひらけませんでした。<br>${esc(e.message || '')}</div>`; return;
   }
-  $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit;
-  const pid = new URLSearchParams(location.search).get('p'); if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname); }   // おみせ帖の地図から来たとき
+  $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit; homeTip();
+  const pid = new URLSearchParams(location.search).get('p'); if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname + location.hash); }   // おみせ帖の地図から来たとき
   checkPhotos().then(() => Promise.all([fillFood(), fillTabelog()])).then(keepFull);
   await MapKit.ready;
+}
+function linkTrouble(dead) {
+  $('#addBtn').hidden = true;
+  $('#list').innerHTML = `<div class="empty"><i class="ti ti-${dead ? 'link-off' : 'wifi-off'}"></i>${dead ? 'このリンクは使えなくなりました。<br>新しいリンクを送ってもらってください' : 'ひらけませんでした。<br>電波のよいところで、もう一度どうぞ'}<br><button class="btn line" id="lkR" style="margin-top:14px">もう一度ひらく</button></div>`;
+  $('#lkR').onclick = () => location.reload();
+}
+// ホーム画面に置くとアプリのように使える。Safari で開いているあいだだけ案内を出す
+function homeTip() {
+  const seen = 'jikka-tip', alone = navigator.standalone || matchMedia('(display-mode: standalone)').matches, inLine = / Line\//i.test(navigator.userAgent);
+  if (!LINK || alone || (!inLine && localStorage.getItem(seen))) return;
+  const d = document.createElement('div'); d.className = 'home-tip';
+  d.innerHTML = inLine ? '<b>Safari でひらくと、ホーム画面に置けます</b><p>画面のメニューから「ブラウザで開く」を押してください。</p>'
+    : '<b>ホーム画面に置くと、次からすぐひらけます</b><p>1. 共有ボタン（四角に上向きの矢印）を押す<br>2.「ホーム画面に追加」を選ぶ<br>3.「追加」を押す</p><button class="btn soft sm">とじる</button>';
+  $('#demoBar').after(d);
+  const b = $('button', d); if (b) b.onclick = () => { localStorage.setItem(seen, '1'); d.remove(); };
 }
 async function init() {
   if (DEMO) return begin();
   const { data } = await sb.auth.getSession();
   if (data.session) return begin();
+  if (LINK) {
+    $('#app').hidden = false; $('#list').innerHTML = '<div class="empty"><i class="ti ti-loader-2 spin"></i>ひらいています</div>';
+    try { await enterByLink(); } catch (e) { console.error(e); return linkTrouble(e.message === 'dead'); }
+    return begin();
+  }
   $('#login').hidden = false;
 }
 $('#loginForm').onsubmit = async (e) => {
@@ -306,7 +327,7 @@ async function fromPhotos(files) {
 $('#setBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>設定</h2>${closeBtn}</div><div class="form">
     ${S.edit ? `<button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
-    ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
+    ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit && !LINK ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
   if ($('#sH')) $('#sH').onclick = async () => { const h = await locate(); if (!h) return toast('今いる場所を読めませんでした'); try { await DB.setHome(h); await reload(); closeSheet(); toast('家の場所を決めました'); } catch (x) { fail(x); } };
   if ($('#sR')) $('#sR').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
   if ($('#sO')) $('#sO').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
