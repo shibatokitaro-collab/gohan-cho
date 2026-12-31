@@ -107,6 +107,7 @@ create table if not exists public.book_places (
 alter table public.book_places add column if not exists place_id text;           -- Google のお店の番号
 alter table public.book_places add column if not exists biz text check (biz in ('open','temp','closed'));   -- temp：しばらく休業 closed：閉店
 alter table public.book_places add column if not exists checked_at timestamptz;
+alter table public.book_places add column if not exists phone text;
 create table if not exists public.book_visits (
   id uuid primary key default gen_random_uuid(),
   book_id uuid not null,

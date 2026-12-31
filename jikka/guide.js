@@ -50,7 +50,7 @@ function sugCard(p) {
   const ph = photoOf(p), u = untilOf(p);
   return `<article class="sug"><div class="pic" style="${ph ? bg(ph) : ''}">${ph ? '' : emoji(p.genre)}</div><div class="in"><h4>${esc(p.name)}</h4>
     <div class="d-meta">${p.status === 'went' ? `<span class="badge went">家族が行った店${p.score != null ? ` ${p.score}点` : ''}</span>` : ''}<span class="badge ${u ? 'open' : 'plain'}">${u ? `${u}まで営業予定` : openState(p)?.open ? '営業予定' : '営業時間は未確認'}</span>${p.reserve ? '<span class="badge plain">要予約</span>' : ''}${rates(p)}</div>
-    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(nearSpot(p, G.area))}</p>
+    <p class="pitch">${esc(p.pitch || p.genre || '')}</p><p class="small muted">${esc(nearSpot(p, G.area))}${telOf(p) ? ` · <a href="${telOf(p)}"><i class="ti ti-phone"></i>${esc(p.phone)}</a>` : ''}</p>
     <div class="acts"><button class="btn primary" data-show="${p.id}">見せる</button>${S.edit && !KEPT(p) ? `<button class="btn line" data-want="${p.id}">行きたい</button>` : `<button class="btn line" disabled>${p.status === 'went' ? '行った' : '追加済み'}</button>`}<a class="btn line" style="text-decoration:none" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener">地図</a></div></div></article>`;
 }
 async function addWant(p) { if (KEPT(p) || !S.edit) return; try { await DB.savePlace({ status: 'want' }, p.id); await reload(); toast('自分たちの「行きたい」に入れました'); } catch (e) { fail(e); } }

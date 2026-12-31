@@ -35,7 +35,8 @@ async function begin() {
     console.error(e);
     $('#list').innerHTML = `<div class="empty"><i class="ti ti-lock"></i>この帖をひらけませんでした。<br>${esc(e.message || '')}</div>`; return;
   }
-  $('#addBtn').hidden = !S.edit;
+  $('#addBtn').hidden = !S.edit; $('#toApp').hidden = S.edit;
+  const pid = new URLSearchParams(location.search).get('p'); if (pid) { openPlace(pid); history.replaceState(null, '', location.pathname); }   // おみせ帖の地図から来たとき
   checkPhotos().then(() => Promise.all([fillFood(), fillTabelog()])).then(keepFull);
   await MapKit.ready;
 }
@@ -111,7 +112,7 @@ $('#list').onclick = (e) => { const c = e.target.closest('[data-id]'); if (c) op
 const dirLinks = (p) => {
   const to = p.lat != null ? `${p.lat},${p.lng}` : encodeURIComponent(p.name), u = (m) => `https://www.google.com/maps/dir/?api=1&destination=${to}&travelmode=${m}`;
   return `<div class="gm-row"><a class="gm-btn" href="${u('bicycling')}" target="_blank" rel="noopener"><i class="ti ti-bike"></i>自転車で</a><a class="gm-btn" href="${u('driving')}" target="_blank" rel="noopener"><i class="ti ti-car"></i>車で</a>
-    <a class="gm-btn" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>お店のページ</a></div>`;
+    <a class="gm-btn" href="${esc(gmapsLinks(p).page)}" target="_blank" rel="noopener"><i class="ti ti-map-pin"></i>お店のページ</a>${telOf(p) ? `<a class="gm-btn" href="${telOf(p)}"><i class="ti ti-phone"></i>電話</a>` : ''}</div>`;
 };
 function openPlace(id) {
   const p = placeById(id); if (!p) return;
@@ -219,9 +220,10 @@ const same = (s) => S.places.find((p) => p.name === s.name && (p.lat == null || 
 async function enrich(id, s) {
   if (DEMO || s.lat == null) return;
   try {
-    const [h, f] = await Promise.all([s.id ? DB.find({ action: 'hours', id: s.id }).catch(() => ({})) : {}, DB.find({ action: 'photo', name: s.name, lat: s.lat, lng: s.lng }).catch(() => ({}))]);
-    const row = { ...(h.hours ? { hours: h.hours, closed_days: h.closed_days || [] } : {}), ...(f.url ? { photo_url: f.url, photo_by: f.by || null, photo_food: f.food ?? null } : {}) };
-    if (Object.keys(row).length) { await DB.savePlace(row, id); await reload(); }
+    const [, f] = await Promise.all([DB.look(id).catch((e) => console.warn('look', e)), DB.find({ action: 'photo', name: s.name, lat: s.lat, lng: s.lng }).catch(() => ({}))]);
+    const row = { ...(f.url ? { photo_url: f.url, photo_by: f.by || null, photo_food: f.food ?? null } : {}) };
+    if (Object.keys(row).length) await DB.savePlace(row, id);
+    await reload();
   } catch (e) { console.warn('enrich', e); }
 }
 async function addPlace(s, row) { const id = await DB.savePlace({ ...shopRow(s), ...row }); enrich(id, s); return id; }
@@ -304,7 +306,7 @@ async function fromPhotos(files) {
 $('#setBtn').onclick = () => {
   openSheet(`<div class="sheet-title"><h2>設定</h2>${closeBtn}</div><div class="form">
     ${S.edit ? `<button class="btn line block" id="sH"><i class="ti ti-home"></i>${S.home ? '家の場所を、今いる場所に変える' : '今いる場所を家にする'}</button><p class="hint">自転車・車で近い順に並べるときに使います。この帖を見られる家族には見えます。</p>` : '<p class="muted">この帖は見るだけです。</p>'}
-    ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : '<button class="btn ghost block" id="sO">ログアウト</button>'}</div>`);
+    ${DEMO ? '<button class="btn ghost block" id="sR">見本を最初の状態に戻す</button>' : S.edit ? '<button class="btn ghost block" id="sO">ログアウト</button>' : ''}</div>`);
   if ($('#sH')) $('#sH').onclick = async () => { const h = await locate(); if (!h) return toast('今いる場所を読めませんでした'); try { await DB.setHome(h); await reload(); closeSheet(); toast('家の場所を決めました'); } catch (x) { fail(x); } };
   if ($('#sR')) $('#sR').onclick = () => { localStorage.removeItem(KEY); location.reload(); };
   if ($('#sO')) $('#sO').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };

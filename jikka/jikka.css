@@ -68,3 +68,4 @@
 .badge.gone{background:#F3D9D6;color:#8C2B21}
 .pcard.is-gone .thumb{filter:grayscale(1);opacity:.6}
 .pcard.is-gone .name{color:var(--ink2)}
+#ride button,#state button{padding-left:10px;padding-right:10px}

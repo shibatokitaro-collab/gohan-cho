@@ -380,3 +380,7 @@ i.home{background:var(--green)} i.out{background:var(--coral)}
 .offline[hidden]{display:none}
 .badge.open{background:var(--green-soft);color:var(--green-ink)}
 .map-off{height:100%;margin:0;display:grid;place-items:center;color:var(--muted);font-size:14px}
+.pin.jikka{background:#76509E}
+.jikka-c{color:#76509E}
+.map-chips.second{top:64px}
+.map-chips[hidden]{display:none}

@@ -9,14 +9,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="おみせ帖">
-<link rel="apple-touch-icon" href="../icons/icon-180.png?v=202612311500">
+<link rel="apple-touch-icon" href="../icons/icon-180.png?v=202612311700">
 <link rel="icon" href="../icons/icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-<link rel="stylesheet" href="../styles.css?v=202612311500">
-<link rel="stylesheet" href="jikka.css?v=202612311500">
+<link rel="stylesheet" href="../styles.css?v=202612311700">
+<link rel="stylesheet" href="jikka.css?v=202612311700">
 </head>
 <body class="jikka">
 
@@ -34,7 +34,7 @@
 </section>
 
 <div id="app" hidden>
-  <header class="topbar"><h1 class="brand">おみせ帖</h1><button class="icon-btn" id="setBtn" aria-label="設定"><i class="ti ti-settings"></i></button></header>
+  <header class="topbar"><h1 class="brand">おみせ帖</h1><a class="btn soft sm" id="toApp" href="../" hidden><i class="ti ti-arrow-back-up"></i>ふたりの帖へ</a><button class="icon-btn" id="setBtn" aria-label="設定"><i class="ti ti-settings"></i></button></header>
   <p class="demo-bar" id="demoBar" hidden>お試し版です。お店はすべて架空の見本です</p>
   <main>
     <section class="view" id="view-list">
@@ -43,7 +43,7 @@
         <div class="row gap8 wrap">
           <div class="seg" id="filter"><button class="on" data-v="all">すべて</button><button data-v="want">行きたい</button><button data-v="went">行った</button></div>
           <div class="seg" id="ride"><button data-v="bike"><i class="ti ti-bike"></i>自転車</button><button data-v="car"><i class="ti ti-car"></i>車</button></div>
-          <div class="seg" id="state"><button data-v="off">今日休み <b></b></button><button data-v="gone">閉店・休業 <b></b></button></div>
+          <div class="seg" id="state"><button data-v="off">今日休み <b></b></button><button data-v="gone">閉店 <b></b></button></div>
         </div>
         <p class="hint" id="rideNote" hidden></p>
       </div>
@@ -72,14 +72,14 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../config.js?v=202612311500"></script>
+<script src="../config.js?v=202612311700"></script>
 <script>if (location.hostname === 'localhost') window.GOHAN_CONFIG.googleMapsKey = '';   // 手元では Google の鍵が使えないので OpenStreetMap</script>
-<script src="../map.js?v=202612311500"></script>
-<script src="../shop.js?v=202612311500"></script>
-<script src="exif.js?v=202612311500"></script>
-<script src="data.js?v=202612311500"></script>
-<script src="app.js?v=202612311500"></script>
-<script src="recs.js?v=202612311500"></script>
-<script src="guide.js?v=202612311500"></script>
+<script src="../map.js?v=202612311700"></script>
+<script src="../shop.js?v=202612311700"></script>
+<script src="exif.js?v=202612311700"></script>
+<script src="data.js?v=202612311700"></script>
+<script src="app.js?v=202612311700"></script>
+<script src="recs.js?v=202612311700"></script>
+<script src="guide.js?v=202612311700"></script>
 </body>
 </html>

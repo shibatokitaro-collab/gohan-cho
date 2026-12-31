@@ -2,6 +2,7 @@
 // ・daily：毎朝、閉店していないかを少しずつ確かめ、在庫が減っていたら足す（予約実行だけ。x-cron-key を確かめる）
 // ・auto ：画面で在庫が減ったときに うしろで足す（1日3回まで）
 // ・more ：「もっと探す」（帖に書けるメンバーだけ。1日6回まで）
+// ・look ：お店を追加した直後に、その1軒の営業時間・電話・評価を調べる（帖に書けるメンバーだけ）
 // 鍵は Supabase の Secrets：GOOGLE_PLACES_KEY / GEMINI_API_KEY（おみせ帖と共通）
 
 const CORS = {
@@ -20,6 +21,7 @@ const MONTH_MAX = 200;  // ひと月に集める数（Google の写真は1軒4�
 const PILE = 20;        // 見ていないおすすめが これだけあれば 自動では足さない（画面に出すのは10軒。残りは在庫）
 const STOCK = 14, DAILY = 3;
 const CHECK = 12;       // 1日に確かめる軒数
+const LOOKS = 60;       // 追加した直後に調べる分も合わせて 1日に60軒まで
 const KEEP_DAYS = 30;   // 見ないまま30日たったら お客様用の候補へ移す
 
 const AREAS: Record<string, { lat: number; lng: number; r: number }> = {
@@ -61,7 +63,7 @@ async function search(q: string, a: { lat: number; lng: number; r: number }) {
   const r = await fetchT('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
-      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.regularOpeningHours.periods,places.photos,places.reviews.text' },
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.primaryTypeDisplayName,places.businessStatus,places.rating,places.userRatingCount,places.regularOpeningHours.periods,places.photos,places.reviews.text,places.nationalPhoneNumber' },
     body: JSON.stringify({ textQuery: q, languageCode: 'ja', regionCode: 'JP', pageSize: 20, locationBias: { circle: { center: { latitude: a.lat, longitude: a.lng }, radius: a.r } } }),
   });
   if (!r.ok) throw new Error('places ' + r.status);
@@ -104,12 +106,12 @@ async function gemini(models: string[], parts: unknown[], schema: unknown, tempe
 
 // 閉店・休業と営業時間を Google で確かめ直す。行きたい・行ったお店は7日ごと、候補とおすすめは21日ごと
 const BIZ: Record<string, string> = { OPERATIONAL: 'open', CLOSED_TEMPORARILY: 'temp', CLOSED_PERMANENTLY: 'closed' };
-async function check(book: string) {
+async function check(book: string, only = '') {
   const old = (d: number) => encodeURIComponent(new Date(Date.now() - d * 864e5).toISOString());
   const pick = (st: string, d: number, n: number) => db('book_places?select=id,name,lat,lng,status,place_id&book_id=eq.' + book + '&status=in.(' + st + ')&or=(checked_at.is.null,checked_at.lt.' + old(d) + ')&order=checked_at.asc.nullsfirst&limit=' + n);
-  const xs = await pick('want,went', 7, CHECK);
-  if (xs.length < CHECK) xs.push(...await pick('new,pool', 21, CHECK - xs.length));
-  const F = ['id', 'businessStatus', 'regularOpeningHours.periods'];
+  const xs = only ? await db('book_places?select=id,name,lat,lng,status,place_id&book_id=eq.' + book + '&id=eq.' + only) : await pick('want,went', 7, CHECK);
+  if (!only && xs.length < CHECK) xs.push(...await pick('new,pool', 21, CHECK - xs.length));
+  const F = ['id', 'businessStatus', 'regularOpeningHours.periods', 'nationalPhoneNumber', 'rating', 'userRatingCount', 'googleMapsUri'];
   const res = await Promise.allSettled(xs.map(async (p: any) => {
     let g: any = null;
     if (p.place_id) {
@@ -126,7 +128,7 @@ async function check(book: string) {
     }
     const biz = BIZ[g?.businessStatus] ?? null, h: any = hoursOf(g?.regularOpeningHours?.periods);
     // 見つからなかったときは 前に分かっていたことを消さない
-    await db('book_places?id=eq.' + p.id, { method: 'PATCH', body: JSON.stringify({ checked_at: new Date().toISOString(), ...(g ? { place_id: g.id } : {}), ...(biz ? { biz } : {}), ...(h.hours ? h : {}),
+    await db('book_places?id=eq.' + p.id, { method: 'PATCH', body: JSON.stringify({ checked_at: new Date().toISOString(), ...(g ? { place_id: g.id } : {}), ...(g?.nationalPhoneNumber ? { phone: g.nationalPhoneNumber } : {}), ...(g?.rating ? { rating: g.rating, rating_count: g.userRatingCount ?? null } : {}), ...(g?.googleMapsUri ? { gmaps_url: g.googleMapsUri } : {}), ...(biz ? { biz } : {}), ...(h.hours ? h : {}),
       ...(p.status === 'new' && (biz === 'closed' || biz === 'temp') ? { status: 'pool' } : {}) }) });
     return biz ?? '不明';
   }));
@@ -176,7 +178,7 @@ async function make(book: string, batch: string, area = '', genre = '') {
       if (SHOP.test(p.primaryTypeDisplayName?.text ?? '')) continue;
       if (distM(A.lat, A.lng, lat, lng) > A.r * 1.6) continue;
       seen.add(p.id);
-      cands.push({ pid: p.id, name, lat, lng, type: p.primaryTypeDisplayName?.text ?? '', rating: p.rating, count: p.userRatingCount, genre: g, url: p.googleMapsUri ?? null, photos: p.photos ?? [],
+      cands.push({ pid: p.id, phone: p.nationalPhoneNumber ?? null, name, lat, lng, type: p.primaryTypeDisplayName?.text ?? '', rating: p.rating, count: p.userRatingCount, genre: g, url: p.googleMapsUri ?? null, photos: p.photos ?? [],
         reviews: (p.reviews ?? []).map((v: any) => String(v.text?.text ?? '').replace(/\s+/g, ' ').slice(0, 200)).filter((x: string) => x).slice(0, 5),
         address: (p.formattedAddress ?? '').replace(/^日本、\s*/, '').replace(/〒\d{3}-\d{4}\s*/, ''), ...hoursOf(p.regularOpeningHours?.periods) });
     }
@@ -194,13 +196,20 @@ async function make(book: string, batch: string, area = '', genre = '') {
     const f: any = await dishPhoto(c);
     // 料理の写真がなかったお店は おすすめに出さず、お客様用の候補へ
     return { photo_url: f.url ?? null, photo_by: f.by ?? null, photo_food: f.food, dish: f.dish ?? null, status: f.food === false ? 'pool' : 'new',
-      place_id: c.pid, biz: 'open', checked_at: new Date().toISOString(), book_id: book, source: 'google', batch, name: c.name.slice(0, 120), lat: c.lat, lng: c.lng, address: c.address, genre: c.genre, gmaps_url: c.url,
+      place_id: c.pid, phone: c.phone, biz: 'open', checked_at: new Date().toISOString(), book_id: book, source: 'google', batch, name: c.name.slice(0, 120), lat: c.lat, lng: c.lng, address: c.address, genre: c.genre, gmaps_url: c.url,
       hours: c.hours ?? null, closed_days: c.closed_days ?? [], rating: c.rating, rating_count: c.count, reason: c.reason ?? null, pitch: f.pitch ?? c.pitch ?? null };
   }));
   if (rows.length) await db('book_places', { method: 'POST', body: JSON.stringify(rows) });
   return rows.filter((r) => r.photo_food).length;
 }
 
+
+// 本人の鍵で「この帖に書けるか」を確かめる
+async function canEdit(req: Request, book: string) {
+  const w = await fetchT(SB_URL + '/rest/v1/rpc/book_role', { method: 'POST', body: JSON.stringify({ b: book }),
+    headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '', 'Content-Type': 'application/json' } });
+  return w.ok && (await w.json()) === 'edit';
+}
 
 class Limit extends Error {}
 
@@ -226,12 +235,15 @@ Deno.serve(async (req) => {
       }
       return json({ made: out, checked });
     }
+    if (b.action === 'look') {
+      const id = String(b.place ?? ''), p = /^[0-9a-f-]{36}$/.test(id) ? (await db('book_places?select=book_id&id=eq.' + id))[0] : null;
+      if (!p || !(await canEdit(req, p.book_id))) return json({ error: 'この帖では使えません' }, 403);
+      if ((await db('book_places?select=id&book_id=eq.' + p.book_id + '&checked_at=gte.' + dayStart())).length >= LOOKS) return json({ ok: false });   // 残りは毎朝の分で
+      return json({ ok: true, checked: await check(p.book_id, id) });
+    }
     if (b.action === 'more' || b.action === 'auto') {
       const book = String(b.book ?? ''); if (!/^[0-9a-f-]{36}$/.test(book)) return json({ error: '帖が分かりません' }, 400);
-      // 本人の鍵で「この帖に書けるか」を確かめる
-      const w = await fetchT(SB_URL + '/rest/v1/rpc/book_role', { method: 'POST', body: JSON.stringify({ b: book }),
-        headers: { authorization: req.headers.get('authorization') ?? '', apikey: req.headers.get('apikey') ?? '', 'Content-Type': 'application/json' } });
-      if (!w.ok || (await w.json()) !== 'edit') return json({ error: 'この帖では使えません' }, 403);
+      if (!(await canEdit(req, book))) return json({ error: 'この帖では使えません' }, 403);
       const act = b.action as string;
       if (act === 'auto' && (await db('book_places?select=id&status=eq.new&book_id=eq.' + book)).length >= PILE) return json({ made: 0 });
       const n = await db('book_places?select=id&batch=eq.' + act + '&book_id=eq.' + book + '&created_at=gte.' + dayStart());

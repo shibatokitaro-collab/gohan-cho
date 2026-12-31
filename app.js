@@ -272,6 +272,7 @@ async function loadAll() {
   await signPhotos();
   saveSnap();
   renderAll();
+  loadJikka();
   tbFill().finally(async () => { await checkGoogle(); await photoFill(); await thumbFill(); });
 }
 
@@ -485,8 +486,22 @@ function initMap() {
   S.map = MapKit.create($('#map'), { center: [35.6749, 139.7628], zoom: 13, credit: true });
 }
 
+// 実家の帖のお店（見るだけ）。両親が「行きたい」「行った」に入れたお店があるときだけ 地図に「実家」のボタンが出る
+async function loadJikka() {
+  try {
+    const { data, error } = await sb.from('book_places').select('id,name,lat,lng,status,score,biz').in('status', ['want', 'went']);
+    if (error) throw error;
+    S.jikka = data.filter((p) => p.lat != null && p.biz !== 'closed');
+    $('#jikkaChip').hidden = !S.jikka.length;
+    if (S.mapFilter === 'jikka') renderMap();
+  } catch (e) { console.warn('jikka', e); }
+}
 function renderMap() {
   if (!S.map) return;
+  if (S.mapFilter === 'jikka') {
+    S.map.setPins((S.jikka || []).map((p) => ({ lat: p.lat, lng: p.lng, status: p.status, title: p.name, html: `<div class="pin jikka">${p.score != null ? `<b>${Number(p.score)}</b>` : '<i class="ti ti-home-heart"></i>'}</div>`, onClick: () => { location.href = 'jikka/?p=' + encodeURIComponent(p.id); } })));
+    return;
+  }
   const ps = visiblePlaces().filter((p) => p.lat != null && matchFilter(p, S.mapFilter));
   S.map.setPins(ps.map((p) => ({ lat: p.lat, lng: p.lng, html: pinHtml(p), status: p.status, title: p.name, onClick: () => openPlace(p.id) })));
   if (!S.fitted && ps.length) {
@@ -499,6 +514,7 @@ $$('.map-chips .chip').forEach((b) => b.addEventListener('click', () => {
   S.mapFilter = b.dataset.filter;
   $$('.map-chips .chip').forEach((x) => x.classList.toggle('on', x === b));
   renderMap();
+  if (S.mapFilter === 'jikka' && S.map && S.jikka?.length) S.map.fit(S.jikka.map((p) => [p.lat, p.lng]), { padding: 60, maxZoom: 15 });
 }));
 
 function locate() {
@@ -1827,6 +1843,7 @@ function openSettings() {
       <div class="field"><span>料理の写真</span><div id="sPics"></div></div>
       <div class="field"><span>バックアップ</span><div id="sBackup"><button class="btn line block" id="bMake"><i class="ti ti-archive"></i>バックアップを作る</button>
         <p class="hint">お店・記録・写真とレシピ帖の内容を1つのファイルにまとめます。月に1回くらいがおすすめです${readJson('omise-backup-at', '') ? `<br>前回：${fmtDate(readJson('omise-backup-at', ''))}` : ''}</p></div></div>
+      <div class="field"><span>実家の帖</span><a class="btn line block" href="jikka/"><i class="ti ti-home-heart"></i>実家の帖をひらく</a><p class="hint">両親のお店を見るだけの画面です。ふたりのお店は両親には見えません</p></div>
       <p class="small muted">ログイン中：${esc(S.user.email)}</p>
       <button class="btn line block" id="sOut"><i class="ti ti-logout"></i>ログアウト</button>
       <p class="hint">おみせ帖 v0.1</p>

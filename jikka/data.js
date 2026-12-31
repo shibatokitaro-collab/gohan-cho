@@ -67,7 +67,7 @@ const sample = () => {
   const all = '7:00–23:30';
   return {
     places: [
-      p('s1', '見本そば 川ばた', 'にしんそば', 34.9985, 135.7805, 'went', 88, all, 'near', '甘く炊いたにしんがのった、京都名物のおそばです'),
+      p('s1', '見本そば 川ばた', 'にしんそば', 34.9985, 135.7805, 'went', 88, all, 'near', '甘く炊いたにしんがのった、京都名物のおそばです', { phone: '000-000-0000', rating: 4.3, rating_count: 210 }),
       p('s2', '見本おばんざい まる', 'おばんざい', 35.0032, 135.7702, 'went', 92, all, 'no', '京野菜のおかずを、少しずつ選べます', { reserve: true }),
       p('s3', '見本甘味 よつば', '抹茶・甘味', 35.0022, 135.7768, 'want', null, all, 'no', '抹茶パフェが名物の甘味処です', { closed_days: [new Date().getDay()], checked_at: '2026-12-28T00:00:00Z' }),
       p('s4', '見本湯豆腐 竹のにわ', '湯豆腐・湯葉', 35.0145, 135.676, 'went', 81, '11:00–16:00', 'yes', 'お庭を見ながら、湯豆腐を食べられます'),
@@ -89,7 +89,7 @@ const EXTRA = [   // 見本の「検索」と「写真の場所」で出るお�
   { name: '見本中華 龍の間', genre: '中華', lat: 34.9871, lng: 135.7571, address: '京都市（見本）' },
 ];
 
-const KEY = 'jikka-demo-v5';
+const KEY = 'jikka-demo-v6';
 const uid = () => crypto.randomUUID();
 const DB = DEMO ? {
   d: null,
@@ -97,7 +97,7 @@ const DB = DEMO ? {
   async load() {
     try { this.d = JSON.parse(localStorage.getItem(KEY)); } catch { /* こわれていたら作り直す */ }
     this.d ||= sample();
-    return { ...this.d, edit: true, members: { me: 'お父さん' }, me: 'me' };
+    return { ...this.d, edit: !/[?&]view=1/.test(location.search), members: { me: 'お父さん' }, me: 'me' };
   },
   async savePlace(row, id) {
     if (id) Object.assign(this.d.places.find((p) => p.id === id), row);
@@ -169,6 +169,7 @@ const DB = DEMO ? {
     if (error) { let m = ''; try { m = (await error.context.json()).error; } catch { /* 返事が読めない */ } throw new Error(m || '探せませんでした'); }
     return data.made;
   },
+  async look(id) { const { data, error } = await sb.functions.invoke('jikka-recs', { body: { action: 'look', place: id } }); if (error) throw error; return data; },
   async setHome(h) { const { error } = await sb.from('books').update({ home_lat: h.lat, home_lng: h.lng }).eq('id', this.book); if (error) throw error; },
   async find(body) { const { data, error } = await sb.functions.invoke('find-place', { body }); if (error) throw error; if (data?.error) throw new Error(data.error); return data; },
 };
@@ -183,3 +184,4 @@ function offToday(p) {
 const isGone = (p) => p.biz === 'closed' || p.biz === 'temp';
 const stateMark = (p) => (p.biz === 'closed' ? '<span class="badge gone">閉店</span>' : p.biz === 'temp' ? '<span class="badge gone">しばらく休業</span>' : offToday(p) ? '<span class="badge off">今日休み</span>' : '');
 const stateBadge = (p) => stateMark(p) || openBadge(p);
+const telOf = (p) => (/^[\d+][\d\-() ]{7,19}$/.test(p.phone || '') ? 'tel:' + p.phone.replace(/[^\d+]/g, '') : '');
