@@ -1,0 +1,664 @@
+'use strict';
+/* 記録はこの端末の localStorage だけに置く。?demo=1 は架空データで、本物とは別の場所に保存する。 */
+const DEMO = new URLSearchParams(location.search).get('demo') === '1';
+const KEY = DEMO ? 'taxi-kiroku-demo3' : 'taxi-kiroku';
+const WD = '日月火水木金土';
+const HOW = ['流し', '駅付け', 'ホテル・病院', 'GO', 'DiDi', '無線・電話', 'その他'];
+const BUSY = ['閑散', '普通', '繁忙'];
+const TAGS = ['催事', '事故', '故障・修理', '代車', 'アプリ不調', '集会', '早退'];
+const RTAGS = ['ロング', '貸切'];
+const $ = (s, r = document) => r.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const p2 = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const toDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (k, n) => { const d = toDate(k); d.setDate(d.getDate() + n); return ymd(d); };
+const hm = d => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const span = (a, b) => (mins(b) - mins(a) + 1440) % 1440;   // 日付をまたいでもよい
+const showT = t => t ? t.replace(/^0/, '') : '';
+const yen = n => Math.round(n).toLocaleString('ja-JP');
+const dur = m => m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? m % 60 + '分' : ''}`;
+const label = k => { const d = toDate(k); return `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`; };
+const parseNum = (s, dec) => {
+  s = String(s ?? '').normalize('NFKC').replace(/[,\s円¥]/g, '');
+  if (!s) return null;
+  return (dec ? /^\d+(\.\d+)?$/ : /^\d+$/).test(s) ? Number(s) : NaN;
+};
+
+const blank = () => ({ v: 1, days: {}, rides: [], goals: {}, notes: {}, set: { close: 20, work: [1, 2, 3, 4, 5], place: 'name' } });
+const isDay = k => /^\d{4}-\d{2}-\d{2}$/.test(k) && ymd(toDate(k)) === k;
+const isTime = t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+/* 読みこんだ控えは、形の合うものだけを通す */
+function clean(o) {
+  if (!o || o.v !== 1 || typeof o.days !== 'object' || !Array.isArray(o.rides)) return null;
+  const s = blank(), n = v => typeof v === 'number' && isFinite(v) && v >= 0 ? v : null, t = v => isTime(v) ? v : '';
+  const some = (a, all) => Array.isArray(a) ? all.filter(x => a.includes(x)) : [];
+  for (const [k, d] of Object.entries(o.days || {})) if (isDay(k) && d) s.days[k] = {
+    kind: ['off', 'paid'].includes(d.kind) ? d.kind : 'work', start: t(d.start), end: t(d.end), rest: n(d.rest),
+    sales: n(d.sales), km: n(d.km), occ: n(d.occ), memo: String(d.memo ?? ''),
+    car: String(d.car ?? ''), busy: BUSY.includes(d.busy) ? d.busy : '', tags: some(d.tags, TAGS), tip: n(d.tip) };
+  const pos = q => q && isFinite(q.lat) && isFinite(q.lng) ? { lat: +q.lat, lng: +q.lng, ...(q.done ? { done: true } : {}) } : null;
+  for (const r of o.rides) if (r && isDay(r.day) && isTime(r.on)) s.rides.push({
+    id: String(r.id), day: r.day, on: r.on, off: t(r.off), amt: n(r.amt), how: HOW.includes(r.how) ? r.how : '',
+    memo: String(r.memo ?? ''), from: String(r.from ?? ''), to: String(r.to ?? ''), tags: some(r.tags, RTAGS), tip: n(r.tip), onPos: pos(r.onPos), offPos: pos(r.offPos) });
+  for (const [k, g] of Object.entries(o.goals || {})) if (/^\d{4}-\d{2}$/.test(k) && n(g)) s.goals[k] = g;
+  for (const [k, v] of Object.entries(o.notes || {})) if (/^\d{4}-\d{2}$/.test(k) && v) s.notes[k] = String(v);
+  const q = o.set || {};
+  if ([0, 10, 15, 20, 25].includes(q.close)) s.set.close = q.close;
+  if (Array.isArray(q.work)) s.set.work = q.work.filter(x => x >= 0 && x < 7);
+  s.set.place = q.place === true ? 'name' : ['name', 'pos'].includes(q.place) ? q.place : '';
+  return s;
+}
+
+let broken = false;
+function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return DEMO ? sample() : blank();
+  try { const s = clean(JSON.parse(raw)); if (s) return s; } catch { /* 下で扱う */ }
+  localStorage.setItem(`${KEY}-broken-${Date.now()}`, raw);   // 読めない記録も消さずに残す
+  broken = true;
+  return blank();
+}
+let S = blank(), tab = 'today', shown = null, lastPress = 0;
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+  catch { toast('保存できませんでした。端末の空き容量を確認してください'); return false; }
+}
+
+/* ---- 計算 ---- */
+const NODAY = { kind: 'work', start: '', end: '', rest: null, sales: null, km: null, occ: null, memo: '', car: '', busy: '', tags: [], tip: null };
+const day = k => ({ ...NODAY, ...S.days[k] });
+const isEmpty = k => { const { kind, ...d } = day(k); return !S.rides.some(r => r.day === k) && Object.values(d).every(v => v == null || v.length === 0); };
+const setDay = (k, o) => { S.days[k] = { ...day(k), ...o }; };
+function ridesOf(k) {
+  const st = day(k).start, at = r => mins(r.on) + (st && mins(r.on) < mins(st) - 60 ? 1440 : 0);
+  return S.rides.filter(r => r.day === k).sort((a, b) => at(a) - at(b));
+}
+const rideSum = k => { const a = S.rides.filter(r => r.day === k && r.amt != null); return a.length ? a.reduce((s, r) => s + r.amt, 0) : null; };
+const tipOf = k => { const a = S.rides.filter(r => r.day === k && r.tip); return day(k).tip ?? (a.length ? a.reduce((s, r) => s + r.tip, 0) : null); };
+const salesOf = k => day(k).sales ?? rideSum(k);     // 1日の合計があればそちらを優先
+function workMin(d) { return d.start && d.end ? Math.max(0, span(d.start, d.end) - Math.round((d.rest || 0) * 60)) : null; }
+const openRide = () => S.rides.find(r => !r.off);
+/* 出庫したまま日付をまたいだら、締めるまでは前日の営業として扱う */
+function today(now = new Date()) {
+  const t = ymd(now), y = addDays(t, -1), d = day(y);
+  if (d.start && !d.end && !day(t).start) {
+    const h = (now - toDate(y)) / 36e5 - mins(d.start) / 60;
+    if (h < 18) return y;
+  }
+  return t;
+}
+function monthOf(k) {
+  const d = toDate(k), c = S.set.close;
+  const m = new Date(d.getFullYear(), d.getMonth() + (c && d.getDate() > c ? 1 : 0), 1);
+  return `${m.getFullYear()}-${p2(m.getMonth() + 1)}`;
+}
+const shiftMonth = (m, n) => { const [y, a] = m.split('-').map(Number); const d = new Date(y, a - 1 + n, 1); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
+function daysIn(m) {
+  const [y, a] = m.split('-').map(Number), c = S.set.close;
+  let k = ymd(c ? new Date(y, a - 2, c + 1) : new Date(y, a - 1, 1));
+  const end = ymd(c ? new Date(y, a - 1, c) : new Date(y, a, 0)), out = [];
+  for (; k <= end; k = addDays(k, 1)) out.push(k);
+  return out;
+}
+function goalOf(m) {
+  if (S.goals[m]) return { yen: S.goals[m], own: true };
+  const prev = Object.keys(S.goals).filter(k => k < m).sort().pop();
+  return prev ? { yen: S.goals[prev], own: false, from: prev } : null;
+}
+function summary(m) {
+  const t = today(), ks = daysIn(m), r = { ks, sales: 0, n: 0, km: 0, occ: 0, min: 0, minSales: 0, full: 0, fullN: 0, rest: 0, off: 0, paid: 0, tip: 0, rides: 0, amtN: 0, amt: 0 };
+  for (const k of ks) {
+    const d = day(k), y = salesOf(k), w = workMin(d);
+    if (y != null) { r.sales += y; if (d.kind === 'work') { r.n++; if (k !== t || d.end) { r.fullN++; r.full += y; } } }   // 日平均に営業途中の日は入れない
+    if (d.km && d.occ != null) { r.km += d.km; r.occ += d.occ; }
+    r.brk = (r.brk || 0) + (d.rest || 0); r.tip += tipOf(k) || 0;
+    if (S.days[k] && d.kind !== 'work') r[d.kind]++;
+    if (w) { r.min += w; if (y != null) r.minSales += y; }
+  }
+  for (const x of S.rides) if (x.off && x.day >= ks[0] && x.day <= ks[ks.length - 1]) { r.rides++; if (x.amt != null) { r.amtN++; r.amt += x.amt; } }
+  const g = goalOf(m);
+  if (g) {
+    const live = ks.includes(t) && !day(t).end;
+    const left = ks.filter(k => (k > t || (k === t && live)) && day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || S.days[k])).length;
+    const before = r.sales - (live ? salesOf(t) || 0 : 0);
+    Object.assign(r, { goal: g, rest: g.yen - r.sales, left, pace: left ? Math.max(0, g.yen - before) / left : null });
+  }
+  return r;
+}
+
+/* ---- 画面 ---- */
+function render() {
+  document.querySelectorAll('#tabs button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('#view').innerHTML = (DEMO ? '<p class="demo">試用画面、数値はすべて架空</p>' : '')
+    + (broken ? '<p class="warn">前の記録を読みこめませんでした。元のデータは端末に残してあります。バックアップがあれば「設定」から復元できます。</p>' : '')
+    + { today: vToday, dash: vDash, month: vMonth, settings: vSettings }[tab]();
+}
+const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+const amount = r => r.amt != null ? `<strong>${yen(r.amt)}円</strong>` : '<strong class="none">金額未入力</strong>';
+const rideRow = r => `<li><button data-ride="${esc(r.id)}"><span>${showT(r.on)}〜${showT(r.off)}</span><span class="sub">${r.off ? esc([r.from || r.to ? `${r.from || '－'}→${r.to || '－'}` : '', dur(span(r.on, r.off)), r.how, ...(r.tags || []), r.memo].filter(Boolean).join('、')) : '乗車中'}</span>${r.off ? amount(r) : '<strong></strong>'}</button></li>`;
+
+function vToday() {
+  const k = today(), d = day(k), cur = openRide(), rs = ridesOf(k), last = rs.filter(r => r.off).pop(), s = summary(monthOf(k));
+  const y = salesOf(k), prev = Object.keys(S.days).filter(x => x < k && x >= addDays(k, -7) && S.days[x].start && !S.days[x].end).sort().pop();
+  const min = cur ? span(cur.on, hm(new Date())) : 0;
+  const noAmt = rs.filter(r => r.off && r.amt == null).length;
+  return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>
+  ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
+  <div class="lamp ${cur ? 'on' : ''}"><div class="sign"><span class="led">${cur ? '実車' : '空車'}</span><p>${cur ? `${showT(cur.on)} 乗車<br><b>${dur(min)}</b>` : `本日<br><b>${rs.filter(r => r.off).length}回</b>`}</p></div>
+  <button class="press" data-act="press">${cur ? '降車' : '乗車'}</button></div>
+  ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
+  ${!cur && last && last.amt == null && d.sales == null ? `<div class="quick"><label for="qa">${showT(last.on)}〜${showT(last.off)} 金額 <span class="sub">後入力可</span></label><form data-form="quick" data-id="${esc(last.id)}"><input id="qa" name="amt" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></div>` : ''}
+  <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
+  <section class="row"><div><h2>本日売上</h2><p class="num">${y == null ? '0' : yen(y)}<small>円</small></p>${d.sales == null && noAmt ? `<p class="sub">金額未入力 ${noAmt}回</p>` : ''}</div>
+  ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
+  <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${d.end ? '本日の記録を修正' : '営業終了'}</button></section>
+  <section>${goalBox(monthOf(k), s)}</section>
+  ${rs.length ? `<section><div class="row"><h2>乗車履歴</h2><button class="link" data-act="map">動線地図</button></div><ul class="list rides">${rs.slice().reverse().map(rideRow).join('')}</ul></section>` : ''}`;
+}
+function goalBox(m, s) {
+  const name = `${+m.slice(5)}月目標`;
+  if (!s.goal) return `<div class="row"><h2>${name}</h2><button class="btn" data-goal="${m}">目標設定</button></div>`;
+  const pct = Math.min(100, s.sales / s.goal.yen * 100);
+  return `<div class="row"><h2>${name} ${s.rest > 0 ? '残額' : '達成'}</h2><button class="link" data-goal="${m}">${s.goal.own ? '目標変更' : '目標設定'}</button></div>
+  <p class="num">${s.rest > 0 ? '' : '+'}${yen(Math.abs(s.rest))}<small>円</small></p>
+  <div class="gauge" role="img" aria-label="達成率${Math.floor(pct)}%"><span style="width:${pct}%"></span></div>
+  <p class="row sub"><span>${yen(s.sales)}円 / ${yen(s.goal.yen)}円</span><span>${s.rest > 0 && s.left ? `残${s.left}日` : ''}</span></p>
+  ${s.goal.own ? '' : `<p class="sub">目標未設定のため、${+s.goal.from.slice(5)}月の目標で計算</p>`}`;
+}
+const md = k => `${+k.slice(5, 7)}/${+k.slice(8)}`;
+function monthNav(m, s) {
+  return `<header class="row monthnav"><button data-move="-1" aria-label="前月">‹</button><div><h1>${m.slice(0, 4)}年${+m.slice(5)}月</h1><p class="sub">${md(s.ks[0])}〜${md(s.ks[s.ks.length - 1])}</p></div><button data-move="1" aria-label="翌月">›</button></header>`;
+}
+
+/* ---- ダッシュボード ---- */
+const rate = s => s.km ? s.occ / s.km * 100 : null, perDay = s => s.fullN ? s.full / s.fullN : null;
+const perHour = s => s.min ? s.minSales / s.min * 60 : null, perRide = s => s.amtN ? s.amt / s.amtN : null;
+let metric = 'sales';
+const METRICS = {
+  sales: ['売上', s => s.sales || null, v => (v / 10000).toFixed(1), '万円'],
+  rate: ['実車率', rate, v => v.toFixed(1), '%'],
+  hour: ['時間売上', perHour, v => yen(v), '円']
+};
+const hint = t => `<p class="hint sub" data-base="${esc(t)}">${esc(t)}</p>`;
+/* 累計売上と、目標までの均等ペース */
+function burnup(s) {
+  const W = 340, H = 150, t = today(), work = s.ks.map(k => day(k).kind === 'work' && (S.set.work.includes(toDate(k).getDay()) || salesOf(k) != null));
+  const total = work.filter(Boolean).length || 1, goal = s.goal ? s.goal.yen : 0, max = Math.max(goal, s.sales, 1) * 1.06;
+  const x = i => (i + 1) / s.ks.length * W, y = v => H - v / max * H;
+  let sum = 0, n = 0; const act = [[0, H]], plan = [[0, H]], hits = [];
+  s.ks.forEach((k, i) => {
+    if (work[i]) n++; sum += salesOf(k) || 0;
+    const p = goal * n / total; plan.push([x(i), y(p)]); if (k <= t) act.push([x(i), y(sum)]);
+    hits.push(`<rect x="${x(i) - W / s.ks.length}" width="${W / s.ks.length}" height="${H}" data-tip="${md(k)}　${k <= t ? `累計 ${yen(sum)}円　` : ''}${goal ? `目標 ${yen(p)}円` : ''}"/>`);
+  });
+  const pts = a => a.map(p => p.map(v => v.toFixed(1)).join()).join(' '), e = act[act.length - 1];
+  return `<svg class="burn" viewBox="0 -6 ${W} ${H + 8}" role="img" aria-label="累計売上と目標ペースの折れ線グラフ"><line x1="0" y1="${H}" x2="${W}" y2="${H}" class="base"/>
+  ${goal ? `<polyline points="${pts(plan)}" class="plan"/>` : ''}${act.length > 1 ? `<polygon points="${pts(act)} ${e[0]},${H}" class="area"/><polyline points="${pts(act)}" class="act"/><circle cx="${Math.min(e[0], W - 5)}" cy="${e[1]}" r="5" class="dot"/>` : ''}<g class="hits">${hits.join('')}</g></svg>
+  <div class="axis"><span>${md(s.ks[0])}</span><span>${md(s.ks[s.ks.length - 1])}</span></div>
+  <p class="legend"><span><i class="k1"></i>累計売上</span>${goal ? '<span><i class="k2"></i>目標ペース</span>' : ''}</p>`;
+}
+/* ---- 示唆。メモの言葉がある日と、その月の平均との差を見る。端末の中だけで計算 ---- */
+const TROUBLE = ['事故', '故障・修理', '早退'], SKIP = new Set(['閑散', '繁忙', '普通', '午前', '午後', '最後', '時間', '出庫', '出勤', '乗車', '降車', '売上', '今日', '本日', '全部', '結構', '修理', '故障', '事故', 'から', 'その後']);
+function words(k) {
+  const d = day(k), rs = S.rides.filter(r => r.day === k), t = [d.memo, ...rs.flatMap(r => [r.memo, r.from, r.to])].join(' ').normalize('NFKC');
+  const w = (t.match(/[一-龠々ヶ]{2,}|[ァ-ヴー]{3,}|[A-Za-z]{2,}/g) || []).map(x => /^(dd|didi)$/i.test(x) ? 'DiDi' : /^go$/i.test(x) ? 'GO' : x);
+  return new Set([...w.filter(x => !SKIP.has(x)), ...d.tags.filter(x => !TROUBLE.includes(x))]);
+}
+function insights() {
+  const t = today(), ks = Object.keys(S.days).filter(k => day(k).kind === 'work' && salesOf(k) != null && (k !== t || day(k).end) && !day(k).tags.some(x => TROUBLE.includes(x)));
+  const mon = {}; ks.forEach(k => { const m = mon[monthOf(k)] ||= [0, 0]; m[0] += salesOf(k); m[1]++; });
+  const by = new Map();
+  ks.forEach(k => { const m = mon[monthOf(k)]; if (m[1] < 5) return; const v = salesOf(k) / (m[0] / m[1]) - 1; words(k).forEach(w => { if (!by.has(w)) by.set(w, []); by.get(w).push(v); }); });
+  const tr = [...by].filter(([, a]) => a.length >= 3).map(([w, a]) => ({ w, n: a.length, v: a.reduce((x, y) => x + y, 0) / a.length * 100, same: Math.max(a.filter(x => x > 0).length, a.filter(x => x < 0).length) / a.length }))
+    .filter(x => Math.abs(x.v) >= 7 && x.same >= .66).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 6);
+  const past = [];
+  for (let i = 0; i <= 14; i++) { const d = toDate(addDays(t, i)); d.setFullYear(d.getFullYear() - 1); const k = ymd(d), x = day(k); const s = [x.busy === '普通' ? '' : x.busy, ...x.tags, x.memo].filter(Boolean); if (s.length) past.push([k, [...new Set(s)].join('、')]); }
+  return { tr, past };
+}
+function insightBox() {
+  const { tr, past } = insights();
+  return `<section class="panel"><h2>示唆</h2>
+  ${tr.length ? `<p class="sub">メモにある語句と、その月の平均売上との差</p><ul class="list tips">${tr.map(x => `<li><button data-find="${esc(x.w)}"><span>${esc(x.w)}</span><span class="sub">${x.n}日</span><strong>${x.v > 0 ? '▲' : '▼'}${Math.abs(x.v).toFixed(0)}%</strong></button></li>`).join('')}</ul><p class="sub">日数が少ないため参考値。原因とは限りません。</p>` : '<p class="sub">同じ語句のメモが3日分以上になると、売上との傾向を表示</p>'}
+  ${past.length ? `<h3>昨年の同時期</h3><ul class="list days">${past.map(([k, s]) => `<li><button data-day="${k}"><span>${md(k)}</span><span class="sub wrap">${esc(s)}</span><strong>${salesOf(k) != null ? yen(salesOf(k)) + '円' : ''}</strong></button></li>`).join('')}</ul>` : ''}
+  <div class="stack"><button class="btn wide" data-act="ai">AI相談用の文章を作成</button></div></section>`;
+}
+function aiText() {
+  const t = today(), m = monthOf(t), ms = [-5, -4, -3, -2, -1, 0].map(i => shiftMonth(m, i)).map(k => [k, summary(k)]).filter(([, s]) => s.sales);
+  const noted = k => day(k).memo || day(k).busy || day(k).tags.length;   // 直近90日と、1年以内のメモがある日
+  const ks = Object.keys(S.days).filter(k => k <= t && salesOf(k) != null && (k >= addDays(t, -90) || (k >= addDays(t, -380) && noted(k)))).sort();
+  return `タクシー運転手の営業記録です。次の3点を、根拠の日付を添えて簡潔に教えてください。
+1. 売上や実車率が高い日・低い日の共通点
+2. メモから読み取れる、次に試すとよいこと
+3. 記録が少なく、まだ判断できないこと
+
+【月別】
+${ms.map(([k, s]) => `${k} 売上${yen(s.sales)}円 出勤${s.n}日 日平均${yen(perDay(s) || 0)}円 実車率${rate(s) ? rate(s).toFixed(1) + '%' : '不明'}${s.goal && s.goal.own ? ` 目標${yen(s.goal.yen)}円` : ''}`).join('\n')}
+
+【日別 直近90日と、過去1年のメモがある日】
+${ks.map(k => { const d = day(k); return [`${k}(${WD[toDate(k).getDay()]})`, d.start && `${d.start}-${d.end}`, `${yen(salesOf(k))}円`, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.busy, ...d.tags, d.memo].filter(Boolean).join(' '); }).join('\n')}`;
+}
+function openAI() {
+  open(`<form data-form="ai">${head('AI相談用の文章')}<p class="sub">ChatGPTなどに渡す文章です。共有した先に、売上とメモの内容が送られます。人名などは、共有前に削除できます。</p>
+  <label class="field"><span>内容</span><textarea name="text" class="tall">${esc(aiText())}</textarea></label><div class="stack"><button class="btn main wide">共有</button></div></form>`);
+}
+function hbars(rows, fmt) {
+  const max = Math.max(...rows.map(r => r[1] || 0), 1);
+  return `<div class="hbars ${rows.every(r => r[0].length < 2) ? 'short' : ''}">${rows.map(([a, v, b]) => `<div><span>${esc(a)}</span><div><i style="width:${(v || 0) / max * 100}%"></i></div><b>${v ? fmt(v) : '－'}</b>${b ? `<small class="sub">${b}</small>` : ''}</div>`).join('')}</div>`;
+}
+function vDash() {
+  const m = shown || monthOf(today()), s = summary(m), pm = shiftMonth(m, -1), p = summary(pm);
+  const pct = s.goal ? s.sales / s.goal.yen * 100 : null;
+  const tile = (t, fn, fmt, unit, pt) => {
+    const a = fn(s), b = fn(p); let c = '前月記録なし';
+    if (a != null && b) { const v = pt ? a - b : (a / b - 1) * 100; c = `前月比 ${v >= 0 ? '▲' : '▼'}${Math.abs(v).toFixed(1)}${pt ? 'pt' : '%'}`; }
+    return `<div><p class="sub">${t}</p><p class="num">${a == null ? '－' : fmt(a)}<small>${a == null ? '' : unit}</small></p><p class="sub">${a == null ? '' : c}</p></div>`;
+  };
+  const six = [-5, -4, -3, -2, -1, 0].map(i => { const k = shiftMonth(m, i); return [k, summary(k)]; });
+  const [mt, mf, mfmt, unit] = METRICS[metric], vals = six.map(([, q]) => mf(q)), top = Math.max(1, ...vals.map(v => v || 0), ...(metric === 'sales' ? six.map(([, q]) => q.goal ? q.goal.yen : 0) : []));
+  const from = six[0][1].ks[0], to = s.ks[s.ks.length - 1], inR = k => k >= from && k <= to;
+  const ds = [...new Set([...Object.keys(S.days), ...S.rides.map(r => r.day)])].filter(k => inR(k) && day(k).kind === 'work' && salesOf(k) != null && k !== (day(today()).end ? '' : today()));
+  const wd = [1, 2, 3, 4, 5, 6, 0].map(i => { const a = ds.filter(k => toDate(k).getDay() === i); return [WD[i], a.length ? a.reduce((q, k) => q + salesOf(k), 0) / a.length : 0, a.length ? `${a.length}日` : '']; }).filter(r => r[1]);
+  const rs = S.rides.filter(r => r.off && r.amt != null && r.day >= s.ks[0] && r.day <= to);
+  const hr = Array(24).fill(0), hc = Array(24).fill(0); rs.forEach(r => { const h = parseInt(r.on, 10); hr[h] += r.amt; hc[h]++; });
+  const used = hr.map((v, i) => hc[i] ? i : -1).filter(i => i >= 0), h0 = used[0], h1 = used[used.length - 1], hm2 = Math.max(1, ...hr);
+  const how = HOW.concat('').map(h => { const a = rs.filter(r => r.how === h); return [h || '未分類', a.reduce((q, r) => q + r.amt, 0), a.length ? `${a.length}回` : '']; }).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
+  const ar = {}; rs.forEach(r => { if (r.from) { const a = ar[r.from.split(' ')[0]] ||= [0, 0]; a[0] += r.amt; a[1]++; } });
+  const area = Object.entries(ar).map(([a, v]) => [a, v[0], `${v[1]}回`]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  return `${monthNav(m, s)}
+  <div class="hero"><div class="row"><div><p>達成率</p><p class="big">${pct == null ? '－' : Math.floor(pct)}<small>${pct == null ? '' : '%'}</small></p></div>
+  <dl class="side"><div><dt>売上</dt><dd>${yen(s.sales)}円</dd></div><div><dt>目標</dt><dd>${s.goal ? yen(s.goal.yen) + '円' : '未設定'}</dd></div>${s.goal ? `<div><dt>${s.rest > 0 ? '残額' : '超過'}</dt><dd>${yen(Math.abs(s.rest))}円</dd></div>` : ''}${s.pace ? `<div><dt>必要日額</dt><dd>${yen(s.pace)}円</dd></div>` : ''}</dl></div>
+  <figure>${burnup(s)}${hint(s.pace ? `残${s.left}日` : '図を押すと日ごとの数値を表示')}</figure>
+  <button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
+  <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${tile('回単価', perRide, yen, '円')}</div>
+  <button class="btn wide mapbtn" data-act="map">動線地図</button>
+  ${insightBox()}
+  <section class="panel"><h2>6か月推移</h2><fieldset class="seg tight">${Object.entries(METRICS).map(([k, [t]]) => `<label><input type="radio" name="mt" data-metric="${k}" ${k === metric ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
+  <div class="months" role="img" aria-label="${mt}の6か月推移">${six.map(([k, q], i) => `<div class="${k === m ? 'now' : ''}"><div class="col">${metric === 'sales' && q.goal && vals[i] ? `<u style="bottom:${q.goal.yen / top * 100}%"></u>` : ''}${vals[i] ? `<b style="bottom:${vals[i] / top * 100}%">${mfmt(vals[i])}</b><i style="height:${vals[i] / top * 100}%"></i>` : ''}</div><span>${+k.slice(5)}月</span></div>`).join('')}</div>
+  <p class="sub">単位 ${unit}${metric === 'sales' && six.some(([, q]) => q.goal) ? '、横線は目標' : ''}</p></section>
+  <section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>
+  <section class="panel"><h2>時間帯別売上</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${yen(hr[h])}円　${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint('乗車時刻で集計、棒を押すと金額を表示')}</figure>` : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>
+  ${area.length ? `<section class="panel"><h2>乗車地別売上</h2>${hbars(area, v => yen(v) + '円')}</section>` : ''}
+  <section class="panel"><h2>乗車方法別売上</h2>${how.length ? hbars(how, v => yen(v) + '円') : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>`;
+}
+function vMonth() {
+  const m = shown || monthOf(today()), s = summary(m);
+  const max = Math.max(1, s.pace || 0, ...s.ks.map(k => salesOf(k) || 0)) * 1.08;
+  const bars = s.ks.map(k => { const y = salesOf(k); return `<div data-tip="${label(k)}　${y ? yen(y) + '円' : '記録なし'}">${y ? `<i class="${s.pace && y >= s.pace ? 'hit' : ''}" style="height:${y / max * 100}%"></i>` : ''}</div>`; }).join('');
+  const item = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
+  const rows = s.ks.filter(k => S.days[k] || S.rides.some(r => r.day === k)).reverse().map(k => {
+    const d = day(k), y = salesOf(k), w = toDate(k).getDay(), kind = { off: '休日', paid: '有給' }[d.kind];
+    const info = [kind || (isEmpty(k) ? '出勤予定' : ''), d.busy === '普通' ? '' : d.busy, ...d.tags, d.km && d.occ != null ? `実車率${Math.round(d.occ / d.km * 100)}%` : '', d.memo].filter(Boolean).join('、');
+    return `<li><button data-day="${k}"><span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${md(k)}（${WD[w]}）</span><span class="sub">${esc(info)}</span>${y != null ? `<strong>${yen(y)}円</strong>` : '<strong class="none">－</strong>'}</button></li>`;
+  }).join('');
+  return `${monthNav(m, s)}
+  <section><h2>日別売上</h2><figure><div class="chart" role="img" aria-label="日別売上の棒グラフ">${bars}${s.pace ? `<span class="pace" style="bottom:${s.pace / max * 100}%"></span>` : ''}</div>
+  <div class="axis"><span>${md(s.ks[0])}</span><span>${md(s.ks[s.ks.length - 1])}</span></div>${hint(s.pace ? `点線 必要日額 ${yen(s.pace)}円` : '棒を押すと金額を表示')}</figure></section>
+  <section><h2>月計</h2><dl>${item('売上', yen(s.sales) + '円')}${item('出勤', s.n + '日')}${item('走行', yen(s.km) + 'km')}${item('実車', yen(s.occ) + 'km')}${item('営業時間', s.min ? (s.min / 60).toFixed(1) + '時間' : '－')}${item('休憩', +s.brk.toFixed(1) + '時間')}${item('乗車', s.rides + '回')}${item('チップ', yen(s.tip) + '円')}${item('休日', s.off + '日')}${item('有給', s.paid + '日')}</dl>
+  <div class="row" style="margin-top:12px"><p class="sub monthmemo">${esc(S.notes[m] || '月メモなし')}</p><button class="link" data-act="monthnote">月メモ</button></div></section>
+  <section class="stack two" style="margin-top:14px"><button class="btn" data-act="plan">出勤予定</button><button class="btn" data-act="search">記録検索</button></section>
+  <section><div class="row"><h2>日別記録</h2><button class="link" data-act="pick">日付指定</button></div>${rows ? `<ul class="list days">${rows}</ul>` : '<p class="sub">記録なし</p>'}</section>`;
+}
+function vSettings() {
+  const c = S.set.close;
+  return `<h1>設定</h1>
+  <section><label class="field"><span>締め日</span><select data-set="close">${[[0, '月末'], [10, '10日'], [15, '15日'], [20, '20日'], [25, '25日']].map(([v, t]) => `<option value="${v}" ${v === c ? 'selected' : ''}>${t}</option>`).join('')}</select></label></section>
+  <section><h2>基本出勤日</h2><p class="sub">目標までの残日数の計算に使用。個別の休日は、日別記録で設定。</p><fieldset class="seg tight" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-work="${i}" ${S.set.work.includes(i) ? 'checked' : ''}><span>${WD[i]}</span></label>`).join('')}</fieldset></section>
+  <section><h2>位置記録</h2><p class="sub">乗車・降車を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
+  <section><h2>バックアップ</h2><p class="sub">記録はこの端末内のみ。機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>`;
+}
+
+/* ---- 入力画面 ---- */
+const sheet = $('#sheet');
+function open(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+const head = t => `<div class="row"><h1 tabindex="-1" autofocus>${t}</h1><button type="button" class="link x" data-act="cancel" aria-label="閉じる">×</button></div>`;
+const field = (t, name, v, attr = '', unit = '') => `<label class="field"><span>${t}</span><div class="unit"><input name="${name}" value="${esc(v ?? '')}" autocomplete="off" ${attr}>${unit ? `<em>${unit}</em>` : ''}</div></label>`;
+const chips = (t, name, all, v, type) => `<fieldset class="seg field"><legend>${t}</legend>${all.map(x => `<label><input type="${type}" name="${name}" value="${x}" ${v.includes(x) && v.length ? 'checked' : ''}><span>${x}</span></label>`).join('')}</fieldset>`;
+const memoField = (v, ph) => `<div class="field"><div class="row"><label for="memo"><b>メモ</b></label><button type="button" class="btn voicebtn" data-voice aria-pressed="false">${MIC}<span>音声入力</span></button></div><textarea id="memo" name="memo" placeholder="${ph}">${esc(v)}</textarea><p class="sub" id="voicemsg" role="status"></p></div>`;
+
+/* ---- 音声入力。押すと聞き取り、話し終えるか、もう一度押すと止まる ---- */
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let ear = null;
+function stopVoice() { const e = ear; ear = null; if (e) { e.onresult = e.onerror = e.onend = null; try { e.stop(); } catch { /* もう止まっている */ } } }
+function voice() {
+  const box = $('#memo'), btn = $('[data-voice]'), msg = $('#voicemsg');
+  const idle = t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t || ''; };
+  if (ear) { ear.stop(); return; }
+  if (!Speech) { box.focus(); msg.textContent = 'この端末では、キーボードのマイクで音声入力できます'; return; }
+  const base = box.value.trim(), r = ear = new Speech();
+  r.lang = 'ja-JP'; r.interimResults = true; r.continuous = false;
+  let failed = '';
+  r.onresult = e => {
+    const t = Array.from(e.results, x => x[0].transcript).join('').trim();
+    box.value = base && t ? `${base}、${t}` : base || t;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  r.onerror = e => { failed = { 'not-allowed': 'マイクが許可されていません。端末の設定で許可してください', 'service-not-allowed': '音声入力が使えません。キーボードのマイクを使ってください', 'no-speech': '聞き取れませんでした。もう一度押してください', network: '通信できず、聞き取れませんでした', 'audio-capture': 'マイクが見つかりません' }[e.error] || (e.error === 'aborted' ? '' : '聞き取れませんでした'); };
+  r.onend = () => idle(failed);
+  btn.setAttribute('aria-pressed', 'true'); $('span', btn).textContent = '停止'; msg.textContent = '聞き取り中';
+  try { r.start(); } catch { idle('音声入力を始められませんでした'); }
+}
+/* 本日画面からの音声メモ。開いたらすぐ聞き取る */
+function openNote() {
+  const k = today(), r = openRide() || ridesOf(k).filter(x => x.off).pop();
+  open(`<form data-form="note" data-k="${k}" data-ride="${r ? esc(r.id) : ''}">${head('メモ')}
+  ${r ? `<fieldset class="seg field"><label><input type="radio" name="to" value="day" ${openRide() ? '' : 'checked'}><span>本日</span></label><label><input type="radio" name="to" value="ride" ${openRide() ? 'checked' : ''}><span>${showT(r.on)}の乗車</span></label></fieldset>` : ''}
+  ${memoField('', '')}<p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button></div></form>`);
+  voice();
+}
+/* 締め期間の予定表。押すたびに 出勤→休日→有給 */
+function openPlan(m) {
+  const ks = daysIn(m), t = today(), pad = (toDate(ks[0]).getDay() + 6) % 7;
+  const state = k => S.days[k] ? day(k).kind : S.set.work.includes(toDate(k).getDay()) ? 'work' : 'off';
+  const n = ks.filter(k => state(k) === 'work').length;
+  open(`${head(`${+m.slice(5)}月 出勤予定`)}<p class="sub">日付を押して、出勤・休日・有給を切替。出勤 ${n}日</p>
+  <div class="cal" data-m="${m}">${['月', '火', '水', '木', '金', '土', '日'].map(x => `<b>${x}</b>`).join('')}${'<span></span>'.repeat(pad)}${ks.map(k => { const s = state(k); return `<button type="button" class="${s}" data-plan="${k}" ${k < t || !isEmpty(k) ? 'disabled' : ''}>${toDate(k).getDate()}<small>${{ work: '出勤', off: '休日', paid: '有給' }[s]}</small></button>`; }).join('')}</div>
+  <p class="sub">記録のある日と過去の日は、日別記録で変更</p>`);
+}
+function cyclePlan(k) {
+  const base = S.set.work.includes(toDate(k).getDay()) ? 'work' : 'off', now = S.days[k] ? day(k).kind : base;
+  const next = { work: 'off', off: 'paid', paid: 'work' }[now];
+  if (next === base) delete S.days[k]; else S.days[k] = { ...NODAY, tags: [], kind: next };
+  save(); const y = sheet.scrollTop; openPlan(monthOf(k)); sheet.scrollTop = y; $(`[data-plan="${k}"]`).focus();
+}
+function openSearch(q = '') {
+  open(`<form data-form="search">${head('記録検索')}${field('語句', 'q', q, 'type="search" enterkeyhint="search" placeholder="例 京都駅、雨、事故"')}</form><div id="found"></div>`);
+  if (q) $('#found').innerHTML = find(q); else $('[name=q]', sheet).focus();
+}
+function find(q) {
+  const ws = q.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean), hit = a => { const t = a.filter(Boolean).join(' ').normalize('NFKC').toLowerCase(); return ws.every(w => t.includes(w) || (w === 'didi' && /\bdd|dd(?=[^a-z]|$)/.test(t))); };
+  if (!ws.length) return '';
+  const out = [];
+  for (const k of Object.keys(S.days)) { const d = day(k); if (hit([d.memo, d.car, d.busy, ...d.tags, { off: '休日', paid: '有給' }[d.kind]])) out.push([k, `<li><button data-day="${k}"><span>${k.slice(2, 4)}/${md(k)}</span><span class="sub wrap">${esc([d.busy, ...d.tags, d.car, d.memo].filter(Boolean).join('、'))}</span><strong>${salesOf(k) != null ? yen(salesOf(k)) + '円' : ''}</strong></button></li>`]); }
+  for (const r of S.rides) if (hit([r.memo, r.how, r.from, r.to, ...(r.tags || [])])) out.push([r.day, `<li><button data-ride="${esc(r.id)}"><span>${r.day.slice(2, 4)}/${md(r.day)}</span><span class="sub wrap">${esc([r.on.replace(/^0/, ''), r.from || r.to ? `${r.from || '－'}→${r.to || '－'}` : '', r.how, ...(r.tags || []), r.memo].filter(Boolean).join('、'))}</span><strong>${r.amt != null ? yen(r.amt) + '円' : ''}</strong></button></li>`]);
+  out.sort((a, b) => a[0] < b[0] ? 1 : -1);
+  return `<p class="sub">${out.length}件${out.length > 100 ? '、新しい100件を表示' : ''}</p><ul class="list days">${out.slice(0, 100).map(x => x[1]).join('')}</ul>`;
+}
+function openMonthNote(m) {
+  open(`<form data-form="monthnote" data-m="${m}">${head(`${+m.slice(5)}月 メモ`)}${memoField(S.notes[m] || '', '')}<div class="stack"><button class="btn main wide">保存</button></div></form>`);
+}
+function openDay(k, closing) {
+  const d = day(k), sum = rideSum(k), rs = ridesOf(k);
+  const cars = [...new Set(Object.keys(S.days).sort().reverse().map(x => S.days[x].car).filter(Boolean))].slice(0, 4);
+  const lastRest = Object.keys(S.days).filter(x => x < k && S.days[x].rest != null).sort().pop();
+  open(`<form data-form="day" data-k="${k}">${head(label(k))}
+  <fieldset class="seg field">${[['work', '出勤'], ['off', '休日'], ['paid', '有給']].map(([v, t]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
+  <div class="two">${field('開始', 'start', d.start, 'type="time"')}${field('終了', 'end', d.end || (closing ? hm(new Date()) : ''), 'type="time"')}</div>
+  ${field('休憩', 'rest', d.rest, `inputmode="decimal" placeholder="${lastRest ? `前回 ${S.days[lastRest].rest}` : '例 1.5'}"`, '時間')}
+  ${field('日計売上', 'sales', d.sales, `inputmode="numeric" placeholder="${sum != null ? yen(sum) : ''}"`, '円')}
+  ${sum != null ? `<p class="sub">未入力の場合、乗車ごとの合計 ${yen(sum)}円 を使用</p>` : ''}
+  <div class="two">${field('走行距離', 'km', d.km, 'inputmode="decimal"', 'km')}${field('実車距離', 'occ', d.occ, 'inputmode="decimal"', 'km')}</div>
+  <p class="calc" id="calc"></p>
+  ${chips('繁閑', 'busy', BUSY, d.busy, 'radio')}
+  ${chips('出来事', 'tags', TAGS, d.tags, 'checkbox')}
+  <div class="two">${field('車両番号', 'car', d.car, 'inputmode="numeric"')}${field('チップ', 'tip', d.tip, `inputmode="numeric" placeholder="${tipOf(k) ? yen(tipOf(k)) : ''}"`, '円')}</div>
+  ${cars.length ? `<p class="cars">${cars.map(c => `<button type="button" class="btn" data-car="${esc(c)}">${esc(c)}</button>`).join('')}</p>` : ''}
+  ${memoField(d.memo, '例 駅前が混雑、午後から閑散')}
+  <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button></div>
+  <section><div class="row"><h2>乗車履歴</h2><span>${rs.some(r => r.onPos) ? `<button type="button" class="link" data-mapday="${k}">地図</button>　` : ''}<button type="button" class="link" data-addride="${k}">乗車追加</button></span></div>${rs.length ? `<ul class="list rides">${rs.map(rideRow).join('')}</ul>` : ''}</section></form>`);
+  calc();
+}
+function calc() {
+  const f = $('form[data-form=day]', sheet); if (!f) return;
+  const w = f.start.value && f.end.value ? workMin({ start: f.start.value, end: f.end.value, rest: parseNum(f.rest.value, true) || 0 }) : null;
+  const a = parseNum(f.km.value, true), b = parseNum(f.occ.value, true);
+  $('#calc').textContent = `営業時間 ${w == null ? '－' : dur(w)}　実車率 ${a && b != null && b <= a ? (b / a * 100).toFixed(1) + '%' : '－'}`;
+}
+const gmap = r => r.onPos ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/${r.offPos ? `dir/?api=1&travelmode=driving&origin=${r.onPos.lat},${r.onPos.lng}&destination=${r.offPos.lat},${r.offPos.lng}` : `search/?api=1&query=${r.onPos.lat},${r.onPos.lng}`}">Googleマップで${r.offPos ? '道順' : '場所'}を表示</a>` : '';
+/* ---- 動線地図 ---- */
+const PAL = ['#D98E04', '#D2432B', '#7B2382'];
+const COLORS = {
+  amt: ['金額', [['〜1,500円', r => r.amt != null && r.amt <= 1500], ['〜3,000円', r => r.amt != null && r.amt <= 3000], ['3,000円超', r => r.amt > 3000]]],
+  time: ['時間帯', [['〜9時台', r => +r.on.slice(0, 2) < 10], ['10〜13時台', r => +r.on.slice(0, 2) < 14], ['14時台〜', () => true]]]
+};
+let mapBy = 'amt', mapSpan = 'day', mapDay = null;
+function openMap(k) {
+  if (k) { mapSpan = 'day'; mapDay = k; }
+  const dk = mapDay || today(), m = shown || monthOf(today()), ks = daysIn(m), a6 = daysIn(shiftMonth(m, -5))[0];
+  const inS = { day: r => r.day === dk, month: r => r.day >= ks[0] && r.day <= ks[ks.length - 1], half: r => r.day >= a6 && r.day <= ks[ks.length - 1] }[mapSpan];
+  const all = S.rides.filter(r => r.off && inS(r)), rs = all.filter(r => r.onPos).sort((a, b) => a.day + a.on < b.day + b.on ? 1 : -1), use = rs.slice(0, 400), bins = COLORS[mapBy][1];
+  const bin = r => bins.findIndex(b => b[1](r)), pick = (n, opts, v) => `<fieldset class="seg tight">${opts.map(([x, t]) => `<label><input type="radio" name="${n}" data-map="${n}" value="${x}" ${x === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
+  open(`${head('動線地図')}<div class="mapctl">${pick('span', [['day', dk === today() ? '本日' : md(dk)], ['month', `${+m.slice(5)}月`], ['half', '6か月']], mapSpan)}${pick('by', Object.entries(COLORS).map(([x, [t]]) => [x, t]), mapBy)}</div>
+  <p class="legend">${bins.map(([t], i) => `<span><i style="border-color:${PAL[i]}"></i>${t}</span>`).join('')}</p>
+  <div class="map" id="map"><p class="sub">${use.length ? '地図を読込中' : '位置つきの乗車記録がまだありません。'}</p></div>
+  <p class="sub">●乗車　○降車　線は2地点を結んだもので、実際の道順ではありません。${rs.length > 400 ? '新しい400回を表示。' : ''}${all.length > rs.length ? `位置なし ${all.length - rs.length}回。` : ''}</p>`);
+  if (use.length) RideMap.draw($('#map'), use.map(r => ({ a: { lat: r.onPos.lat, lng: r.onPos.lng }, b: r.offPos && { lat: r.offPos.lat, lng: r.offPos.lng }, color: PAL[bin(r)] || '#66758A',
+    html: `<div class="pop"><b>${md(r.day)} ${showT(r.on)}〜${showT(r.off)}</b><br>${esc(r.from || '－')}→${esc(r.to || '－')}<br>${r.amt != null ? yen(r.amt) + '円' : '金額未入力'}${r.how ? `、${esc(r.how)}` : ''}<br>${gmap(r)}</div>` })))
+    .catch(() => { const e = $('#map'); if (e) e.innerHTML = '<p class="sub">地図を読み込めませんでした。通信状態を確認して、開き直してください。</p>'; });
+}
+function openRideSheet(r, isNew) {
+
+  open(`<form data-form="ride" data-id="${esc(r.id)}" data-k="${r.day}">${head('乗車記録')}<p class="sub">${label(r.day)}</p>
+  <div class="two">${field('乗車', 'on', r.on, 'type="time" required')}${field('降車', 'off', r.off, 'type="time"')}</div>
+  ${field('金額', 'amt', r.amt, 'inputmode="numeric"', '円')}
+  <fieldset class="seg field">${HOW.map(h => `<label><input type="radio" name="how" value="${h}" ${r.how === h ? 'checked' : ''}><span>${h}</span></label>`).join('')}</fieldset>
+  <div class="two">${field('乗車地', 'from', r.from)}${field('降車地', 'to', r.to)}</div>
+  ${chips('種別', 'tags', RTAGS, r.tags || [], 'checkbox')}
+  ${field('チップ', 'tip', r.tip, 'inputmode="numeric"', '円')}
+  ${memoField(r.memo, '')}
+  ${gmap(r)}
+  <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button>${isNew ? '' : `<button type="button" class="btn bad wide" data-del="${esc(r.id)}">削除</button>`}</div></form>`);
+}
+function openGoal(m) {
+  const g = goalOf(m);
+  open(`<form data-form="goal" data-m="${m}">${head(`${+m.slice(5)}月目標`)}
+  ${field('目標売上', 'goal', g && g.own ? g.yen : '', `inputmode="numeric" placeholder="${g && !g.own ? yen(g.yen) : ''}"`, '円')}
+  ${g && !g.own ? `<p class="sub">未入力の場合、${+g.from.slice(5)}月と同額の${yen(g.yen)}円で設定</p>` : ''}
+  <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">設定</button></div></form>`);
+}
+
+let timer, undo;
+function toast(text, back) {
+  clearTimeout(timer); undo = back;
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(text)}</span>${back ? '<button class="link" data-act="undo">取消</button>' : ''}`;
+  t.classList.add('show');
+  timer = setTimeout(() => { t.classList.remove('show'); undo = null; }, back ? 8000 : 4000);
+}
+function withUndo(text) { const before = JSON.stringify(S); return () => { save(); render(); toast(text, () => { S = JSON.parse(before); save(); render(); toast('取消済み'); }); }; }
+
+/* 位置から地名を引く（国土地理院）。圏外なら、つながったときに続きをする */
+const CITY = { 26101: '北区', 26102: '上京区', 26103: '左京区', 26104: '中京区', 26105: '東山区', 26106: '下京区', 26107: '南区', 26108: '右京区', 26109: '伏見区', 26110: '山科区', 26111: '西京区', 26204: '宇治市', 26206: '亀岡市', 26207: '城陽市', 26208: '向日市', 26209: '長岡京市', 26210: '八幡市', 26211: '京田辺市', 26303: '大山崎町', 26322: '久御山町', 25201: '大津市', 25206: '草津市', 25207: '守山市', 25208: '栗東市', 25210: '野洲市', 27207: '高槻市', 27210: '枚方市', 28207: '伊丹市' };
+let posWarned = false, naming_ = false, more = false;
+async function naming() {
+  if (naming_) { more = true; return; }
+  if (!navigator.onLine || S.set.place !== 'name') return;
+  naming_ = true;
+  try {
+    const from = addDays(ymd(new Date()), -30), todo = [];
+    for (const r of S.rides) if (r.day >= from) for (const [p, n] of [['onPos', 'from'], ['offPos', 'to']]) if (r[p] && !r[p].done) todo.push([r.id, p, n, r[p]]);
+    for (const [id, p, n, q] of todo.slice(0, 8)) {
+      const res = await fetch(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${q.lat.toFixed(4)}&lon=${q.lng.toFixed(4)}`, { signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer' });
+      if (!res.ok) break;
+      const x = (await res.json()).results, r = S.rides.find(y => y.id === id);
+      if (!r || !r[p]) continue;
+      r[p].done = true;
+      if (x && !r[n]) r[n] = [CITY[x.muniCd], x.lv01Nm === '－' ? '' : x.lv01Nm].filter(Boolean).join(' ');
+      save();
+    }
+    if (todo.length) tick();
+  } catch { /* 次の機会にもう一度 */ } finally { naming_ = false; if (more) { more = false; naming(); } }
+}
+/* 手で直していない欄は、入力中に届いた地名を消さない */
+const kept = (input, now) => input.value === input.defaultValue && now ? now : input.value.trim();
+
+function press() {
+  if (Date.now() - lastPress < 1200) return;      // 二度押しよけ
+  lastPress = Date.now();
+  const cur = openRide(), t = hm(new Date());
+  const done = withUndo(cur ? `${showT(t)} 降車` : `${showT(t)} 乗車`);
+  let id;
+  if (cur) { cur.off = t; id = cur.id; }
+  else { if (day(today()).kind === 'off') setDay(today(), { kind: 'work' }); id = `${Date.now()}`; S.rides.push({ id, day: today(), on: t, off: '', amt: null, how: '', memo: '', onPos: null, offPos: null }); }
+  done();
+  if (S.set.place && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
+    const r = S.rides.find(x => x.id === id); if (!r || (cur && !r.off)) return;
+    r[cur ? 'offPos' : 'onPos'] = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; save(); naming();
+  }, x => { if (x.code === 1 && !posWarned) { posWarned = true; toast('位置情報が許可されていないため、場所は記録されません'); } }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+}
+async function give(name, type, text) {
+  const file = new File([text], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+function csv() {
+  // 先頭が = などのメモを、表計算ソフトが式として動かさないようにする
+  const q = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = `'${v}`; return `"${v.replace(/"/g, '""')}"`; };
+  const ks = [...new Set([...Object.keys(S.days), ...S.rides.map(r => r.day)])].sort();
+  const rows = [['日付', '曜日', '区分', '開始時間', '終了時間', '休憩時間', '営業時間', '個人売上', '走行距離', '実車距離', '実車率', '乗車回数', '車両番号', '繁閑', '出来事', 'チップ', 'メモ']];
+  for (const k of ks) { const d = day(k), w = workMin(d);
+    rows.push([k, WD[toDate(k).getDay()], { work: '出勤', off: '休日', paid: '有給' }[d.kind], d.start, d.end, d.rest, w == null ? '' : (w / 60).toFixed(2), salesOf(k), d.km, d.occ, d.km && d.occ != null ? (d.occ / d.km).toFixed(4) : '', ridesOf(k).filter(r => r.off).length, d.car, d.busy, d.tags.join('・'), tipOf(k), d.memo]); }
+  return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n');
+}
+
+/* ---- 操作 ---- */
+const acts = {
+  press,
+  start() { const done = withUndo(`${showT(hm(new Date()))} 出庫`); setDay(today(), { start: hm(new Date()), kind: 'work' }); done(); },
+  close() { if (openRide()) return toast('先に「降車」を押してください'); openDay(today(), true); },
+  cancel() { if (leaveOk()) sheet.close(); },
+  note: openNote,
+  plan() { openPlan(shown || monthOf(today())); },
+  search() { openSearch(); },
+  map() { mapDay = null; mapSpan = tab === 'today' ? 'day' : 'month'; openMap(); },
+  ai: openAI,
+  monthnote() { openMonthNote(shown || monthOf(today())); },
+  undo() { const f = undo; undo = null; if (f) f(); },
+  backup() { give(`営業記録-${ymd(new Date())}.json`, 'application/json', JSON.stringify(S)); },
+  csv() { give(`営業記録-${ymd(new Date())}.csv`, 'text/csv', csv()); },
+  restore() { $('#file').click(); },
+  pick() { const k = today(); open(`<form data-form="pick">${head('日付指定')}${field('日付', 'd', k, 'type="date" required')}<div class="stack"><button class="btn main wide">開く</button></div></form>`); }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.tab) { tab = d.tab; shown = null; render(); scrollTo(0, 0); }
+  else if (d.act) acts[d.act]();
+  else if ('voice' in d) voice();
+  else if (d.find) openSearch(d.find);
+  else if (d.mapday) { if (leaveOk()) openMap(d.mapday); }
+  else if (d.car) { const i = $('[name=car]', sheet); i.value = d.car; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  else if (d.plan) cyclePlan(d.plan);
+  else if (d.day) openDay(d.day);
+  else if (d.goal) openGoal(d.goal);
+  else if (d.move) { shown = shiftMonth(shown || monthOf(today()), +d.move); render(); }
+  else if (d.ride) { const r = S.rides.find(x => x.id === d.ride); if (r && leaveOk()) openRideSheet(r); }
+  else if (d.addride) { if (leaveOk()) openRideSheet({ id: `${Date.now()}`, day: d.addride, on: '', off: '', amt: null, how: '', memo: '' }, true); }
+  else if (d.del) { const done = withUndo('削除しました'); S.rides = S.rides.filter(r => r.id !== d.del); sheet.close(); done(); }
+});
+/* 書きかけの日の記録から乗車へ移るとき、黙って捨てない */
+let dirty = false;
+const leaveOk = () => !sheet.open || !dirty || confirm('入力中の内容を破棄しますか？');
+sheet.addEventListener('input', e => { if (e.target.name === 'q') { $('#found').innerHTML = find(e.target.value); return; } dirty = true; calc(); });
+sheet.addEventListener('cancel', e => { if (!leaveOk()) e.preventDefault(); });
+sheet.addEventListener('close', () => { stopVoice(); dirty = false; render(); });
+new MutationObserver(() => { dirty = false; }).observe(sheet, { childList: true });
+
+document.addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target, kind = f.dataset.form, bad = t => { const x = $('.err', f); x ? x.textContent = t : toast(t); };
+  const num = (n, dec) => parseNum(f[n].value, dec);
+  if (kind === 'quick') {
+    const v = num('amt'); if (v == null || isNaN(v)) return bad('金額は数字で入れてください');
+    S.rides.find(r => r.id === f.dataset.id).amt = v; if (save()) toast(`${yen(v)}円 登録`); document.activeElement.blur(); return render();
+  }
+  const checked = n => [...f.querySelectorAll(`[name=${n}]:checked`)].map(x => x.value);
+  if (kind === 'pick') return openDay(f.d.value);
+  if (kind === 'search') return document.activeElement.blur();
+  if (kind === 'ai') {
+    const text = f.text.value, copy = () => navigator.clipboard.writeText(text).then(() => { dirty = false; sheet.close(); toast('文章をコピーしました'); }, () => alert('コピーできませんでした。文章を選んでコピーしてください'));
+    if (navigator.share) navigator.share({ text }).catch(x => { if (x.name !== 'AbortError') copy(); }); else copy();
+    return;
+  }
+  if (kind === 'monthnote') { const v = f.memo.value.trim(); if (v) S.notes[f.dataset.m] = v; else delete S.notes[f.dataset.m]; }
+  if (kind === 'note') {
+    const v = f.memo.value.trim(), r = checked('to')[0] === 'ride' && S.rides.find(x => x.id === f.dataset.ride);
+    if (!v) return bad('メモが空です');
+    const add = a => a ? `${a}、${v}` : v;
+    if (r) r.memo = add(r.memo); else setDay(f.dataset.k, { memo: add(day(f.dataset.k).memo) });
+  }
+  if (kind === 'goal') {
+    let v = num('goal'); const g = goalOf(f.dataset.m);
+    if (v == null && g) v = g.yen;
+    if (!v) return bad('目標は1円以上の数字で入れてください');
+    S.goals[f.dataset.m] = v;
+  }
+  if (kind === 'ride') {
+    const v = num('amt'), old = S.rides.find(r => r.id === f.dataset.id);
+    if (isNaN(v ?? 0)) return bad('金額は数字で入れてください');
+    const tip = num('tip'); if (isNaN(tip ?? 0)) return bad('チップは数字で入れてください');
+    if (!f.off.value && !(old && !old.off)) return bad('降車の時刻を入れてください');
+    const o = { id: f.dataset.id, day: f.dataset.k, on: f.on.value, off: f.off.value, amt: v, how: f.how.value, memo: f.memo.value.trim(), from: kept(f.from, old && old.from), to: kept(f.to, old && old.to), tags: checked('tags'), tip };
+    old ? Object.assign(old, o) : S.rides.push({ onPos: null, offPos: null, ...o });
+  }
+  if (kind === 'day') {
+    const o = { rest: num('rest', true), sales: num('sales'), km: num('km', true), occ: num('occ', true), tip: num('tip') };
+    for (const [n, t] of [['rest', '休憩'], ['sales', '日計売上'], ['km', '走行距離'], ['occ', '実車距離'], ['tip', 'チップ']]) if (Number.isNaN(o[n])) return bad(`${t}は数字で入れてください`);
+    if (o.km != null && o.occ != null && o.occ > o.km) return bad('実車距離が走行距離より大きくなっています');
+    const a = f.start.value, b = f.end.value;
+    if (a && b && (o.rest || 0) * 60 > span(a, b)) return bad('休憩が、開始から終了までより長くなっています');
+    setDay(f.dataset.k, { ...o, kind: f.kind.value, start: a, end: b, memo: f.memo.value.trim(), car: f.car.value.trim(), busy: checked('busy')[0] || '', tags: checked('tags') });
+  }
+  if (save()) { sheet.close(); render(); toast('保存しました'); }
+});
+document.addEventListener('change', async e => {
+  const d = e.target.dataset;
+  if (d.map) { if (d.map === 'by') mapBy = e.target.value; else mapSpan = e.target.value; dirty = false; return openMap(); }
+  if (d.set === 'close') S.set.close = +e.target.value;
+  else if (d.work) { const i = +d.work; S.set.work = e.target.checked ? [...S.set.work, i] : S.set.work.filter(x => x !== i); }
+  else if (d.metric) { metric = d.metric; const y = scrollY; render(); scrollTo(0, y); return; }
+  else if ('place' in d) S.set.place = d.place;
+  else if (e.target.id === 'file') {
+    const file = e.target.files[0]; if (!file) return; let o = null;
+    try { o = clean(JSON.parse(await file.text())); } catch { /* 下で知らせる */ }
+    e.target.value = '';
+    if (!o) return toast('バックアップとして読めないファイルです');
+    if (!confirm(`現在の記録をバックアップ（${Object.keys(o.days).length}日分、乗車${o.rides.length}回）に置きかえますか？`)) return;
+    const done = withUndo('復元しました'); S = o; broken = false; return done();
+  } else return;
+  save();
+});
+/* 図の上を押す・なぞると、その位置の数値を下の一行に出す */
+for (const ev of ['pointerover', 'click']) document.addEventListener(ev, e => {
+  const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) return;
+  const f = t.closest('figure'); $('.hint', f).textContent = t.dataset.tip;
+  f.querySelectorAll('.pick').forEach(x => x.classList.remove('pick')); t.classList.add('pick');
+});
+/* 画面に戻ったときと1分ごとに、経過時間と日付を合わせる。入力中は触らない */
+addEventListener('online', naming);
+const tick = () => { naming(); if (!document.hidden && !sheet.open && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && tab === 'today') render(); };
+document.addEventListener('visibilitychange', tick); setInterval(tick, 30000);
+
+/* ---- お試し用の架空データ ---- */
+const SPOTS = [['下京区 東塩小路町', 34.9858, 135.7588], ['東山区 祇園町南側', 35.0037, 135.7751], ['西京区 嵐山元録山町', 35.0094, 135.6668], ['中京区 烏丸御池', 35.0109, 135.7596], ['伏見区 深草', 34.9671, 135.7727], ['左京区 岡崎', 35.0142, 135.7835], ['南区 上鳥羽', 34.9641, 135.7448], ['山科区 竹鼻', 34.9925, 135.8172], ['右京区 西院', 35.0030, 135.7317], ['上京区 今出川', 35.0300, 135.7600], ['北区 金閣寺町', 35.0394, 135.7292]];
+function places(r, rnd) {
+  const a = SPOTS[Math.floor(rnd() ** 1.7 * SPOTS.length)]; let b = a; while (b === a) b = SPOTS[Math.floor(rnd() * SPOTS.length)];
+  const p = s => ({ lat: +(s[1] + (rnd() - .5) * .012).toFixed(5), lng: +(s[2] + (rnd() - .5) * .012).toFixed(5), done: true });
+  return { ...r, from: a[0], to: b[0], onPos: p(a), offPos: p(b) };
+}
+function sample() {
+  const s = blank(), t = ymd(new Date()); S = s; let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 200; i >= 1; i--) {
+    const k = addDays(t, -i), w = toDate(k).getDay(); if (w === 0 || w === 6) continue;
+    const season = 1 + .16 * Math.sin(i / 28), n = 9 + Math.floor(rnd() * 6); let at = 335, sum = 0;
+    const clock = m => `${p2(Math.floor(m / 60))}:${p2(m % 60)}`;
+    for (let j = 0; j < n && at < 900; j++) {
+      const len = 9 + Math.floor(rnd() * 26), amt = Math.round((700 + len * 88 * season) / 10) * 10, p = rnd();
+      s.rides.push(places({ id: `h${i}-${j}`, day: k, on: clock(at), off: clock(at + len), amt, how: HOW[p < .3 ? 0 : p < .55 ? 1 : p < .8 ? 3 : 4], memo: '' }, rnd));
+      sum += amt; at += len + 8 + Math.floor(rnd() * 38);
+    }
+    const occ = Math.round(sum / 520), km = Math.round(occ / (.36 + rnd() * .1 + (season - 1) * .4));
+    s.days[k] = { kind: 'work', start: `05:${p2(20 + Math.floor(rnd() * 12))}`, end: `15:${p2(Math.floor(rnd() * 59))}`, rest: 2, sales: null, km, occ, memo: i % 9 === 0 ? '雨、駅の列が短い' : '' };
+  }
+  [550000, 550000, 600000, 600000, 600000, 600000].forEach((g, i) => { s.goals[shiftMonth(monthOf(t), i - 6)] = g; });
+  s.days[t] = { ...day(t), start: '05:30' };
+  [['05:52', '06:10', 2400, 'GO'], ['06:31', '06:44', 1300, '流し'], ['07:15', '07:52', 5200, 'DiDi']].forEach(([on, off, amt, how], i) => s.rides.push(places({ id: `s${i}`, day: t, on, off, amt, how, memo: '' }, rnd)));
+  return s;
+}
+
+S = load();
+render();
+if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
