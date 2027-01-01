@@ -506,7 +506,7 @@ function vSettings() {
   ${Nav.setting()}
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
   <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
-  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 ver. ${version}）` : ''}</p></section>`;
+  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 ver. ${version}）` : ''}</p>${DEMO ? '<button class="link" data-act="news">更新内容を見る</button>' : ''}</section>`;
 }
 
 /* ---- 入力画面 ---- */
@@ -825,7 +825,7 @@ const acts = {
   plan() { openPlan(shown || monthOf(today())); },
   search() { openSearch(); },
   map() { mapDay = null; mapSpan = tab === 'today' ? 'day' : 'month'; openMap(); },
-  ai: openAI,
+  ai: openAI, news: showNews,
   morning() { const k = today(), done = withUndo('朝の画面にしました'); S.rides = S.rides.filter(r => r.day !== k); delete S.days[k]; tab = 'today'; done(); },
   syncstart: () => Sync.start(), synclink: () => Sync.send(), syncnow: () => Sync.run(), syncstop: () => Sync.stop(),
   monthnote() { openMonthNote(shown || monthOf(today())); },
@@ -947,6 +947,26 @@ addEventListener('online', () => { naming(); Wx.load(); });
 const tick = () => { naming(); Wx.load(); if (!document.hidden && !sheet.open && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && tab === 'today') render(); };
 document.addEventListener('visibilitychange', tick); setInterval(tick, 30000);
 
+/* ---- バージョンアップのお知らせ（まだ試用画面だけ） ----
+   使い方が変わった更新のときだけ NEWS を書き換える。3つまで、説明は1行。端末ごとに1回、乗車中を避けて出す */
+const NEWS = { v: 43, items: [['乗車中の画面が1枚に', '音声メモと取消は一番下'], ['出庫の押し忘れを補う', '最初の乗車のとき、自動で記録'], ['営業終了の入力を短く', '車両番号などは「その他」の中']] };
+const NK = DEMO ? 'taxi-news-demo' : 'taxi-news';
+function showNews() {
+  if ($('#news')) return;
+  const n = document.createElement('dialog'); n.id = 'news';
+  n.innerHTML = `<div class="row"><h1 tabindex="-1" autofocus>バージョンアップしました</h1><span class="sub nb">ver. ${NEWS.v}</span></div><ul>${NEWS.items.map(([a, b]) => `<li><b>${a}</b><span class="sub">${b}</span></li>`).join('')}</ul><button class="btn main wide">確認</button>`;
+  const seen = () => { try { localStorage.setItem(NK, NEWS.v); } catch { /* 次に開いたときにも出る */ } };
+  $('button', n).onclick = () => { seen(); n.close(); };
+  n.onclose = () => { seen(); n.remove(); };
+  document.body.append(n); n.showModal();
+}
+function news() {
+  if (!DEMO || document.hidden || sheet.open || openRide() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  let seen = NEWS.v; try { seen = +localStorage.getItem(NK) || 0; } catch { /* 覚えられない端末では出さない */ }
+  if (seen < NEWS.v) showNews();
+}
+document.addEventListener('visibilitychange', news);
+
 /* ---- お試し用の架空データ ---- */
 const SPOTS = [['下京区 東塩小路町', 34.9858, 135.7588], ['東山区 祇園町南側', 35.0037, 135.7751], ['西京区 嵐山元録山町', 35.0094, 135.6668], ['中京区 烏丸御池', 35.0109, 135.7596], ['伏見区 深草', 34.9671, 135.7727], ['左京区 岡崎', 35.0142, 135.7835], ['南区 上鳥羽', 34.9641, 135.7448], ['山科区 竹鼻', 34.9925, 135.8172], ['右京区 西院', 35.0030, 135.7317], ['上京区 今出川', 35.0300, 135.7600], ['北区 金閣寺町', 35.0394, 135.7292]];
 function places(r, rnd) {
@@ -975,7 +995,7 @@ function sample() {
 }
 
 S = load();
-render(); Wx.load(); addEventListener('DOMContentLoaded', () => { if (openRide()) render(); });
+render(); Wx.load(); addEventListener('DOMContentLoaded', () => { if (openRide()) render(); news(); });
 if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist();
 /* 開いたとき・画面に戻ったときに最新版を確かめ、届いたら読み直す。
    入力中と、操作から20秒（位置の取得は最長15秒）は待つ。記録は localStorage にあるので消えない */

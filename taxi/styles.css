@@ -283,3 +283,7 @@ dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.duo .btn{min-height:48px;padding:6px 8px;font-size:16px}
 .btn.quiet{border-color:transparent;background:none;color:var(--sub);font-weight:600;text-decoration:underline;text-underline-offset:4px}
 @media(min-width:560px) and (max-height:480px){.tidy .on .press{height:110px;min-height:0}}
+/* バージョンアップのお知らせ */
+#news{width:calc(100% - 40px);max-width:400px;height:fit-content;max-height:calc(100% - 40px);margin:auto;padding:22px 20px 20px;border-radius:20px;background:var(--white)}
+#news h1{font-size:21px;outline:0}#news ul{margin:14px 0 20px;padding:0;list-style:none}
+#news li{padding:12px 0;border-top:1px solid var(--line)}#news li b{display:block;font-size:18px}
