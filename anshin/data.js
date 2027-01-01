@@ -59,17 +59,18 @@ const WALK = 60;   // 高齢の人のゆっくりした歩き：1分に60m
 /* 3分の案内：さくらさんの物語。sec はその画面を見せる秒数（合計180秒）
    meet は玄関先に立つ人、link は連絡や相談の線、big は最初のひき具合 */
 const GUIDE = [
-  { at: 'home', big: 620, hour: 7.6, sec: 16, title: 'ここは、さくらさんの暮らす街', text: '82歳、ひとり暮らし。足腰は少し弱りましたが、住み慣れた家で暮らしています。' },
-  { meet: ['sakura'], at: 'home', hour: 9, sec: 13, title: '「これからも、この家で」', text: '楽しみは、週に一度の通いの場。今日はその日です。' },
-  { from: 'home', to: 'kayoi', by: 'walk', hour: 9.5, sec: 18, close: 26, title: '自分の足で、出かけていく', text: '歩いて行ける場所がある。それが、毎日の張りになります。' },
-  { meet: ['sakura', 'mori', 'tanaka'], at: 'kayoi', hour: 10.3, sec: 15, title: '顔なじみが、待っている', text: '将棋の先生の森さん、民生委員の田中さん。休めば「どうしたの」と気づいてくれます。' },
-  { at: 'home', link: [['home', 'nurse'], ['nurse', 'clinic']], hour: 20.5, sec: 16, title: '夜、熱が出た', text: '契約している訪問看護に電話します。看護師は、かかりつけ医とも連絡を取り合います。' },
-  { from: 'nurse', to: 'home', by: 'car', hour: 20.5, sec: 17, title: '今度は、街のほうから来てくれる', text: '出かけられないときは、看護師が家へ。急を要するときは、迷わず119番です。' },
-  { at: 'hospital', wide: 1, link: [['hospital', 'caremane'], ['caremane', 'nurse'], ['caremane', 'clinic'], ['caremane', 'home']], hour: 11, sec: 18, title: '別の日。入院しても、帰る準備が始まる', text: '病院、ケアマネジャー、看護師、医師。本人の希望を聞きながら、家での暮らしを整えます。' },
-  { from: 'hospital', to: 'home', by: 'van', hour: 14, sec: 15, title: '退院。住み慣れた家へ', text: '帰る日には、支える人たちの予定が決まっています。' },
-  { meet: ['sakura', 'aoki', 'nishimura'], at: 'home', hour: 15, sec: 14, title: '帰ってからも、つづく', text: '看護師の青木さんとケアマネジャーの西村さん。いつもの顔が、家を訪ねてくれます。' },
-  { meet: ['sakura', 'mori', 'tanaka'], at: 'kayoi', hour: 10.3, sec: 14, title: '数週間後。また、いつもの場所へ', text: '「おかえりなさい」。守られたのは、さくらさんの、いつもの暮らしです。' },
-  { circle: 1, hour: 18.6, sec: 24, title: 'これが、安心圏', text: '出かける場所も、来てくれる人もある。街ぜんぶで、一軒の家を支えています。' },
+  { at: 'home', big: 620, hour: 7.6, sec: 14, title: 'ここは、さくらさんの暮らす街', text: '82歳、ひとり暮らし。足腰は少し弱りましたが、住み慣れた家で暮らしています。' },
+  { meet: ['sakura'], at: 'home', hour: 9, sec: 11, title: '「これからも、この家で」', text: '楽しみは、週に一度の通いの場。今日はその日です。' },
+  { from: 'home', to: 'kayoi', by: 'walk', hour: 9.5, sec: 16, close: 26, title: '自分の足で、出かけていく', text: '歩いて行ける場所がある。それが、毎日の張りになります。' },
+  { meet: ['sakura', 'mori', 'tanaka'], at: 'kayoi', hour: 10.3, sec: 13, title: '顔なじみが、待っている', text: '将棋の先生の森さん、民生委員の田中さん。休めば「どうしたの」と気づいてくれます。' },
+  { at: 'home', link: [['home', 'nurse'], ['nurse', 'clinic']], hour: 20.5, sec: 14, title: '夜、熱が出た', text: '契約している訪問看護に電話します。看護師は、かかりつけ医とも連絡を取り合います。' },
+  { from: 'nurse', to: 'home', by: 'car', hour: 20.5, sec: 16, title: '今度は、街のほうから来てくれる', text: '出かけられないときは、看護師が家へ。急を要するときは、迷わず119番です。' },
+  { at: 'hospital', wide: 1, link: [['hospital', 'caremane'], ['caremane', 'nurse'], ['caremane', 'clinic'], ['caremane', 'home']], hour: 11, sec: 16, title: '別の日。入院しても、帰る準備が始まる', text: '病院、ケアマネジャー、看護師、医師。本人の希望を聞きながら、家での暮らしを整えます。' },
+  { from: 'hospital', to: 'home', by: 'van', hour: 14, sec: 13, title: '退院。住み慣れた家へ', text: '帰る日には、支える人たちの予定が決まっています。' },
+  { meet: ['sakura', 'aoki', 'nishimura'], at: 'home', hour: 15, sec: 13, title: '帰ってからも、つづく', text: '看護師の青木さんとケアマネジャーの西村さん。いつもの顔が、家を訪ねてくれます。' },
+  { arrive: ['hara', 'sakura'], at: 'home', hour: 13.6, sec: 20, title: '暮らしの手助けも、家まで', text: '訪問介護の原さんが、決めた日に来ます。買い物と掃除を手伝ってもらい、料理は今も自分で。' },
+  { meet: ['sakura', 'mori', 'tanaka'], at: 'kayoi', hour: 10.3, sec: 12, title: '数週間後。また、いつもの場所へ', text: '「おかえりなさい」。守られたのは、さくらさんの、いつもの暮らしです。' },
+  { circle: 1, hour: 18.6, sec: 22, title: 'これが、安心圏', text: '出かける場所も、来てくれる人もある。街ぜんぶで、一軒の家を支えています。' },
 ];
 /* 「安心圏」ボタンで、家のまわりに順に浮かび上がるもの。out: 出かける道　visit: 来てくれる道　link: 相談や連絡 */
 const CIRCLE = [
