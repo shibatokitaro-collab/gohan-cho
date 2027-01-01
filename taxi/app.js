@@ -646,9 +646,15 @@ function openMap(k) {
   open(`${head('動線地図')}<div class="mapctl">${pick('span', [['day', dk === today() ? '本日' : md(dk)], ['month', `${+m.slice(5)}月`], ['half', '6か月']], mapSpan)}${pick('by', Object.entries(COLORS).map(([x, [t]]) => [x, t]), mapBy)}</div>
   <p class="legend">${bins.map(([t], i) => `<span><i style="border-color:${PAL[i]}"></i>${t}</span>`).join('')}</p>
   <div class="map" id="map"><p class="sub">${use.length ? '地図を読込中' : '位置つきの乗車記録がまだありません。'}</p></div>
-  <p class="sub">●乗車　○降車　線は2地点を結んだもので、実際の道順ではありません。${rs.length > 400 ? '新しい400回を表示。' : ''}${all.length > rs.length ? `位置なし ${all.length - rs.length}回。` : ''}</p>`);
-  if (use.length) RideMap.draw($('#map'), use.map(r => ({ a: { lat: r.onPos.lat, lng: r.onPos.lng }, b: r.offPos && { lat: r.offPos.lat, lng: r.offPos.lng }, color: PAL[bin(r)] || '#66758A',
-    html: `<div class="pop"><b>${md(r.day)} ${showT(r.on)}〜${showT(r.off)}</b><br>${esc(r.from || '－')}→${esc(r.to || '－')}<br>${r.amt != null ? yen(r.amt) + '円' : '金額未入力'}${r.how ? `、${esc(r.how)}` : ''}<br>${gmap(r)}</div>` })))
+  <p class="sub">●乗車　○降車　<span id="mapnote">${DEMO && mapSpan !== 'half' ? '' : '線は2地点を結んだもので、実際の道順ではありません。'}</span>${rs.length > 400 ? '新しい400回を表示。' : ''}${all.length > rs.length ? `位置なし ${all.length - rs.length}回。` : ''}</p>`);
+  /* 試作：道路に沿った線（試用画面だけ）。乗車から降車までだけ。次の乗車までは流して走るので描かない */
+  const near = (a, b) => km2(a, b) < .15, asc = use.slice().reverse(), one = DEMO && mapSpan === 'day';
+  const wayOf = r => DEMO && mapSpan !== 'half' ? { road: !!r.offPos && !near(r.onPos, r.offPos), ...(one ? { no: asc.indexOf(r) + 1 } : {}) } : {};
+  const told = x => { const e = $('#mapnote'); if (!e) return;
+    e.textContent = x.ng ? (x.ok ? '一部の道順を取得できず、直線で表示しています。' : '道順を取得できないため、2地点を結んだ線で表示しています。')
+      : `線は道路に沿った推定の道順。乗車の合計 約${(x.m / 1000).toFixed(1)}km`; };
+  if (use.length) RideMap.draw($('#map'), use.map(r => ({ ...wayOf(r), a: { lat: r.onPos.lat, lng: r.onPos.lng }, b: r.offPos && { lat: r.offPos.lat, lng: r.offPos.lng }, color: PAL[bin(r)] || '#66758A',
+    html: `<div class="pop"><b>${md(r.day)} ${showT(r.on)}〜${showT(r.off)}</b><br>${esc(r.from || '－')}→${esc(r.to || '－')}<br>${r.amt != null ? yen(r.amt) + '円' : '金額未入力'}${r.how ? `、${esc(r.how)}` : ''}<br>${gmap(r)}</div>` })), told)
     .catch(() => { const e = $('#map'); if (e) e.innerHTML = '<p class="sub">地図を読み込めませんでした。通信状態を確認して、開き直してください。</p>'; });
 }
 function openRideSheet(r, isNew) {
