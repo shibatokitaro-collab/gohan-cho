@@ -20,5 +20,5 @@ window.__gen=(route,mode)=>{
  })}
  const pi=o=>{const r={};for(const k in o)r[k]=o[k].map(a=>[+a.x.toFixed(2),+a.y.toFixed(2),+a.z.toFixed(2),+(a.r||0).toFixed(3),a.c||'',+(a.s||1).toFixed(2)]);return r};
  return{G,imgs,inn:pi(b.A),out:pi(b.addO),path:W.path,legs:W.legs}};
-window.__tex=()=>{const o={};for(const k in TH)for(const p of['f','w','cm'])if(TH[k][p])o[p+'_'+k]=TH[k][p].image.toDataURL('image/png');POST.forEach((t,i)=>o['p_'+i]=t.image.toDataURL('image/png'));for(const k of['brick','black','kpillar','kfloor',...Object.keys(FS)])o['t_'+k]=front(k).image.toDataURL('image/png');o.t_win=winT().image.toDataURL();if(Tc.ring)o.t_ring=Tc.ring.image.toDataURL();return o};
+window.__tex=()=>{const o={};for(const k in TH)for(const p of['f','w','cm'])if(TH[k][p])o[p+'_'+k]=TH[k][p].image.toDataURL('image/png');POST.forEach((t,i)=>o['p_'+i]=t.image.toDataURL('image/png'));for(const k of['brick','black','kpillar','kfloor',...Object.keys(FS)])o['t_'+k]=front(k).image.toDataURL('image/png');o.t_win=winT().image.toDataURL();o.t_ev=evSign().image.toDataURL('image/png');if(Tc.ring)o.t_ring=Tc.ring.image.toDataURL();return o};
 window.__props=()=>{const o={};for(const k in PG){const g=PG[k];o[k]={p:[...g.attributes.position.array].map(a=>+a.toFixed(3)),i:[...g.index.array],c:[...g.attributes.col.array]}}return o};

@@ -171,11 +171,100 @@ ROUTES={
  ('marunouchi','u'):fix(dg(MR[:-1])+dg(south(MR[-1]))),('marunouchi','s'):street(dg(MR[:-1]+M1up)),
  ('keiyo','u'):dg(KY)+dg(keiyo_tail()),
  ('chiyoda','u'):b5(dg(CH)),('mita','u'):b5(dg(HB)),('hibiya','u'):b5(dg(HY)),('yurakucho-metro','u'):b5(dg(YL)),('yurakucho','s'):dg(YU)}
+# ---- 段差なし（エレベーターでつなぐ道）。evは かごの中心(x,y)と 着く階の高さで書き、lift() が 入口・出口・降りてすぐの3mに ほどく
+EVS=sg('u','エレベーター','Elevator')
+def EVT(t,s,place): return S(t,s,'ev',place,None)
+def lift(l):
+  o=[]
+  for i,n in enumerate(l):
+    n=c(n)
+    if n['k']!='ev': o.append(n);continue
+    C=n['p'];q=o[-1];x=o[-2]['p'];y=l[i+1]['p']
+    d=math.dist(x[:2],C[:2]);U=((C[0]-x[0])/d,(C[1]-x[1])/d)
+    V=max([(U[0],U[1]),(-U[0],-U[1]),(-U[1],U[0]),(U[1],-U[0])],key=lambda v:v[0]*(y[0]-C[0])+v[1]*(y[1]-C[1]))
+    R=1.15;q['p']=(round(C[0]-U[0]*R,2),round(C[1]-U[1]*R,2),q['p'][2])
+    n['p']=(round(C[0]+V[0]*R,2),round(C[1]+V[1]*R,2),C[2]);n['lay']=dict(c=[round(C[0],2),round(C[1],2)],u=[round(v,4) for v in U],v=[round(v,4) for v in V],fl=n['fl'])
+    o.append(n);y=l[i+1];o.append(dict(c(y),p=(round(C[0]+V[0]*(R+3.2),2),round(C[1]+V[1]*(R+3.2),2),C[2]),gate=None,door=None,marks=[],signs=[]));l[i+1]=dict(y,st=None if y.get('st') else y.get('st'))
+  return o
+GO=S('ホームの エレベーターへ','「エレベーター」の案内の方へ。2階ぶんを まっすぐ降ります','up','在来線ホーム',EVS)
+SOU=S('降りたら「丸の内南口」へ','南通路に出ます。黄色い案内の方へ進みます','up','1階 南通路',sg('u','丸の内南口','Marunouchi South Exit'))
+ST_E=lambda:street([])
+Je=[g(229,175.5,6),g(216,139.3,6,k='plat',w=10,line='yamanote',st=dict(GO,s='階段の先、有楽町寄りにあります。1階まで降ります')),
+    g(216,139.3,0,k='ev',fl=('ホーム','1階'),st=EVT('エレベーターで 1階へ','ホームから 改札のある階まで降ります','在来線ホーム')),
+    g(212,145,0,w=9,th='jr',st=SOU),g(196,145,0,w=10,th='jr'),OUTG()]
+Ce=[g(209,233,13),g(195,187.1,13,k='plat',w=10,line='chuo',st=dict(GO,s='3階のホームから 1階まで降ります',place='中央線ホーム（3階）')),
+    g(195,187.1,0,k='ev',fl=('3階 ホーム','1階'),st=EVT('エレベーターで 1階へ','3階のホームから 1階まで降ります','中央線ホーム')),
+    g(188,176,0,w=8,th='jr',st=dict(SOU,s='丸の内側の通路を 南へ。「丸の内南口」の案内の方へ',place='1階 丸の内側の通路')),
+    g(182.5,146,0,w=8,th='jr',st=S('突き当たりの手前を 右へ','「丸の内南口」の改札が見えます','right','1階 南通路',sg('r','丸の内南口','Marunouchi South Exit'))),OUTG()]
+SHG=S('ホームの エレベーターへ','6〜7号車あたりにあります','up','新幹線ホーム',EVS)
+SHE=EVT('エレベーターで 下へ','ホームによって 1階か その上のM2階で降ります。どちらも 短いスロープの先は 同じ改札です','新幹線ホーム')
+SHS=S('「南のりかえ口」へ','途中に ゆるいスロープがあります。在来線のりかえ口の方へ','up','新幹線 南のりかえ口の手前',sg('u','南のりかえ口','South Transfer Gate'))
+Te=[g(286,2,6),g(300.5,50,6,k='plat',w=11,line='tokaido',st=SHG),g(300.5,50,0,k='ev',fl=('ホーム','下の階'),st=SHE),
+    g(314.5,91,0,w=9,th='jr',st=SHS)]+[c(n) for n in Ts[4:]]
+He=[g(266,58,6),g(277.5,104.5,6,k='plat',w=11,line='tohoku',st=SHG),g(277.5,104.5,0,k='ev',fl=('ホーム','1階'),st=dict(SHE,s='ホームから 改札のある階まで降ります')),
+    g(289.5,151,0,w=9,th='jr',st=dict(SHS,s='在来線のりかえ口の方へ。改札は 幅の広い所を通れます'))]+[c(n) for n in Hs[4:]]
+NAKA=lambda a:S('改札を出て まっすぐ','「丸の内地下中央口」です。出たら 正面に 丸ノ内線の改札が見えます','gate','丸の内地下中央口',sg('u','丸の内方面','Marunouchi Side'))
+# 改札を出た所 → 動輪の広場 → エレベーター1 → 丸の内南口の前
+def up1(first): return first+[
+    g(85,227.5,B1,w=9,th='mstone',st=S('「丸の内南口方面」へ','左の壁ぞいに 進みます','left','丸の内地下中央口 前',sg('l','丸の内南口方面','Marunouchi South'))),
+    g(73,201,B1,w=10,th='mstone'),
+    g(81,171,B1,w=14,th='plaza',wheels=.35,st=S('動輪の広場を 左へ','「エレベーター」の案内で 地上へ向かいます','left','動輪の広場',sg('l','エレベーター　丸の内南口','Elevator'))),
+    g(95,140,B1,w=8,th='plaza'),
+    g(113.4,135.8,B1,w=6,th='mstone',st=S('左手の エレベーターへ','「エレベーター 1」。丸の内南口の前に出ます','left','丸の内地下広場',EVS)),
+    g(113.4,135.8,0,k='ev',fl=('地下1階','地上'),st=EVT('エレベーターで 地上へ','東京駅の 丸の内南口の前に出ます','丸の内地下広場')),
+    g(121,130.5,0,k='out',w=6,st=S('外に出たら 駅を背に KITTE側へ','白いビルが KITTEです。歩道を右手の広場ぞいに進みます','up','丸の内南口 前',None)),
+    g(109,126.5,0,k='out',w=6)]+ST_E()[1:]
+CHU=(145.5,285.5)
+def chika(first): return up1(first+[
+    g(*CHU,B1,k='ev',fl=('地下4階' if len(first)>3 else '地下5階','地下1階'),st=EVT('エレベーターで 地下1階へ','改札のある階まで 上がります','総武地下')),
+    g(128,289.5,B1,w=9,th='mstone',gate=.35,st=NAKA(0))])
+EP=lambda s:S('4号車あたりの エレベーターへ',s,'up','総武地下ホーム（地下5階）',EVS)
+Ye=chika([g(*Yq(130,-2.7),-22),g(*CHU,-22,k='plat',w=10,line='yokosuka',st=EP('ホームの まん中寄り。地下1階まで 1本で上がれます'))])
+EB=Yq(98,17)
+Se=chika([g(*Yq(131,17),-22),g(*EB,-22,k='plat',w=10,line='yokosuka',st=EP('まず 地下4階まで。途中で もう1回 乗りかえます')),
+    g(*EB,B4,k='ev',fl=('地下5階','地下4階'),st=EVT('エレベーターで 地下4階へ','ここは まだ途中の階です','総武地下ホーム')),
+    g(*CHU,B4,w=7,th='sobu',st=S('向かいの エレベーターへ','1・2番線側にある エレベーターに乗りかえます（2基 どちらでも）','up','総武地下 コンコース（地下4階）',EVS))])
+Me=[g(88,340,B2),g(84.6,310,B2,k='plat',w=8,line='marunouchi',st=S('4号車あたりの エレベーターへ','ホームの まん中寄りです','up','丸ノ内線ホーム',EVS)),
+    g(84.6,310,B1,k='ev',fl=('ホーム','改札階'),st=EVT('エレベーターで 改札階へ','降りると すぐ近くに 改札があります','丸ノ内線ホーム')),
+    g(84,301.5,B1,w=9,th='metro',st=S('「中央改札」へ','「JR線」と書かれた改札です','left','丸ノ内線 東京駅',sg('l','JR線　中央改札','JR Lines','m'))),
+    dict(MR[4],gate=.3)]
+Me=up1(Me);Me[5]['st']=MR[5]['st']
+KG=S('「京葉地下丸の内口」の改札へ','出て すぐの所で もう一度 エレベーターに乗ります','gate','京葉線 地下2階',sg('u','京葉地下丸の内口','Keiyo Marunouchi Exit'))
+Ke=[g(128,-177.5,-18),g(95,-169.3,-18,k='plat',w=9,line='keiyo',st=S('4号車あたりの エレベーターへ','ホームの まん中寄り。改札のある 地下2階まで上がります','up','京葉線ホーム（地下4階）',EVS)),
+    g(95,-169.3,B2,k='ev',fl=('地下4階','地下2階'),st=EVT('エレベーターで 地下2階へ','改札のある階です','京葉線ホーム')),
+    g(56,-158.5,B2,w=9,th='keiyo',st=S('「京葉地下丸の内口」へ','丸の内側へ まっすぐ','up','京葉線 地下2階',sg('u','京葉地下丸の内口','Keiyo Marunouchi Exit'))),
+    g(25,-150.5,B2,w=9,th='keiyo',gate=.6,st=KG),
+    g(27,-143.2,B2,w=6,th='keiyo',st=S('改札を出たら 右うしろへ','東京ビル（TOKIA）の エレベーターに向かいます','right','地下2階 改札の外',sg('r','東京ビル TOKIA　エレベーター','Elevator'))),
+    g(52,-148.6,B2,w=5,th='bldg1'),
+    g(57.5,-138.5,B2,w=5,th='bldg1',st=S('左手の エレベーターへ','ビルの中の エレベーターです','left','東京ビル（TOKIA）地下2階',EVS)),
+    g(57.5,-138.5,0,k='ev',fl=('地下2階','1階'),st=EVT('エレベーターで 1階へ','地上に出ます。ビルが閉まっている時間は 使えないことがあります','東京ビル（TOKIA）')),
+    g(55.8,-146,0,k='out',w=5,st=S('外に出て 右へ','鍛冶橋通りを 皇居の方へ進みます','right','東京ビル（TOKIA）1階',None)),
+    g(5,-131,0,k='out',w=6),g(-33,-121,0,k='out',w=6),
+    g(-60,-114.3,0,k='x',w=5,st=S('横断歩道を渡る','大名小路を渡って、そのまま 馬場先通りを進みます','up','大名小路の交差点',None)),
+    g(-146,-90.5,0,k='out',w=6,st=S('馬場先通りを まっすぐ','右手の歩道を 約90m','up','馬場先通り',None)),
+    g(-152,-89,0,k='out',w=6)]+[c(n) for n in street([])[9:]]
+Ke[-len(street([])[9:])]['st']=S('左へ。馬場先通りを渡る','渡って右側の建物が 丸の内二重橋ビル','left','馬場先通り',None)
+Ie=[g(-341.5,-310,B2),g(-326.6,-259,B2,k='plat',w=7,line='mita',st=S('ホームの エレベーターへ','ホームの まん中寄りです','up','三田線 日比谷駅ホーム',EVS)),
+    g(-326.6,-259,B1,k='ev',fl=('ホーム','改札階'),st=EVT('エレベーターで 改札階へ','改札のある 地下1階まで上がります','三田線 日比谷駅ホーム')),
+    g(-318.5,-233,B1,w=8,th='metro',gate=.55,st=S('改札を出て「B5」の方へ','二重橋前方面へ。「B5」の案内に沿って進みます','gate','日比谷駅',sg('u','出口 B5','Exit B5','m'))),
+    g(-307,-193,B1,w=8,th='metro'),
+    g(-286,-165,B1,w=8,th='metro',signend=sg('r','出口 B5','Exit B5','m')),
+    g(-269,-169.2,B1,w=6,th='metro',st=S('「B5」の エレベーターへ','丸の内二重橋ビルの地下入口です。エスカレーターのそばの エレベーターで 1階へ','right','B5出口',EVS)),
+    g(-269,-169.2,0,k='ev',fl=('地下1階','1階'),st=EVT('エレベーターで 1階へ','東京會舘と 同じ建物の中です','丸の内二重橋ビル')),
+    ]+[c(n) for n in b5([{}])[3:]]
+ROUTES.update({(k,'e'):lift(dg(l)) for k,l in dict(jr=Je+ST_E(),chuo=Ce+ST_E(),tokaido=Te+ST_E(),tohoku=He+ST_E(),yokosuka=Ye,sobu=Se,marunouchi=Me,keiyo=Ke,mita=Ie).items()})
 def build(l):
   P=[n['p'] for n in l]; rooms=[];stairs=[];steps=[];legs=[];d=0;gates=[];doors=[];signs=[];extra=[];marks=[]
   u=lambda a,b:((b[0]-a[0])/math.dist(a[:2],b[:2]),(b[1]-a[1])/math.dist(a[:2],b[:2]))
   for i in range(1,len(l)):
-    n=l[i];a,b=P[i-1],P[i];L=math.dist(a[:2],b[:2]);U=u(a,b)
+    n=l[i];a,b=P[i-1],P[i]
+    if n['k']=='ev':
+      q=n['lay']
+      if n.get('st'): steps.append(dict(n['st'],d=round(d,1)))
+      legs.append(['ev','jr',round(d,1),2.4,2.7,3,'',0,q]);d+=2.4
+      for p,v in((a,q['u']),(b,q['v'])): stairs.append(['ev',[p[0]-v[0]*.3,p[1]-v[1]*.3,p[2]],[p[0]+v[0]*.3,p[1]+v[1]*.3,p[2]],2.7,3])
+      continue
+    L=math.dist(a[:2],b[:2]);U=u(a,b)
     H=n.get('h') or {'plat':4.2,'st':3,'es':3}.get(n['k'],3.6 if n['th'] in('plaza','keiyo') else 3)
     if n.get('st'): steps.append(dict(n['st'],d=round(d,1)))
     legs.append([n['k'],n['th'],round(d,1),round(L,1),n['w'],H,n.get('line',''),n.get('mw',0)]+([n['lay']] if n.get('lay') else []))
@@ -189,6 +278,7 @@ def build(l):
       if s and n['k'] in('room','plat'):
         # 曲がる案内は角の手前、直進は少し先
         t=(max(.35,1-min(7,L*.4)/L) if (s['a']!='u' or n['k']=='plat') else min(.5,9/L))
+        if l[i-1]['k']=='ev': t=7/L # エレベーターの真ん前に看板が来ないように
         signs.append([*pt(t),*U,H,s])
       for t,s2 in n.get('signs',[]): signs.append([*pt(t),*U,H,s2])
       if n.get('signend'): signs.append([*pt(1-min(8,L*.35)/L),*U,H,n['signend']])
@@ -201,6 +291,7 @@ def build(l):
       if i==1: e0=30
       if n.get('end') and n['th']=='kaikan': e1=9
       q=LineString([(a[0]-U[0]*e0,a[1]-U[1]*e0),(b[0]+U[0]*e1,b[1]+U[1]*e1)]).buffer(n['w']/2,cap_style='flat')
+      if i>2 and l[i-2]['k']=='ev' and l[i-1]['k']=='room' and not ang(u(P[i-2],a)): q=q.union(LineString([P[i-2][:2],a[:2],b[:2]]).buffer(n['w']/2,cap_style='flat',join_style='mitre')) # 降りてすぐの ゆるい折れ目をうめる
       if n.get('stub'):
         V=(-U[1],U[0]) # 左
         c0=(b[0],b[1]);c1=(b[0]+V[0]*12,b[1]+V[1]*12); q=q.union(LineString([c0,c1]).buffer(3.5,cap_style='flat'))

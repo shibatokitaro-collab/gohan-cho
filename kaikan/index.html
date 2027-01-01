@@ -27,7 +27,7 @@
     <summary>入口が開く時間・段差・タクシー</summary>
     <ul>
       <li><b>入口が開く時間</b>　土日祝は8:30、平日は10:00から（1階・地下1階とも）。</li>
-      <li><b>段差を避けたい方</b>　大名小路の地下通路は階段だけです。車いす・ベビーカー・大きな荷物の方は「地上から」の道が安心です。</li>
+      <li><b>段差を避けたい方</b>　車いす・ベビーカー・大きな荷物の方は、路線を選んでから「段差なし」を押すと、エレベーターでつなぐ道に変わります。千代田線・日比谷線・有楽町線は、使えるエレベーターの出口を「手順一覧」の中に書いています。大名小路の地下通路（「地下から」の道の途中）は階段だけです。</li>
       <li><b>タクシー</b>　東京駅 丸の内南口の乗り場から約5分。</li>
       <li><b>会場の場所</b>　東京都千代田区丸の内3-2-1　<a href="https://www.google.com/maps/search/?api=1&query=%E6%9D%B1%E4%BA%AC%E6%9C%83%E8%88%98%20%E4%B8%B8%E3%81%AE%E5%86%853-2-1" target="_blank" rel="noopener">地図をひらく</a></li>
       <li><b>電話</b>　<a href="tel:0332152111">03-3215-2111</a>（東京會舘 代表）</li>
@@ -45,7 +45,7 @@
     <div class="ttl"><b id="rname"></b><span id="place"></span></div>
     <button id="mapb" aria-pressed="false">全体図</button>
   </div>
-  <div class="modes" role="group" aria-label="道の種類"><button id="mu">地下から<small>雨でも安心</small></button><button id="ms">地上から<small>段差が少ない</small></button></div>
+  <div class="modes" role="group" aria-label="道の種類"><button id="mu">地下から<small>雨でも安心</small></button><button id="ms">地上から<small>階段が少ない</small></button><button id="me">段差なし<small>エレベーター</small></button></div>
   <div class="card" id="card">
     <div class="msg"><i id="ic"></i><div aria-live="polite"><small id="no"></small><b id="t"></b><p id="s"></p></div></div>
     <div id="nx" aria-live="off"></div>
@@ -58,7 +58,7 @@
       <span id="left"></span>
       <button id="txt" aria-expanded="false">手順一覧</button>
     </div>
-    <div id="more" hidden><p id="sum"></p>
+    <div id="more" hidden><p id="sum"></p><p id="enote" hidden></p>
     <div id="plan"><label for="at">会場に着きたい時刻</label><input id="at" type="time"><p><b id="dep">—</b> までに 電車を降りる</p><small id="pn"></small></div>
     <ol id="list"></ol></div>
   </div>

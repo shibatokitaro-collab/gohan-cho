@@ -33,7 +33,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke
 .ttl b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ttl span{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mapb{padding:0 14px;font-weight:700;font-size:15px;flex:none}#mapb[aria-pressed=true]{background:#fff;color:var(--ink)}
 .modes{display:flex;gap:4px;background:#fffd;border-radius:14px;padding:4px;margin:8px auto 0}
-.modes button{border-radius:11px;padding:3px 14px;font-weight:700;font-size:14px;line-height:1.25}
+.modes button{border-radius:11px;padding:3px 12px;white-space:nowrap;font-weight:700;font-size:14px;line-height:1.25}
 .modes small{display:block;font-weight:500;font-size:13px}
 .modes [aria-pressed=true]{background:var(--red);color:#fff}
 .card{margin:auto auto 0;width:100%;max-width:560px;background:var(--ink);color:#fff;border-radius:20px;padding:14px 14px 8px;max-height:72%;display:flex;flex-direction:column}
@@ -66,6 +66,7 @@ progress{display:block;width:220px;margin-top:8px;accent-color:var(--red)}
 .msg p.warn{color:#ffd21f;font-weight:700}
 #nx{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border-radius:12px;background:#ffffff1c;font-size:14.5px;line-height:1.3;white-space:nowrap;overflow:hidden}#nx:empty{display:none}
 #nx b{color:#ffd21f;flex:none;font-size:16px}#nx i{flex:none;display:grid}#nx svg{width:20px;height:20px}#nx span{overflow:hidden;text-overflow:ellipsis}
+#enote{margin:4px 10px 6px;font-size:14px;line-height:1.55}
 #sum{margin:8px 10px 2px;font-weight:700;font-size:14.5px;color:#ffd21f}
 #list u{display:none;flex:none;width:120px;height:90px;border-radius:10px;background:var(--ph) 0 0/100% calc(var(--n)*100%)}#list.ph u{display:block}
 #list b{display:block;font-size:15.5px}#list b i{font-style:normal;color:#ffd21f;margin-right:7px}
