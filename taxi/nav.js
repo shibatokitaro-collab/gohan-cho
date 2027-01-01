@@ -13,12 +13,15 @@ const Nav = (() => {
   const near = q => FAR.test(q) ? q : `${q} 京都`;
   const url = q => q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(near(q))}&travelmode=driving` : 'https://www.google.com/maps/@?api=1&map_action=map';
   const go = (q, name, cls, text) => `<a class="${cls}" href="${esc(url(q))}" data-nav="${esc(name)}" data-q="${esc(q)}">${text}</a>`;
+  /* iPhone のショートカット「行き先」が、聞き取りと地図を開くところまで行う。話した文字はここには戻らない。入れていない端末があるので試用画面だけ。
+     プログラムから開くと止められるので、指で直接押すリンクにする */
+  const CUT = 'shortcuts://run-shortcut?name=' + encodeURIComponent('行き先');
   function box(r) {
     if (st.id !== r.id) { stop(); st = { id: r.id, draft: '' }; keep(); }
     if (st.to != null) return `<div class="nav"><h2>行き先</h2><p>${st.to ? `<b>${esc(st.to)}</b>` : 'Googleマップで指定'}</p><p class="sub">到着したら、上の「降車」を押す</p>
       <p>${go(st.q, st.to, 'link', '地図をもう一度開く')}　<button type="button" class="link" data-navedit>行き先を変更</button></p></div>`;
     return `<div class="nav"><h2>行き先 <span class="sub">任意</span></h2>
-      <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button></div>
+      <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done">${DEMO && iOS ? `<a class="btn" href="${CUT}" data-navcut aria-label="行き先を声で入力">${MIC}</a>` : `<button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button>`}</div>
       <p class="sub" id="navmsg"></p>
       ${go(st.draft, st.draft, 'btn main wide', '地図で確認')}
       <div class="spots">${OFTEN.map(([n, q]) => go(q, n, 'spot', PIN + n)).join('')}</div>
@@ -30,12 +33,9 @@ const Nav = (() => {
   }
   const stop = () => { const t = talk; talk = null; if (t) t.drop(); };
   const say = t => { const m = $('#navmsg'), b = $('[data-navtalk]'); if (m) m.textContent = t; if (b) b.setAttribute('aria-pressed', String(!!talk)); };
-  /* iPhone のショートカット「行き先」が、聞き取りと地図を開くところまで行う。話した文字はここには戻らない。入れていない端末があるので試用画面だけ */
-  const CUT = 'shortcuts://run-shortcut?name=' + encodeURIComponent('行き先');
   function listen() {
     if (talk) return talk.stop();
     $('#navto').value = ''; sync();      // 前に入れた行き先は、話し始めるときに消す
-    if (DEMO && iOS) { const a = document.createElement('a'); a.href = CUT; document.body.append(a); a.click(); a.remove(); return say('話すと地図が開く'); }
     if (!canHear()) { $('#navto').focus(); return say(KEYMIC); }
     talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t); });
     $('[data-navtalk]').setAttribute('aria-pressed', 'true');
@@ -45,6 +45,10 @@ const Nav = (() => {
   addEventListener('click', e => {
     const a = e.target.closest('a[data-nav]'), b = e.target.closest('button');
     if (a) { stop(); Object.assign(st, { to: a.dataset.nav, q: a.dataset.q }); keep(); setTimeout(() => { render(); scrollTo(0, 0); }, 600); }   // リンクが開いてから画面を切り替える
+    else if (e.target.closest('[data-navcut]')) {
+      $('#navto').value = ''; sync(); say('ショートカットを開いています');
+      setTimeout(() => say(document.hidden ? '' : '開かないときは、入力欄を押してキーボードのマイクで話す'), 3000);
+    }
     else if (b && b.dataset.act === 'press') stop();
     else if (b && 'navtalk' in b.dataset) listen();
     else if (b && 'navedit' in b.dataset) { st.draft = st.to || ''; delete st.to; delete st.q; keep(); render(); }
