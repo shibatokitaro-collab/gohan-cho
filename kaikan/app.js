@@ -313,7 +313,7 @@ function buildRoute(W,line){seed=77;const inn=new T.Group,out=new T.Group,A={};c
  if(glow.length){const m=meshOf(glow,VC({transparent:true,depthWrite:false}));m.renderOrder=2;inn.add(m)}
  // エレベーターの入口わく（動かない部分）
  for(const s of seg)if(s.ev){const q=s.ev;for(const [p,v,g,nm] of[[s.a,[-q.u[0],-q.u[1]],seg[seg.indexOf(s)-1],q.fl[0]],[s.b,q.v,seg[seg.indexOf(s)+1],q.fl[1]]]){const z=p[2],H=(g.k=='plat'?g.h+.45:g.h)+.05,r=yaw(-v[0],-v[1]),at=(o,h,e=0)=>[p[0]-v[1]*o+v[0]*e,p[1]+v[0]*o+v[1]*e,z+h],st=flat('#c3c8cb'),dk=flat('#8d9498');
-  for(const o of[-1,1]){box(inn,at(o*.98,H/2,-.06),[.8,.12,H],r,st);box(inn,at(o*.62,1.07,.05),[.09,.14,2.14],r,dk);box(inn,at(o*1.32,H/2,-1.25),[.08,2.3,H],r,st)}
+  for(const o of[-1,1]){box(inn,at(o*1.12,H/2,-.06),[1.08,.12,H],r,st);box(inn,at(o*.62,1.07,.05),[.09,.14,2.14],r,dk);box(inn,at(o*1.32,H/2,-1.25),[.08,2.3,H],r,st)}
   box(inn,at(0,(2.1+H)/2,-.06),[1.16,.12,H-2.1],r,st);box(inn,at(0,2.14,.05),[1.33,.14,.09],r,dk);box(inn,at(0,-.015,-.03),[1.16,.16,.05],r,dk);
   box(inn,at(-.98,1.12,.015),[.2,.03,.34],r,flat('#3b4145'));box(inn,at(-.98,1.12,.035),[.08,.02,.08],r,flat('#ffd98a'));
   const m=new T.Mesh(new T.PlaneGeometry(2.1,.42),M({map:evSign()}));m.position.copy(V3(...at(0,2.5,.02)));m.rotation.y=r;inn.add(m)}}
