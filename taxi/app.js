@@ -711,7 +711,7 @@ function withUndo(text) { const before = JSON.stringify(S); return () => { save(
 
 /* 位置から地名を引く（国土地理院）。圏外なら、つながったときに続きをする */
 const CITY = { 26101: '北区', 26102: '上京区', 26103: '左京区', 26104: '中京区', 26105: '東山区', 26106: '下京区', 26107: '南区', 26108: '右京区', 26109: '伏見区', 26110: '山科区', 26111: '西京区', 26204: '宇治市', 26206: '亀岡市', 26207: '城陽市', 26208: '向日市', 26209: '長岡京市', 26210: '八幡市', 26211: '京田辺市', 26303: '大山崎町', 26322: '久御山町', 25201: '大津市', 25206: '草津市', 25207: '守山市', 25208: '栗東市', 25210: '野洲市', 27207: '高槻市', 27210: '枚方市', 28207: '伊丹市' };
-let posWarned = false, naming_ = false, more = false;
+let posTill = 0, posWarned = false, naming_ = false, more = false;
 async function naming() {
   if (naming_) { more = true; return; }
   if (!navigator.onLine || S.set.place !== 'name') return;
@@ -743,10 +743,11 @@ function press() {
   if (cur) { cur.off = t; id = cur.id; }
   else { if (day(today()).kind === 'off') setDay(today(), { kind: 'work' }); id = `${Date.now()}`; S.rides.push({ id, day: today(), on: t, off: '', amt: null, how: '', memo: '', onPos: null, offPos: null }); }
   done();
-  if (S.set.place && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
+  if (S.set.place && navigator.geolocation) posTill = Date.now() + 16000, navigator.geolocation.getCurrentPosition(p => {
+    posTill = 0;
     const r = S.rides.find(x => x.id === id); if (!r || (cur && !r.off)) return;
     r[cur ? 'offPos' : 'onPos'] = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; save(); naming();
-  }, x => { if (x.code === 1 && !posWarned) { posWarned = true; toast('位置情報が許可されていないため、場所は記録されません'); } }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+  }, x => { posTill = 0; if (x.code === 1 && !posWarned) { posWarned = true; toast('位置情報が許可されていないため、場所は記録されません'); } }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
 }
 async function give(name, type, text) {
   const file = new File([text], name, { type });
