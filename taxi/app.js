@@ -508,7 +508,7 @@ function vSettings() {
   ${Nav.setting()}
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
   <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
-  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 ver. ${version}）` : ''}</p>${DEMO ? '<button class="link" data-act="news">更新内容を見る</button>' : ''}</section>`;
+  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 ver. ${version}）` : ''}</p><button class="link" data-act="news">更新内容を見る</button></section>`;
 }
 
 /* ---- 入力画面 ---- */
@@ -950,9 +950,9 @@ addEventListener('online', () => { naming(); Wx.load(); });
 const tick = () => { naming(); Wx.load(); if (!document.hidden && !sheet.open && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && tab === 'today') render(); };
 document.addEventListener('visibilitychange', tick); setInterval(tick, 30000);
 
-/* ---- バージョンアップのお知らせ（まだ試用画面だけ） ----
+/* ---- バージョンアップのお知らせ ----
    使い方が変わった更新のときだけ NEWS を書き換える。3つまで、説明は1行。端末ごとに1回、乗車中を避けて出す */
-const NEWS = { v: 44, items: [['配車通知の記録', '待機中にGO・DiDiが鳴ったら押す'], ['鳴りやすい場所と時間帯', '「分析」の「配車通知」で確認']] };
+const NEWS = { v: 51, items: [['配車通知の記録', '待機中にGO・DiDiが鳴ったら押す'], ['鳴りやすい場所と時間帯', '「分析」の一番上の地図で確認'], ['出庫の押し忘れを補う', '最初の乗車のとき、自動で記録']] };
 const NK = DEMO ? 'taxi-news-demo' : 'taxi-news';
 function showNews() {
   if ($('#news')) return;
@@ -964,8 +964,9 @@ function showNews() {
   document.body.append(n); n.showModal();
 }
 function news() {
-  if (!DEMO || document.hidden || sheet.open || openRide() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (document.hidden || sheet.open || openRide() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   let seen = NEWS.v; try { seen = +localStorage.getItem(NK) || 0; } catch { /* 覚えられない端末では出さない */ }
+  if (!seen && !Object.keys(S.days).length && !S.rides.length) return;      // 使い始める前の端末には出さない
   if (seen < NEWS.v) showNews();
 }
 document.addEventListener('visibilitychange', news);
