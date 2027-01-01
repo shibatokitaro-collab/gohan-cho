@@ -515,7 +515,7 @@ const micBar = (() => {
   const place = () => {
     const up = box && innerHeight - vv.height > 150, arrow = notch && vv.width < vv.height * 1.6;   // 外付けキーボードのときは出さない
     bar.classList.toggle('show', !!up); if (!up) return;
-    bar.innerHTML = arrow ? `<span>右下の</span>${MIC}<span>を押して話す</span><svg class="to" viewBox="0 0 24 24" width="30" height="30"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : `<span>キーボードの</span>${MIC}<span>を押して話す</span>`;
+    bar.innerHTML = `<div>${arrow ? `<span>右下の</span>${MIC}<span>を押して話す</span><svg class="to" viewBox="0 0 24 24" width="30" height="30"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : `<span>キーボードの</span>${MIC}<span>を押して話す</span>`}</div>`; bar.classList.toggle('tail', arrow);
     const y = vv.offsetTop + vv.height - bar.offsetHeight; bar.style.top = `${y}px`;
     const over = box.getBoundingClientRect().bottom + 8 - y; if (over > 0) (box.closest('dialog') || window).scrollBy(0, over);
   };

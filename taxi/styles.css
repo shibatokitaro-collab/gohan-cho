@@ -256,4 +256,6 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .spots{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.spot{display:flex;align-items:center;gap:4px;min-height:48px;padding:6px 8px;border-radius:8px;background:#fff;color:var(--navy);font-size:16px;font-weight:600;text-decoration:none}.spot svg{flex:none;color:var(--blue)}
 .howbox{margin-top:20px;text-align:left}.howbox .hows{justify-content:flex-start;margin-top:8px}
 .nav a.link{color:var(--navy)}.nav p b{font-size:22px}
-.micbar{position:fixed;left:0;right:0;z-index:20;display:none;align-items:center;gap:6px;min-height:48px;padding:4px 20px;background:var(--blue);color:#fff;font-size:18px;font-weight:700;pointer-events:none}.micbar.show{display:flex}.micbar .to{margin-left:auto}
+.micbar{position:fixed;left:0;right:0;z-index:20;display:none;padding:12px 16px 14px;background:var(--road);pointer-events:none}.micbar.show{display:block}.micbar div{position:relative;display:flex;align-items:center;gap:6px;min-height:52px;padding:4px 12px 4px 18px;border-radius:12px;background:var(--navy);color:#fff;font-size:18px;font-weight:700}.micbar .to{margin-left:auto}.micbar.tail div::after{content:"";position:absolute;right:17px;bottom:-9px;border:10px solid transparent;border-bottom:0;border-top-color:var(--navy)}
+/* 案内が出ている間は、同じ内容の文と、まだ押せない保存を隠す */
+dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar.show) #navmsg{visibility:hidden}
