@@ -256,3 +256,4 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .spots{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.spot{display:flex;align-items:center;gap:4px;min-height:48px;padding:6px 8px;border-radius:8px;background:#fff;color:var(--navy);font-size:16px;font-weight:600;text-decoration:none}.spot svg{flex:none;color:var(--blue)}
 .howbox{margin-top:20px;text-align:left}.howbox .hows{justify-content:flex-start;margin-top:8px}
 .nav a.link{color:var(--navy)}.nav p b{font-size:22px}
+.micbar{position:fixed;left:0;right:0;z-index:20;display:none;align-items:center;gap:6px;min-height:48px;padding:4px 20px;background:var(--blue);color:#fff;font-size:18px;font-weight:700;pointer-events:none}.micbar.show{display:flex}.micbar .to{margin-left:auto}

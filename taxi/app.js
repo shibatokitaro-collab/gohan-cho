@@ -505,12 +505,35 @@ function hear(onText, onSay, onDone) {
   try { r.start(); } catch { setTimeout(() => finish('音声入力を始められませんでした')); }
   return { stop() { cut(); t = setTimeout(() => finish(bad), 1000); }, drop() { quiet = true; cut(); finish(''); } };
 }
+/* キーボードのマイクの場所を示す帯。メモと行き先の欄を押してキーボードが出ている間、そのすぐ上に出し、文字が入ったら消す。
+   矢印は右下にマイクがある iPhone（ホームボタンなし）向け。ほかの端末では位置が違うので、言葉だけにする */
+const micBar = (() => {
+  const vv = window.visualViewport; if (!iOS || !vv) return { show() {} };
+  const notch = /iPhone/.test(navigator.userAgent) && Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height) > 2;
+  const bar = document.createElement('div'); bar.className = 'micbar'; bar.setAttribute('aria-hidden', 'true');
+  let box = null;
+  const place = () => {
+    const up = box && innerHeight - vv.height > 150, arrow = notch && vv.width < vv.height * 1.6;   // 外付けキーボードのときは出さない
+    bar.classList.toggle('show', !!up); if (!up) return;
+    bar.innerHTML = arrow ? `<span>右下の</span>${MIC}<span>を押して話す</span><svg class="to" viewBox="0 0 24 24" width="30" height="30"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : `<span>キーボードの</span>${MIC}<span>を押して話す</span>`;
+    const y = vv.offsetTop + vv.height - bar.offsetHeight; bar.style.top = `${y}px`;
+    const over = box.getBoundingClientRect().bottom + 8 - y; if (over > 0) (box.closest('dialog') || window).scrollBy(0, over);
+  };
+  const show = x => { box = x; (x.closest('dialog') || document.body).append(bar); place(); };
+  const hide = () => { box = null; bar.remove(); };
+  const mine = e => ['memo', 'navto'].includes(e.target.id);
+  addEventListener('focusin', e => { if (mine(e)) show(e.target); });
+  addEventListener('focusout', e => { if (mine(e)) hide(); });
+  addEventListener('input', e => { if (mine(e) && e.isTrusted) hide(); });
+  vv.addEventListener('resize', place); vv.addEventListener('scroll', place);
+  return { show };
+})();
 let ear = null;
 function stopVoice() { const e = ear; ear = null; if (e) e.drop(); }
 function voice() {
   const box = $('#memo'), btn = $('[data-voice]'), msg = $('#voicemsg');
   if (ear) { ear.stop(); return; }
-  if (!canHear()) { box.focus(); msg.textContent = KEYMIC; return; }
+  if (!canHear()) { box.focus(); micBar.show(box); msg.textContent = KEYMIC; return; }
   const base = box.value.trim(); btn.setAttribute('aria-pressed', 'true'); $('span', btn).textContent = '停止';
   ear = hear(t => { box.value = base && t ? `${base}、${t}` : base || t; box.dispatchEvent(new Event('input', { bubbles: true })); },
     t => { msg.textContent = t; },

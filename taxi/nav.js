@@ -39,7 +39,7 @@ const Nav = (() => {
   function listen() {
     if (talk) return talk.stop();
     $('#navto').value = ''; sync();      // 前に入れた行き先は、話し始めるときに消す
-    if (!canHear()) { $('#navto').focus(); return say(KEYMIC); }
+    if (!canHear()) { $('#navto').focus(); micBar.show($('#navto')); return say(KEYMIC); }
     talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t); });
     $('[data-navtalk]').setAttribute('aria-pressed', 'true');
   }
