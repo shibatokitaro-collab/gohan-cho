@@ -39,6 +39,10 @@ const Calls = (() => {
     const top = places.flatMap(p => p.n.map((v, i) => ({ k: p.k, h: bands[i], n: v.length, d: days(v), go: v.filter(c => c.app === 'GO').length }))).filter(x => x.n >= 3 && x.d >= 2).sort((a, b) => b.n - a.n || b.d - a.d).slice(0, 3);
     return { use, put, places, bands, step, top, inTime };
   }
+  /* 地図の点は期間でなく数で決める。GO・DiDiと時間帯で絞ったあとの、新しい MAX 回（1年以内）。回数の比較は表（SPAN 日）で行う */
+  const MAX = 100;
+  const recent = s => all().filter(c => c.pos && c.day > addDays(today(), -365) && (!app || c.app === app) && s.inTime(c)).sort((a, b) => a.day + a.at < b.day + b.at ? 1 : -1).slice(0, MAX);
+  const range = a => !a.length ? '' : `<p class="sub">${a.length < MAX ? `${a.length}回` : `新しい${MAX}回`}（${md(a[a.length - 1].day)}〜${md(a[0].day)}）、点を押すと日時</p>`;
   const band = (h, step) => `${h}〜${h + step}時`;
 
   /* ---- 本日の画面 ---- */
@@ -62,13 +66,13 @@ const Calls = (() => {
   /* ---- 分析 ---- */
   const picks = () => `<fieldset class="seg tight">${[['', '両方'], ...APPS.map(a => [a, a])].map(([v, t]) => `<label><input type="radio" name="callapp" data-callapp="${v}" ${v === app ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
   const times = s => `<fieldset class="seg tight calltime">${[-1, ...s.bands].map(h => `<label><input type="radio" name="calltime" data-calltime="${h}" aria-label="${h < 0 ? '終日' : band(h, s.step)}" ${h === time ? 'checked' : ''}><span>${h < 0 ? '終日' : `${h}〜${h + s.step}`}</span></label>`).join('')}</fieldset>`;
-  const legend = () => `<p class="legend">${APPS.filter(a => !app || a === app).map(a => `<span><i class="dot" style="background:${COL[a]}"></i>${a}</span>`).join('')}<span>点を押すと日時を表示</span></p>`;
+  const legend = () => `<p class="legend">${APPS.filter(a => !app || a === app).map(a => `<span><i class="dot" style="background:${COL[a]}"></i>${a}</span>`).join('')}</p>`;
   const dots = a => a.map(c => ({ a: { lat: c.pos.lat, lng: c.pos.lng }, b: null, r: 6, color: COL[c.app], html: `<div class="pop"><b>${c.app}　${md(c.day)} ${showT(c.at)}</b><br>${esc(c.area || '')}</div>` }));
   const failed = '<p class="sub">地図を読み込めませんでした。通信状態を確認して、開き直してください。</p>';
   /* 分析の中の地図。欄が開いているときだけ描く */
   function mount() {
     const el = $('#callmap'); if (!on || !el || !el.closest('details').open) return;
-    const s = stats(), a = s.put.filter(s.inTime), frame = all().filter(c => c.pos && c.day > addDays(today(), -SPAN)).map(c => ({ lat: c.pos.lat, lng: c.pos.lng })), key = JSON.stringify([app, time, a.map(c => [c.id, c.area])]);
+    const s = stats(), a = recent(s), frame = all().filter(c => c.pos && c.day > addDays(today(), -365)).map(c => ({ lat: c.pos.lat, lng: c.pos.lng })), key = JSON.stringify([app, time, a.map(c => [c.id, c.area])]);
     if (held && held.key === key && held.el.querySelector('.mapcanvas')) { if (held.el !== el) el.replaceWith(held.el); return; }
     held = null; el.innerHTML = `<p class="sub">${a.length ? '地図を読込中' : 'この時間帯の記録なし'}</p>`; if (!a.length) return;
     RideMap.draw(el, dots(a), null, frame).then(() => { if (el.isConnected && el.querySelector('.mapcanvas')) held = { key, el }; }, () => { el.innerHTML = failed; });
@@ -79,20 +83,20 @@ const Calls = (() => {
     const s = stats(), none = s.use.length - s.use.filter(c => c.pos).length, max = Math.max(1, ...s.places.flatMap(p => p.n.map(v => v.length)));
     const shade = n => !n ? '' : n > max * 2 / 3 ? 'h3' : n > max / 3 ? 'h2' : 'h1';
     const body = !s.put.length ? '<p class="sub">待機中に「GO」「DiDi」を押すと、鳴りやすい場所と時間帯を表示します。</p>' : `
-      ${times(s)}${legend()}<div class="map inmap" id="callmap"></div>
-      <h3>鳴りやすい組合せ</h3>${s.top.length ? `<ul class="list calltop">${s.top.map(x => `<li><span><b>${esc(x.k)}付近</b><small>${band(x.h, s.step)}</small></span><span><b>${x.n}回</b><small>${app ? `${x.d}日` : `GO ${x.go}、DiDi ${x.n - x.go}`}</small></span></li>`).join('')}</ul>` : '<p class="sub">同じ場所と時間帯で、2日以上・3回以上たまると、鳴りやすい組合せを表示します。</p>'}
+      ${times(s)}${legend()}<div class="map inmap" id="callmap"></div>${range(recent(s))}
+      <h3>鳴りやすい組合せ <span class="sub">直近${SPAN}日</span></h3>${s.top.length ? `<ul class="list calltop">${s.top.map(x => `<li><span><b>${esc(x.k)}付近</b><small>${band(x.h, s.step)}</small></span><span><b>${x.n}回</b><small>${app ? `${x.d}日` : `GO ${x.go}、DiDi ${x.n - x.go}`}</small></span></li>`).join('')}</ul>` : '<p class="sub">同じ場所と時間帯で、2日以上・3回以上たまると、鳴りやすい組合せを表示します。</p>'}
       <table class="heat"><tr><th>場所</th>${s.bands.map(h => `<td>${h}〜</td>`).join('')}</tr>${s.places.slice(0, 7).map(p => `<tr><th>${esc(p.k)}<small>${p.v.length}回</small></th>${p.n.map(v => `<td class="${shade(v.length)}">${v.length || ''}</td>`).join('')}</tr>`).join('')}</table>
       <p class="sub">数字は鳴った回数、上の段は時刻（${s.step}時間ごと）。長く待つ場所ほど回数は多くなります。${none ? `位置なし ${none}回は含みません。` : ''}</p>`;
     /* 閉じたままでも、今の時間帯に鳴りやすい場所が分かるようにする */
-    const h = new Date().getHours(), i = s.bands.findIndex(b => h >= b && h < b + s.step), now = i < 0 ? null : s.places.map(p => [p.k, p.n[i].length]).sort((a, b) => b[1] - a[1])[0], t = today();
+    const h = new Date().getHours(), i = s.bands.findIndex(b => h >= b && h < b + s.step), now = i < 0 ? null : s.places.map(p => [p.k, p.n[i].length]).sort((a, b) => b[1] - a[1])[0];
     const note = now && now[1] >= 3 ? `この時間帯は <b>${esc(now[0])}</b>` : s.top.length ? `${esc(s.top[0].k)} ${band(s.top[0].h, s.step)}` : `${s.use.length}回`;
-    return `<section class="panel folds callpanel">${fold('calls', '配車通知', note, `<p class="sub">${md(addDays(t, 1 - SPAN))}〜${md(t)}（直近${SPAN}日）に鳴った場所</p>${picks()}${body}
+    return `<section class="panel folds callpanel">${fold('calls', '配車通知', note, `${picks()}${body}
       ${all().length ? '<button class="btn wide" data-callmap style="margin-top:12px">大きい地図・記録一覧</button>' : ''}`)}</section>`;
   }
   function openList() {
-    const s = stats(), put = s.put.filter(s.inTime), use = s.use.filter(s.inTime);
+    const s = stats(), put = recent(s), use = s.use.filter(s.inTime);
     open(`${head('配車通知')}<div class="mapctl">${picks()}${s.bands.length ? times(s) : ''}</div>${legend()}
-      <div class="map" id="map"><p class="sub">${put.length ? '地図を読込中' : '位置つきの記録がまだありません。'}</p></div>
+      <div class="map" id="map"><p class="sub">${put.length ? '地図を読込中' : '位置つきの記録がまだありません。'}</p></div>${range(put)}
       <h2>新しい記録</h2>${use.length ? `<ul class="list rides">${use.slice(0, 30).map(c => `<li><div class="callrow"><b>${md(c.day)} ${showT(c.at)}</b><span>${c.app}</span><span class="sub">${esc(c.area || (c.pos ? '地名未取得' : '位置なし'))}</span></div><button type="button" class="trash" data-calldel="${esc(c.id)}" aria-label="${md(c.day)} ${showT(c.at)}の${c.app}の記録を削除">${BIN}</button></li>`).join('')}</ul>` : '<p class="sub">記録なし</p>'}`);
     if (put.length) RideMap.draw($('#map'), dots(put)).catch(() => { const e = $('#map'); if (e) e.innerHTML = failed; });
   }
