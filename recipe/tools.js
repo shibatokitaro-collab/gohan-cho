@@ -403,22 +403,28 @@ function stepSpeech(q, i) {
 }
 
 /* ---------- 新しい版への切り替え ---------- */
-// ホーム画面から開いたアプリは 閉じずに残るので、画面に戻ってきたときに 新しい版が出ていれば読み込み直す
-// idle() が true のとき（何も開いていない・書きかけがない）だけ。同じ版で2回は読み込み直さない
+// ホーム画面から開いたアプリは 閉じずに残るので、画面に戻ってきたとき（開いたままなら10分おき）に 新しい版が出ていれば読み込み直す
+// idle(離れていた時間) が true のとき（何も開いていない・書きかけがない）だけ。だめなら覚えておき、手が止まったら切り替える。同じ版で2回は読み込み直さない
 function autoUpdate(idle) {
   const ver = (s) => (String(s).match(/tools\.js\?v=(\d+)/) || [])[1] || '';
   const mine = ver(document.querySelector('script[src*="tools.js"]')?.src);
-  let last = 0, busy = false;
+  let last = 0, busy = false, next = '', left = 0, away = 0, touched = 0;
+  const swap = () => {
+    if (!next || document.hidden || sessionStorage.getItem('recipe-updated') === next || !idle(away)) return;
+    sessionStorage.setItem('recipe-updated', next); location.reload();
+  };
   const check = async () => {
     if (document.hidden || busy || !mine || Date.now() - last < 60000) return;
     busy = true; last = Date.now();
     try {
       const r = await fetch(location.pathname, { cache: 'reload' });
       const v = r.ok ? ver(await r.text()) : '';
-      if (v > mine && sessionStorage.getItem('recipe-updated') !== v && !document.hidden && idle()) { sessionStorage.setItem('recipe-updated', v); location.reload(); }
+      if (v > mine) { next = v; if (Date.now() - touched > 3000) swap(); }
     } catch { /* 通信がないときは そのまま使う */ }
     busy = false;
   };
-  document.addEventListener('visibilitychange', check);
+  ['pointerdown', 'keydown', 'scroll', 'touchmove'].forEach((e) => document.addEventListener(e, () => { touched = Date.now(); away = 0; }, { capture: true, passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { left = Date.now(); return; } away = left ? Date.now() - left : 0; check(); });
   window.addEventListener('pageshow', check);
+  setInterval(() => { if (next && Date.now() - touched > 15000) swap(); else if (Date.now() - last > 600000) check(); }, 5000);
 }

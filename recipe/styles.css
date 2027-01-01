@@ -540,3 +540,20 @@ button.step-vid{border:0;cursor:pointer;font-family:inherit}
 .amt-list{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--green-soft);color:var(--green-ink);font-size:.86em;line-height:1.5}
 .nb{white-space:nowrap}
 .step-serv{display:inline-block;color:var(--muted,#6b6557);font-family:inherit;font-size:12px;font-weight:500}
+
+/* iPad（縦も横も）：レシピは大きく開いて 左に写真と材料、右に作り方。作り方を読み進めても 材料は左に残る */
+@media (min-width:700px) and (min-height:600px){
+  body:not(.guest) .sheet:has(.d-cols){top:20px;bottom:20px;left:20px;right:20px;width:auto;max-width:1100px;max-height:none;margin:0 auto;border-radius:26px}
+  .sheet:has(.d-cols) .sheet-grip{display:none}
+  .d-cols{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1fr);gap:0 24px;align-items:start}
+  .d-cols .hero{margin:0 0 12px;border-radius:18px;aspect-ratio:2/1}
+  .d-cols>div:first-child{position:sticky;top:0;max-height:calc(100vh - 140px - var(--safe-b));overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-radius:18px}
+  .d-cols>div:first-child::-webkit-scrollbar{display:none}
+  .d-cols>div:last-child>.section-h:first-child{margin-top:0}
+}
+@media (orientation:landscape) and (min-width:700px) and (min-height:600px){
+  .d-cols{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+  .d-cols .hero{aspect-ratio:16/6}
+  .cook-img{width:min(100%,calc(36vh * 16 / 9))}
+  .cook-step .txt{font-size:clamp(24px,2.6vw,34px)}
+}

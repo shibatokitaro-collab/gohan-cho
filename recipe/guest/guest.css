@@ -143,3 +143,25 @@
 @media (orientation:landscape) and (min-width:640px){.g-used{max-width:1100px}}
 /* とても細い画面（文字を拡大した iPhone など）で ボタンがはみ出さないように */
 @media (max-width:360px){.g-tools .btn,.g-used .btn{font-size:14px;padding:0 8px;gap:5px}.g-tools{gap:6px}.g-tools .btn{min-width:0;padding:0 4px;gap:3px}}
+
+/* iPad（縦も横も）：左に写真と材料、右に作り方。作り方を読み進めても 材料は左に残る */
+.g-back:has(+.g-panel){max-width:760px}
+@media (min-width:700px) and (min-height:600px){
+  .guest .topbar{width:100%;max-width:1100px;margin:0 auto;padding-left:calc(16px + var(--sl));padding-right:calc(16px + var(--sr))}
+  .g-back,.g-cols,.g-used{max-width:1100px}
+  .g-back:has(+.g-panel){max-width:760px}
+  .g-cols{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);gap:0 24px;align-items:start}
+  .g-cols>div:last-child>.section-h{margin-top:0}
+  .g-cols>div:first-child{position:sticky;top:calc(var(--safe-t) + 58px);max-height:calc(100vh - 168px - var(--safe-t) - var(--safe-b));overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-radius:18px}
+  .g-cols>div:first-child::-webkit-scrollbar{display:none}
+  .guest .hero{aspect-ratio:2/1}
+  .guest .section-h{margin-top:20px}
+}
+@media (orientation:landscape) and (min-width:700px) and (min-height:600px){
+  .g-cols{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:0 28px}
+  .guest .hero{aspect-ratio:16/5}
+  /* 料理の画面：絵を少し小さくして、文が下で切れないように */
+  .guest .cook-img{width:min(100%,calc(32vh * 16 / 9))}
+  .guest .cook-step .txt{font-size:clamp(24px,2.5vw,32px)}
+}
+@media (orientation:portrait) and (min-width:700px){.guest .cook-step .txt{font-size:clamp(30px,4vw,38px)}}

@@ -495,10 +495,6 @@ $$('.tab[data-view]').forEach((b) => b.addEventListener('click', () => {
 }));
 // iPad を回したとき：地図の大きさと しぼりこみを合わせる
 WIDE.addEventListener('change', () => { S.map?.resize(); renderMap(); });
-// 新しい版が出ていれば切り替える。切り替えたあとも 同じタブに戻る
-window.addEventListener('pagehide', () => { try { sessionStorage.setItem('omise-tab', document.body.dataset.view); } catch { /* 戻れないだけ */ } });
-try { const t = sessionStorage.getItem('omise-tab'); if (['list', 'recs', 'log'].includes(t)) showTab(t); } catch { /* はじめのタブ */ }
-autoUpdate(() => $('#sheet').hidden && $('#toast').hidden && !$('.pop-back') && !typing() && !$('#loginForm [name=password]').value);
 $('#addBtn').addEventListener('click', () => openPlaceForm());
 $('#settingsBtn').addEventListener('click', openSettings);
 

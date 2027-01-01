@@ -399,6 +399,10 @@ i.home{background:var(--green)} i.out{background:var(--coral)}
   .hint{font-size:13px}
   .sheet-body{padding-left:26px;padding-right:26px}
   .near-map{height:300px}
+  .pick-grid{grid-template-columns:repeat(5,1fr)}
+  #memBody .month{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  #memBody .month h3{grid-column:1/-1;margin-bottom:0}
+  #memBody .mem{margin:0}
 }
 /* 横向き・大きい iPad：左にタブ、となりに一覧、右に地図。詳細は一覧の場所に出す */
 @media (min-width:1000px){

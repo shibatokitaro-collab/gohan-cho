@@ -213,4 +213,3 @@ window.addEventListener('hashchange', () => location.reload());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && G.at && Date.now() - G.at > 60000) load(); });
 load();
 WIDE.addEventListener('change', () => { if (G.at) setView(G.view); });
-autoUpdate(() => !kind && $('#toast').hidden && !typing());
