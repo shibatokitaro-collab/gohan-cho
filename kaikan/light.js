@@ -111,7 +111,9 @@ window.LIGHT=(T,IMG)=>{
  vec3 c=b*E+b*em;float f=pow(1.-clamp(dot(n,V),0.,1.),5.);
  #ifdef FLOOR
  if(rP.x>.5&&n.y>.8&&abs(w.y-rP.y)<.12){vec2 q=gl_FragCoord.xy/scr;q.y=1.-q.y;float r=dot(lin(texture2D(tG,w.xz*1.7).rgb),vec3(.33));q+=vec2(r-.12,(r-.12)*2.)*.004;
-  vec3 k=texture2D(refl,q,glo<.5?3.6:2.3).rgb*.65+texture2D(refl,q,glo<.5?4.6:3.8).rgb*.35;k=lin(k);k=k/(1.04-min(k,vec3(.9)))*.8/max(expo,.2);float F=(.035+.965*f)*(glo<.5?.32:.95);c=mix(c,k,clamp(F,0.,.75));}
+  // 駅のタイルは半つや: 形が読めないくらいに縦長にぼかし、照明の照り返しも抑える
+  float lo=glo<.5?4.6:4.;vec2 e=vec2(.012,.03);vec3 k=texture2D(refl,q,lo).rgb*.28+(texture2D(refl,q+e,lo).rgb+texture2D(refl,q-e,lo).rgb+texture2D(refl,q+vec2(e.x,-e.y),lo).rgb+texture2D(refl,q+vec2(-e.x,e.y),lo).rgb)*.18;
+  k=lin(k);k=k/(1.25-min(k,vec3(.9)))*.85/max(expo,.2);float F=(.025+.5*f)*(glo<.5?.35:.8);c=mix(c,k,clamp(F,0.,.3));}
  #else
  if(g>.01){vec3 r=reflect(-V,n);vec3 k=inside>.5?amb*(.35+1.5*smoothstep(.2,.9,r.y)):sky(vec3(r.x,abs(r.y),r.z),3.)*mix(.35,1.,smoothstep(-.1,.3,r.y));c=mix(c,k,(.04+.96*f)*g);}
  #endif
