@@ -33,7 +33,7 @@ window.PEOPLE=async(T,L,at)=>{
  // fo:{a,u,L,t,o,b,v,k,s,ph,z(t)} を歩かせ、近い人だけ細かい形で描く
  const X=new T.Matrix4,near=(l,x,y,z)=>{let b=null,m=1e9;for(const p of l){const q=(p[0]-x)**2+(p[2]-z)**2+4*(p[1]-y)**2;if(q<m){m=q;b=p}}return b};
  const upd=(folk,cam,time,probes,inside)=>{for(const p of P)p.a.c=p.b.c=0;let ns=0;const cx=cam.position.x,cy=cam.position.y,cz=cam.position.z,D=new T.Vector3;cam.getWorldDirection(D);const Q=[];
-  for(const f of folk){let t=f.t,al=1;if(f.v){const L0=f.L-2;t=((f.t+time*f.v*f.b)%L0+L0)%L0+1;al=Math.min(1,(t-1)/1.5,(f.L-1-t)/1.5)}const x=f.a[0]+f.u[0]*t-f.u[1]*f.o,z=-(f.a[1]+f.u[1]*t+f.u[0]*f.o),dx=x-cx,dz=z-cz,d=Math.hypot(dx,dz);if(d>75||Math.abs(f.z+1.6-cy)>7)continue;if(d>3&&(dx*D.x+dz*D.z)/d<.1)continue;if(d<1.1)al=Math.min(al,Math.max(0,(d-.55)/.55));if(al<=0)continue;Q.push([d,f,x,z,al,t])}
+  for(const f of folk){let t=f.t,al=1;if(f.v){const L0=f.t1-f.t0;t=((f.t-f.t0+time*f.v*f.b)%L0+L0)%L0+f.t0;al=Math.min(1,(t-f.t0)/1.2,(f.t1-t)/1.2)}const x=f.a[0]+f.u[0]*t-f.u[1]*f.o,z=-(f.a[1]+f.u[1]*t+f.u[0]*f.o),dx=x-cx,dz=z-cz,d=Math.hypot(dx,dz);if(d>75||Math.abs(f.z+1.6-cy)>7)continue;if(d>3&&(dx*D.x+dz*D.z)/d<.1)continue;if(d<1.1)al=Math.min(al,Math.max(0,(d-.55)/.55));if(al<=0)continue;Q.push([d,f,x,z,al,t])}
   Q.sort((a,b)=>a[0]-b[0]);Q.length=Math.min(Q.length,60);
   Q.forEach(([d,f,x,z,al,t],i)=>{const q=P[f.k%P.length][i<9&&d<16?'a':'b'];if(q.c>=MAX)return;const j=q.c++;if(!f.e||f.et!=inside||f.v&&Math.random()<.05){const e=probes&&near(probes,x,f.z,z);f.e=e?e.slice(3):[.6,.6,.6];f.et=inside}
    q.pa.setXYZW(j,x,f.z,z,f.r);q.pb.setXYZW(j,f.s,f.v?(t*(1/1.42)*8*f.b+f.ph*8+800)%8:-1,0,time*.8+f.ph*6);q.pe.setXYZW(j,...f.e,al);X.makeScale(.95,1,.95);X.setPosition(x,f.z+.02,z);sh.setMatrixAt(ns++,X)});

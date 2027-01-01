@@ -229,6 +229,29 @@ function meshOf(qs,mat){const n=qs.length,p=new Float32Array(n*12),u=new Float32
 const inPoly=(x,y,P)=>{let c=false;for(const r of P)for(let i=0,j=r.length-1;i<r.length;j=i++)if((r[i][1]>y)!=(r[j][1]>y)&&x<(r[j][0]-r[i][0])*(y-r[i][1])/(r[j][1]-r[i][1])+r[i][0])c=!c;return c};
 const box=(G,c,s,r,m)=>{const b=new T.Mesh(new T.BoxGeometry(s[0],s[2],s[1]),m);b.position.copy(V3(...c));b.rotation.y=r;G.add(b);return b};
 const VC=o=>M({vertexColors:true,side:T.DoubleSide,...o});
+// 人の並べ直し: 進む道から1.8mほど空け、曲がり角・改札・柱の手前で消え、人どうしも重ならないようにする
+function roomy(FK,{seg,W,MK,near,P,A,addO}){let sd=7;const rn=()=>(sd=(sd*16807)%2147483647)/2147483647,things=[...Object.values(A).flat().map(q=>[q.x,q.y,q.z,1]),...Object.values(addO).flat().map(q=>[q.x,q.y,0,q.s?.7:1]),...(W.extra||[]).map(q=>[q[1],q[2],q[3],3.2])].filter(q=>q[0]!==undefined);
+ const lines=[...(W.gates||[]),...(W.doors||[])].map(g=>({x:g[0],y:g[1],z:g[2],u:[g[3],g[4]],w:g[5]/2+.4}));
+ const seg2=(p,q,r,s)=>{const D=(a,b,c)=>{const x=b[0]-a[0],y=b[1]-a[1],l=x*x+y*y||1,t=Math.max(0,Math.min(1,((c[0]-a[0])*x+(c[1]-a[1])*y)/l));return Math.hypot(c[0]-a[0]-x*t,c[1]-a[1]-y*t)},X=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);return X(p,q,r)*X(p,q,s)<0&&X(r,s,p)*X(r,s,q)<0?0:Math.min(D(p,q,r),D(p,q,s),D(r,s,p),D(r,s,q))};
+ const keep=[];
+ const ends=f=>f.v?[P(f.sg,f.t0,f.o),P(f.sg,f.t1,f.o)]:[P(f.sg,f.t,f.o),P(f.sg,f.t,f.o)];
+ for(const f of FK){const s=seg.find(q=>q.a===f.a&&q.u===f.u),lim=s.w/2-.55,M=Math.min(1.8,lim);if(M<1.4)continue;f.sg=s;const g=Math.sign(f.o);
+  const free=(t,A)=>{const o=A*g,[x,y]=P(s,t,o);if(A>lim+.01||near(x,y,f.z)<M-.02)return false;
+   if(s.mw&&A>1.2&&A<3.4||s.th=='plaza'&&A>4.6&&A<6.6||s.th=='kaikan'&&A>5.2&&A<6.8)return false;
+   if(MK.some(m=>m.s==s&&(m.k=='rail'&&o*m.o>s.w/2-1.5||m.k=='kpillar'&&o*m.o>1.5&&o*m.o<4.3)))return false;
+   if(things.some(q=>Math.abs(q[2]-f.z)<1&&Math.hypot(q[0]-x,q[1]-y)<q[3]))return false;
+   if(lines.some(q=>{const X=x-q.x,Y=y-q.y;return Math.abs(q.z-f.z)<1&&Math.abs(X*q.u[0]+Y*q.u[1])<1.3&&Math.abs(X*q.u[1]-Y*q.u[0])<q.w}))return false;
+   return f.out?!inB(x,y,.5):W.rooms.some(r=>Math.abs(r.z-f.z)<.6&&[[.35,0],[-.35,0],[0,.35],[0,-.35]].every(e=>inPoly(x+e[0],y+e[1],r.poly)))};
+  const A0=Math.max(Math.abs(f.o),M),lanes=[A0,M+rn()*(lim-M),M,M+rn()*(lim-M),lim];
+  // 先に歩いている人と同じ列なら、同じ速さで間をあけて続く
+  for(const q of keep)if(f.v&&q.v&&q.sg==s&&Math.sign(q.o)==g)lanes.push(Math.abs(q.o));
+  for(const A of lanes){if(!free(f.t,A))continue;f.o=A*g;
+   if(!f.v){if(keep.some(q=>Math.abs(q.z-f.z)<1&&seg2(...ends(q),...ends(f))<.85))continue;keep.push(f);break}
+   const m=keep.find(q=>q.v&&q.sg==s&&q.o==f.o&&f.t>=q.t0&&f.t<=q.t1);
+   if(m){const n=m.t1-m.t0;if(keep.some(q=>q.sg==s&&q.o==f.o&&q.t0==m.t0&&(d=>Math.min(d,n-d)<2.4)(Math.abs(q.t-f.t))))continue;f.v=m.v;f.t0=m.t0;f.t1=m.t1;keep.push(f);break}
+   let a=f.t,b=f.t;while(a-.4>.6&&free(a-.4,A))a-=.4;while(b+.4<s.L-.6&&free(b+.4,A))b+=.4;if(b-a<7)continue;f.t0=a;f.t1=b;
+   if(keep.some(q=>Math.abs(q.z-f.z)<1&&seg2(...ends(q),...ends(f))<.85))continue;keep.push(f);break}}
+ FK.length=0;for(const f of keep){const[x,y]=P(f.sg,f.t,f.o);f.x=x;f.y=y;FK.push(f)}}
 function buildRoute(W,line){seed=77;const inn=new T.Group,out=new T.Group,A={};const add=(k,o)=>(A[k]=A[k]||[]).push(o),addO={};const ado=(k,o)=>(addO[k]=addO[k]||[]).push(o);
  const seg=W.path.slice(1).map((b,i)=>{const a=W.path[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);return{a,b,L,u:[(b[0]-a[0])/L,(b[1]-a[1])/L],k:W.legs[i][0],th:W.legs[i][1],d:W.legs[i][2],w:W.legs[i][4],h:W.legs[i][5],mw:W.legs[i][7],lay:W.legs[i][8]}});
  for(const s of seg)if(s.k=='ev'){const q=s.lay;s.ev=q;s.lay=null;s.L=2.4;s.u=q.u}
@@ -359,6 +382,7 @@ function buildRoute(W,line){seed=77;const inn=new T.Group,out=new T.Group,A={};c
  for(const k in addO)out.add(k=='tree'?trees(addO[k]):inst(k,addO[k]));
  for(const k in Q)inn.add(meshOf(Q[k].q,Q[k].m));
  if(out.ent)for(let i=FK.length;i--;)if(FK[i].out&&!FK[i].v&&Math.hypot(FK[i].x-out.ent.x,FK[i].y+out.ent.z)<6.5)FK.splice(i,1);
+ roomy(FK,{seg,W,MK,near,P,A,addO});
  return{inn,out,seg,A,addO,FK,MK}}
 
 /* ===== 焼き込んだ光で通路を描く ===== */
