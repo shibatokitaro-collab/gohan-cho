@@ -110,3 +110,41 @@ const guessGenre = (t) => (t ? (GENRE_HINTS.find(([, re]) => re.test(t)) || [])[
 
 // 「お母さん」「おじいちゃん」はそのまま、「けんじ」には さん を付ける
 const san = (n) => (/(さん|ちゃん|くん|君|様)$/.test(n) ? n : n + 'さん');
+
+// iPad の横向きなど：一覧と地図を並べて出す幅か（styles.css の 1000px と同じ）
+const WIDE = matchMedia('(min-width:1000px)');
+
+/* ---------- いつも最新版にする ----------
+   ホーム画面のアプリは閉じても裏に残り、古いまま動き続ける。ひらいたとき・戻ってきたとき・5分ごとに 公開中の版を見て、
+   新しければ読み込み直す。idle() が false（入力中・何か開いている）のあいだは待つ */
+function autoUpdate(idle) {
+  const sig = (doc) => [...doc.querySelectorAll('script[src*="?v="],link[rel=stylesheet][href*="?v="]')].map((x) => x.getAttribute('src') || x.getAttribute('href')).filter((u) => !/^https?:/.test(u));
+  const top = (list) => Math.max(0, ...list.map((u) => +(u.match(/\?v=(\d+)/) || [])[1] || 0));
+  const mine = sig(document), key = 'omise-updated';
+  let last = 0, busy = false, next = '';
+  const go = () => {
+    if (!next || document.hidden || !idle()) return;
+    try { if (sessionStorage.getItem(key) === next) return; sessionStorage.setItem(key, next); } catch { return; }   // 同じ版で2回は読み込み直さない
+    location.reload();
+  };
+  const check = async () => {
+    if (document.hidden) return;
+    if (next) return go();
+    if (busy || !navigator.onLine || Date.now() - last < 60000) return;
+    busy = true; last = Date.now();
+    try {
+      const r = await fetch(location.pathname, { cache: 'reload' });
+      const now = r.ok ? sig(new DOMParser().parseFromString(await r.text(), 'text/html')) : [];
+      // 配信の時間差で 古い版が返ることがあるので 前に戻る切り替えはしない
+      if (now.length && now.join() !== mine.join() && top(now) >= top(mine)) { next = now.join(); go(); }
+    } catch { /* つながらないときは そのまま使う */ }
+    busy = false;
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  window.addEventListener('online', check);
+  setInterval(check, 5 * 60000);
+  setInterval(go, 5000);
+  check();
+}
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');

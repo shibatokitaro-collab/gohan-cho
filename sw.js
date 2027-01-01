@@ -51,7 +51,8 @@ async function fromPhoto(u, ev) {
 
 async function page(req, ev) {
   const c = await caches.open(SHELL);
-  const net = fetch(req).then(async (r) => { if (r.ok && !r.redirected) await c.put(BASE, r.clone()); return r; });
+  // 端末に10分残る控えを使わず かならず最新の画面を確かめる
+  const net = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(async (r) => { if (r.ok && !r.redirected) await c.put(BASE, r.clone()); return r; });
   ev.waitUntil(net.catch(() => {}));
   const old = await c.match(BASE);
   if (!old) return net;

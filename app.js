@@ -129,7 +129,7 @@ const INPUT_SHEETS = ['form', 'visit', 'compare'];   // 書きかけがありう
 const inInput = () => INPUT_SHEETS.includes(S.sheetCtx?.type);
 function openSheet(html, ctx = null) {
   if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
-  S.sheetCtx = ctx;
+  S.sheetCtx = ctx; document.body.dataset.sheet = inInput() ? 'input' : 'info'; markSel();
   if (!inInput()) S.dirty = false;
   $('#sheetBody').innerHTML = html;
   $('#sheet').hidden = false; $('#sheetBackdrop').hidden = false;
@@ -137,8 +137,19 @@ function openSheet(html, ctx = null) {
 }
 function closeSheet() {
   if (S.miniMap) { S.miniMap.remove(); S.miniMap = null; }
-  S.sheetCtx = null; S.dirty = false;
+  S.sheetCtx = null; S.dirty = false; document.body.dataset.sheet = ''; markSel();
   $('#sheet').hidden = true; $('#sheetBackdrop').hidden = true;
+}
+// 開いているお店を 一覧と地図で目立たせる（iPad の横向き）。地図の外にあるときは そこへ動かす
+let selId = '';
+const selPlace = () => (WIDE.matches && S.sheetCtx?.type === 'place' ? S.sheetCtx.id : '');
+function markSel() {
+  const id = selPlace();
+  $$('#listBody [data-pid]').forEach((b) => b.classList.toggle('sel', !!id && b.dataset.pid === id));
+  if (id === selId) return;
+  selId = id; renderMap();
+  const p = id && placeById(id), b = p && p.lat != null && S.map?.getBounds?.();
+  if (b && !(p.lat < b.n && p.lat > b.s && p.lng < b.e && p.lng > b.w)) S.map.setView([p.lat, p.lng], Math.max(S.map.getZoom(), 15));
 }
 // 人が閉じようとしたとき：書きかけなら 先にたずねる
 function askClose() {
@@ -472,11 +483,22 @@ function renderAll() {
 }
 
 /* ---------- タブ ---------- */
+function showTab(name) {
+  document.body.dataset.view = name;
+  $$('.tab[data-view]').forEach((x) => x.classList.toggle('on', x.dataset.view === name));
+  $$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + name; });
+  if (name === 'map' || WIDE.matches) setTimeout(() => S.map && S.map.resize(), 0);
+}
 $$('.tab[data-view]').forEach((b) => b.addEventListener('click', () => {
-  $$('.tab[data-view]').forEach((x) => x.classList.toggle('on', x === b));
-  $$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + b.dataset.view; });
-  if (b.dataset.view === 'map') setTimeout(() => S.map && S.map.resize(), 0);
+  if (!$('#sheet').hidden && !inInput()) closeSheet();   // iPad では詳細を出したまま タブを押せる
+  showTab(b.dataset.view);
 }));
+// iPad を回したとき：地図の大きさと しぼりこみを合わせる
+WIDE.addEventListener('change', () => { S.map?.resize(); renderMap(); });
+// 新しい版が出ていれば切り替える。切り替えたあとも 同じタブに戻る
+window.addEventListener('pagehide', () => { try { sessionStorage.setItem('omise-tab', document.body.dataset.view); } catch { /* 戻れないだけ */ } });
+try { const t = sessionStorage.getItem('omise-tab'); if (['list', 'recs', 'log'].includes(t)) showTab(t); } catch { /* はじめのタブ */ }
+autoUpdate(() => $('#sheet').hidden && $('#toast').hidden && !$('.pop-back') && !typing() && !$('#loginForm [name=password]').value);
 $('#addBtn').addEventListener('click', () => openPlaceForm());
 $('#settingsBtn').addEventListener('click', openSettings);
 
@@ -502,8 +524,9 @@ function renderMap() {
     S.map.setPins((S.jikka || []).map((p) => ({ lat: p.lat, lng: p.lng, status: p.status, title: p.name, html: `<div class="pin jikka">${p.score != null ? `<b>${Number(p.score)}</b>` : '<i class="ti ti-home-heart"></i>'}</div>`, onClick: () => { location.href = 'jikka/?p=' + encodeURIComponent(p.id); } })));
     return;
   }
-  const ps = visiblePlaces().filter((p) => p.lat != null && matchFilter(p, S.mapFilter));
-  S.map.setPins(ps.map((p) => ({ lat: p.lat, lng: p.lng, html: pinHtml(p), status: p.status, title: p.name, onClick: () => openPlace(p.id) })));
+  // iPad の横向きでは 左の一覧と同じお店だけを出す
+  const ps = (WIDE.matches ? listed() : visiblePlaces().filter((p) => matchFilter(p, S.mapFilter))).filter((p) => p.lat != null);
+  S.map.setPins(ps.map((p) => ({ lat: p.lat, lng: p.lng, html: p.id === selPlace() ? pinHtml(p).replace('class="pin ', 'class="pin sel ') : pinHtml(p), status: p.status, title: p.name, onClick: () => openPlace(p.id) })));
   if (!S.fitted && ps.length) {
     S.fitted = true;
     S.map.fit(ps.map((p) => [p.lat, p.lng]), { padding: 50, maxZoom: 15 });
@@ -511,8 +534,8 @@ function renderMap() {
 }
 
 $$('.map-chips .chip').forEach((b) => b.addEventListener('click', () => {
-  S.mapFilter = b.dataset.filter;
-  $$('.map-chips .chip').forEach((x) => x.classList.toggle('on', x === b));
+  S.mapFilter = WIDE.matches && S.mapFilter === b.dataset.filter ? 'all' : b.dataset.filter;   // 並べているときは もう一度押すと戻る
+  $$('.map-chips .chip').forEach((x) => x.classList.toggle('on', x.dataset.filter === S.mapFilter));
   renderMap();
   if (S.mapFilter === 'jikka' && S.map && S.jikka?.length) S.map.fit(S.jikka.map((p) => [p.lat, p.lng]), { padding: 60, maxZoom: 15 });
 }));
@@ -532,9 +555,10 @@ $('#locBtn').addEventListener('click', async () => { const me = await locate(); 
 $('#nearbyBtn').addEventListener('click', openNearby);
 
 /* ---------- リスト ---------- */
-$('#q').addEventListener('input', (e) => { S.q = e.target.value.trim(); renderList(); });
+$('#q').addEventListener('input', (e) => { S.q = e.target.value.trim(); renderList(); if (WIDE.matches) renderMap(); });
 $$('#listFilter button').forEach((b) => b.addEventListener('click', () => {
   S.listFilter = b.dataset.v; $$('#listFilter button').forEach((x) => x.classList.toggle('on', x === b)); renderList();
+  if (WIDE.matches) { if (S.mapFilter === 'jikka') { S.mapFilter = 'all'; $$('.map-chips .chip').forEach((x) => x.classList.toggle('on', x.dataset.filter === 'all')); } renderMap(); }
 }));
 $('#listSort').addEventListener('change', async (e) => {
   S.listSort = e.target.value;
@@ -553,9 +577,13 @@ function placeCard(p, right = '') {
     <div>${side}</div></button>`;
 }
 
+// 一覧に出すお店（しぼりこみと検索のあと）
+function listed() {
+  const q = S.q.toLowerCase(), ps = visiblePlaces().filter((p) => matchFilter(p, S.listFilter));
+  return !q ? ps : ps.filter((p) => [p.name, p.genre, p.address, p.memo, ...(p.tags || [])].filter(Boolean).join(' ').toLowerCase().includes(q));
+}
 function renderList() {
-  const q = S.q.toLowerCase();
-  let ps = visiblePlaces().filter((p) => matchFilter(p, S.listFilter));  if (q) ps = ps.filter((p) => [p.name, p.genre, p.address, p.memo, ...(p.tags || [])].filter(Boolean).join(' ').toLowerCase().includes(q));
+  const q = S.q, ps = listed();
   const by = {
     new: (a, b) => b.created_at.localeCompare(a.created_at),
     score: (a, b) => (b.score ?? -1) - (a.score ?? -1),
@@ -572,6 +600,7 @@ function renderList() {
   $('#listBody').innerHTML = hallHead + (ps.length
     ? ps.map((p) => placeCard(p, S.listSort === 'near' && S.me && p.lat != null ? `<div class="dist small">${fmtDist(distM(S.me, p))}</div>` : '')).join('')
     : `<div class="empty"><i class="ti ti-bowl-chopsticks"></i>${S.listFilter === 'hall' && !q ? 'まだ百名店はありません。<br>行ったお店の詳細から認定しましょう' : S.places.length ? '見つかりませんでした' : 'まだお店がありません。<br>下の＋から追加しましょう'}</div>`);
+  markSel();
 }
 $('#listBody').addEventListener('click', (e) => { const c = e.target.closest('[data-pid]'); if (c) openPlace(c.dataset.pid); });
 
@@ -1779,19 +1808,19 @@ function renderCal() {
   }
   const sel = S.calDay ? (meals[S.calDay] || []) : null;
   $('#calBody').innerHTML = `
-    <div class="cal-head">
+    <div class="cal-wrap"><div><div class="cal-head">
       <button class="icon-btn" id="calPrev" aria-label="前の月"><i class="ti ti-chevron-left"></i></button>
       <b>${y}年${mo + 1}月</b>
       <button class="icon-btn" id="calNext" aria-label="次の月"><i class="ti ti-chevron-right"></i></button>
       <span class="grow"></span>
       <span class="cal-legend"><span><i class="out"></i>外食 ${out}</span><span><i class="home"></i>家 ${home}</span></span>
     </div>
-    <div class="cal-grid">${'日月火水木金土'.split('').map((w) => `<div class="cal-w">${w}</div>`).join('')}${cells.join('')}</div>
-    ${sel ? `<div class="section-h">${fmtDate(S.calDay)}</div>
+    <div class="cal-grid">${'日月火水木金土'.split('').map((w) => `<div class="cal-w">${w}</div>`).join('')}${cells.join('')}</div></div>
+    <div class="cal-side">${sel ? `<div class="section-h">${fmtDate(S.calDay)}</div>
       <div class="stack">${sel.length ? sel.map((x) => x.type === 'out'
         ? `<button class="rcard" data-pid="${x.pid}"><div class="thumb went" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-building-store"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">外食${x.sub ? ' · ' + esc(x.sub) : ''}</div></div>${x.score != null ? `<span class="score">${x.score}<small>点</small></span>` : ''}</button>`
         : `<a class="rcard" href="recipe/?r=${encodeURIComponent(x.rid)}"><div class="thumb home" ${x.photo ? `style="background-image:url('${esc(x.photo)}')"` : ''}>${x.photo ? '' : '<i class="ti ti-tools-kitchen-2"></i>'}</div><div class="info"><div class="name">${esc(x.title)}</div><div class="meta">家ごはん（レシピ帖）</div></div>${x.score != null ? `<span class="score home">${x.score}<small>点</small></span>` : ''}</a>`).join('')
-        : '<p class="muted small">この日のきろくはありません。お店に行ったら、お店の画面の「行った！記録する」から残せます。</p>'}</div>` : ''}`;
+        : '<p class="muted small">この日のきろくはありません。お店に行ったら、お店の画面の「行った！記録する」から残せます。</p>'}</div>` : ''}</div></div>`;
   $('#calPrev').onclick = () => { S.calMonth = new Date(y, mo - 1, 1); S.calDay = null; renderCal(); };
   $('#calNext').onclick = () => { S.calMonth = new Date(y, mo + 1, 1); S.calDay = null; renderCal(); };
   $$('[data-day]', $('#calBody')).forEach((b) => b.onclick = () => { S.calDay = b.dataset.day; renderCal(); });

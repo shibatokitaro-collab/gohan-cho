@@ -44,6 +44,7 @@ async function load() {
   try {
     G.list = (await api('guest-list')).places || []; G.at = Date.now();
     $('#head').hidden = $('#tabs').hidden = false; render();
+    if (WIDE.matches && !G.map) setView(G.view);
   } catch (e) { console.error(e); if (!G.at && ![401, 403].includes(e.status)) message('wifi-off', '読み込めませんでした。通信を確認してください。', true); }
 }
 
@@ -87,10 +88,10 @@ function renderMap() {
   if (!G.fitted && ps.length) { G.fitted = true; G.map.fit(ps.map((p) => [p.lat, p.lng]), { padding: 50, maxZoom: 15 }); }
 }
 async function setView(v) {
-  G.view = v;
+  G.view = document.body.dataset.view = v;
   $('#view-list').hidden = v !== 'list'; $('#view-map').hidden = v !== 'map';
   $$('.tab[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
-  if (v !== 'map') return;
+  if (v !== 'map' && !WIDE.matches) return;   // iPad の横向きでは 一覧と地図を並べる
   await MapKit.ready;   // 地図は はじめて開いたときに作る
   if (!G.map) G.map = MapKit.create($('#map'), { center: [35.6749, 139.7628], zoom: 13, credit: true });
   G.map.resize(); renderMap(); if (G.me) G.map.me(G.me);
@@ -113,8 +114,8 @@ $('#locBtn').onclick = async () => { const me = await locate(); if (me) G.map?.s
 
 /* ---------- 下から出る画面 ---------- */
 let kind = '';   // 'place' / 'add'
-function showSheet(k, html) { kind = k; $('#sheetBody').innerHTML = html; $('#sheet').hidden = $('#backdrop').hidden = false; $('#sheetBody').scrollTop = 0; }
-function hideSheet() { kind = ''; $('#sheet').hidden = $('#backdrop').hidden = true; $('#sheetBody').innerHTML = ''; }
+function showSheet(k, html) { kind = k; document.body.dataset.sheet = k === 'add' ? 'input' : 'info'; $('#sheetBody').innerHTML = html; $('#sheet').hidden = $('#backdrop').hidden = false; $('#sheetBody').scrollTop = 0; }
+function hideSheet() { kind = ''; document.body.dataset.sheet = ''; $('#sheet').hidden = $('#backdrop').hidden = true; $('#sheetBody').innerHTML = ''; }
 function askClose() {
   if (kind === 'add' && (A.shop || $('#aComment')?.value.trim()) && !confirm('まだ追加していません。閉じますか？')) return;
   hideSheet();
@@ -211,3 +212,5 @@ $('#addBtn').onclick = openAdd;
 window.addEventListener('hashchange', () => location.reload());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && G.at && Date.now() - G.at > 60000) load(); });
 load();
+WIDE.addEventListener('change', () => { if (G.at) setView(G.view); });
+autoUpdate(() => !kind && $('#toast').hidden && !typing());

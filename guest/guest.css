@@ -10,3 +10,14 @@
 .g-pick b{display:block;font-size:18px}
 .g-pick .btn{flex:none;width:auto;background:var(--card);border-radius:999px;text-align:center;font-size:14px}
 .guest .topbar .btn{flex:none;font-size:14px}
+/* iPad の横向き：一覧と地図が並ぶので タブは要らない。「お店を追加」だけを一覧の下に置く */
+@media (min-width:1000px){
+  .guest{--rail:0px!important}
+  .guest .tabbar{top:auto;left:16px;bottom:calc(16px + var(--safe-b));width:calc(var(--side) - 32px);height:56px;padding:0;border:0;background:none}
+  .guest .tabbar[hidden]{display:none}
+  .guest .tab[data-view]{display:none}
+  .guest .tab.add{width:100%;height:56px;flex-direction:row;gap:8px;border-radius:999px;background:var(--coral);color:#fff;font-size:17px;box-shadow:var(--shadow-lg)}
+  .guest .tab.add .plus{width:auto;height:auto;background:none;box-shadow:none;font-size:22px}
+  .guest .tab.add::after{content:"お店を追加"}
+  .guest #view-list{padding-bottom:96px}
+}
