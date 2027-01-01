@@ -24,11 +24,11 @@ const Nav = (() => {
     if (st.to != null) return `<div class="nav"><h2>行き先</h2><p>${st.to ? `<b>${esc(st.to)}</b>` : 'Googleマップで指定'}</p><p class="sub">到着したら、上の「降車」を押す</p>
       <p>${go(st.q, st.to, 'link', '地図をもう一度開く')}　<button type="button" class="link" data-navedit>行き先を変更</button></p></div>`;
     return `<div class="nav"><h2>行き先 <span class="sub">任意</span></h2>
-      <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done">${cutOn() ? `<a class="btn" href="${CUT}" data-navcut aria-label="行き先を声で入力">${MIC}</a>` : `<button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button>`}</div>
+      <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done">${cutOn() ? `<a class="btn" href="${CUT}" data-navcut aria-label="行き先を声で入力">${MIC}</a>` : `<button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button>`}${NEW ? go(st.draft, st.draft, 'btn main', '地図') : ''}</div>
       <p class="sub" id="navmsg"></p>
-      ${go(st.draft, st.draft, 'btn main wide', '地図で確認')}
+      ${NEW ? `<div class="spots slim">${OFTEN.map(([n, q]) => go(q, n, 'spot', n)).join('')}</div></div>` : `${go(st.draft, st.draft, 'btn main wide', '地図で確認')}
       <div class="spots">${OFTEN.map(([n, q]) => go(q, n, 'spot', PIN + n)).join('')}</div>
-      <p class="sub">行き先を確かめて、地図の「開始」を押す</p></div>`;
+      <p class="sub">行き先を確かめて、地図の「開始」を押す</p></div>`}`;
   }
   function sync() {
     const i = $('#navto'), a = $('.nav a.main'); if (!i || !a) return;

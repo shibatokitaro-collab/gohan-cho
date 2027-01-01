@@ -259,3 +259,18 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .micbar{position:fixed;left:0;right:0;z-index:20;display:none;padding:12px 16px 14px;background:var(--road);pointer-events:none}.micbar.show{display:block}.micbar div{position:relative;display:flex;align-items:center;gap:6px;min-height:52px;padding:4px 12px 4px 18px;border-radius:12px;background:var(--navy);color:#fff;font-size:18px;font-weight:700}.micbar .to{margin-left:auto}.micbar.tail div::after{content:"";position:absolute;right:17px;bottom:-9px;border:10px solid transparent;border-bottom:0;border-top-color:var(--navy)}
 /* 案内が出ている間は、同じ内容の文と、まだ押せない保存を隠す */
 dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar.show) #navmsg{visibility:hidden}
+/* 整理した画面（試用画面だけ）。見出しを押すと開く欄 */
+.fold>summary{display:flex;align-items:center;gap:10px;min-height:54px;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary h2{flex:none;font-size:17px}.fold>summary .sub{flex:1;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold>summary b{color:var(--navy);font-size:17px}
+.fold>summary::after{content:"";flex:none;width:9px;height:9px;margin:-4px 3px 0;border:solid var(--blue);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.fold[open]>summary::after{margin-top:5px;transform:rotate(225deg)}
+.fold>div{padding-bottom:14px}
+.panel.folds,.panel.edge:has(.fold){padding:3px 16px}.folds .fold+.fold{border-top:1px solid var(--line)}
+.more{margin-top:16px;padding:0 14px;border-radius:12px;background:var(--white)}.more .fold>div>:first-child{margin-top:4px}
+.edge .fold p{margin-top:6px}.edge .fold .up p:first-child{margin-top:0}
+.seg.four{display:grid;grid-template-columns:repeat(4,1fr)}.seg.four span{min-width:0;padding:4px 2px;font-size:15px}
+.spots.slim{display:flex;flex-wrap:wrap;margin:10px 0 0}.slim .spot{flex:1 1 auto;justify-content:center;min-height:42px;padding:4px 9px;border-radius:10px;font-size:15px;white-space:nowrap}
+.tidy .on .press{height:min(21vh,170px);min-height:150px}.tidy .on .howbox{margin-top:14px}.tidy .on .hows{margin-top:6px}
+.tidy .stage.on{padding-top:12px}.tidy .on .press{margin-top:10px}.tidy .on .nav{margin-top:14px;padding:10px 12px 12px}.tidy .on .howbox{margin-top:12px}

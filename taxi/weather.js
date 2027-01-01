@@ -39,5 +39,5 @@ const Wx = (() => {
     return `<section class="panel"><h2>天気別 日平均</h2><p class="sub">直近1年の出勤日</p>${hbars(s.sky, v => yen(v) + '円')}<h3>最高気温別</h3>${hbars(s.temp, v => yen(v) + '円')}<p class="sub" style="margin-top:8px">曜日や季節の影響も含みます。日数が少ない区分は参考程度に。</p></section>`;
   }
   const ask = () => { const s = stats(), f = a => a.map(r => `${r[0]} ${Math.round(r[1])}円(${r[2]})`).join(' '); return s.sky.length ? `天気別の日平均(直近1年)\n${f(s.sky)}\n最高気温別 ${f(s.temp)}\n` : ''; };
-  return { load, of, text, full, now, box, ask };
+  return { load, of, text, full, now, box, ask, sky: () => stats().sky };
 })();

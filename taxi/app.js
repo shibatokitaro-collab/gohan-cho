@@ -1,7 +1,10 @@
 'use strict';
 /* 記録はこの端末の localStorage に置く（共有を始めたときだけ sync.js が預ける）。?demo=1 は架空データで、本物とは別の場所に保存する。 */
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
-const KEY = DEMO ? 'taxi-kiroku-demo3' : 'taxi-kiroku';
+const KEY = DEMO ? 'taxi-kiroku-demo4' : 'taxi-kiroku';
+const NEW = DEMO;   // 整理した画面。試用画面だけ
+if (NEW) document.body.classList.add('tidy');
+if (DEMO) localStorage.removeItem('taxi-kiroku-demo3');   // 前の版の架空データ
 const WD = '日月火水木金土';
 const HOW = ['流し', '駅付け', 'ホテル・病院', 'GO', 'DiDi', '無線・電話', 'その他'];
 const BUSY = ['閑散', '普通', '繁忙'];
@@ -128,6 +131,17 @@ function summary(m) {
   return r;
 }
 
+/* 見出しだけ並べ、押すと開く欄。開いたかどうかは端末ごとに覚える */
+const FK = DEMO ? 'taxi-folds-demo' : 'taxi-folds';
+let folds = new Set(); try { folds = new Set(JSON.parse(localStorage.getItem(FK)) || []); } catch { /* 閉じた状態で始める */ }
+const fold = (id, title, note, body, force) => `<details class="fold" data-fold="${id}" ${force || folds.has(id) ? 'open' : ''}><summary><h2>${title}</h2><span class="sub">${note}</span></summary><div>${body}</div></details>`;
+const foldBox = (id, html, note = '') => { const m = html.match(/^\s*<section class="panel"><h2>(.*?)<\/h2>([\s\S]*)<\/section>\s*$/); return m ? fold(id, m[1], note, m[2]) : html; };
+document.addEventListener('click', e => {
+  const s = e.target.closest('.fold>summary'); if (!s) return; const d = s.parentNode, id = d.dataset.fold;
+  d.open ? folds.delete(id) : folds.add(id);      // 押した時点では、まだ切り替わる前
+  try { localStorage.setItem(FK, JSON.stringify([...folds])); } catch { /* 覚えなくても使える */ }
+});
+
 /* ---- 画面 ---- */
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -221,11 +235,13 @@ function edge(m, s) {
 function edgeBox(m, s) {
   const e = edge(m, s); if (!e || !e.sales) return '';
   const man = v => (v / 10000).toFixed(1), a = e.off && payOf(e.lo).rate, b = e.off && payOf(e.hi).rate, goal = e.sales + (e.p.next ? e.p.next.gap : 0);
-  return `<section class="panel edge"><div class="row"><h2>歩合の境目</h2><span class="sub">${md(s.ks[s.ks.length - 1])}締め　残${s.left}日</span></div>
-  <p>${s.left ? '締め日の予測' : '今月の売上'} <b>${s.left ? `約${man(e.sales)}万円` : `${yen(e.sales)}円`}</b>${e.off ? ` <span class="sub">${man(e.lo)}〜${man(e.hi)}万円</span>` : ''}<br>歩合率 <b>${e.p.rate}%</b>${e.off && a !== b ? ` <span class="sub">${a}〜${b}%</span>` : ''}　支給額 <b>${s.left ? `約${man(e.p.yen)}万円` : `${yen(e.p.yen)}円`}</b></p>
+  const body = `<p>${s.left ? '締め日の予測' : '今月の売上'} <b>${s.left ? `約${man(e.sales)}万円` : `${yen(e.sales)}円`}</b>${e.off ? ` <span class="sub">${man(e.lo)}〜${man(e.hi)}万円</span>` : ''}<br>歩合率 <b>${e.p.rate}%</b>${e.off && a !== b ? ` <span class="sub">${a}〜${b}%</span>` : ''}　支給額 <b>${s.left ? `約${man(e.p.yen)}万円` : `${yen(e.p.yen)}円`}</b></p>
   ${e.p.next ? `<div class="up"><p><b>${yen(goal)}円</b> で <b>${e.p.next.rate}%</b>　<span class="nb">支給額 ${yen(e.p.next.yen)}円</span></p><p>${s.left ? `残り${s.left}日、1日平均 <b>${yen(e.need)}円</b> で到達` : `あと <b>${yen(e.p.next.gap)}円</b>　支給額 ＋${yen(e.gain)}円`}</p></div>` : '<p class="sub">最も高い歩合率です</p>'}
   <p class="sub">${e.off ? '予測は直近の実績から計算。幅は過去の外れ方の平均' : s.left ? '予測は直近の実績から計算' : ''}${s.paid ? `${s.left ? '。' : ''}有給${s.paid}日分の手当は含みません` : ''}</p>
-  <button class="link" data-planm="${m}">休日・有給の予定を入れる</button></section>`;
+  <button class="link" data-planm="${m}">休日・有給の予定を入れる</button>`;
+  if (NEW) return `<section class="panel edge">${fold('edge', '歩合の境目', e.p.next ? s.left ? `1日 <b>${yen(e.need)}円</b> で${e.p.next.rate}%` : `あと <b>${yen(e.p.next.gap)}円</b> で${e.p.next.rate}%` : `歩合率 ${e.p.rate}%`, body)}</section>`;
+  return `<section class="panel edge"><div class="row"><h2>歩合の境目</h2><span class="sub">${md(s.ks[s.ks.length - 1])}締め　残${s.left}日</span></div>
+  ${body}</section>`;
 }
 
 function payBox(s) {
@@ -321,12 +337,13 @@ function effRows(a) {
 function effBox() {
   const a = rideFacts(addDays(today(), -90), today()), e = effRows(a), r0 = v => v == null ? '－' : `${Math.round(v)}分`;
   if (!e.band.length && !e.spot.length) return '<section class="panel"><h2>効率</h2><p class="sub">乗車・降車をボタンで記録すると、距離帯や金閣寺・嵐山ごとの効率を表示します。</p></section>';
-  const tr = (r, w) => `<tr><th>${r.k}<small>${r.n}回${r.n < 5 ? ' 参考' : ''}</small></th><td>${r0(r.min)}</td><td>${r0(w ? r.before : r.after)}</td><td>${r.h == null ? '－' : `<b>${yen(r.h)}</b>`}</td></tr>`;
-  const table = (t, w, rows) => `<table class="eff"><tr><th>${t}</th><td>乗車</td><td>${w ? '乗るまで' : '次まで'}</td><td>円/時</td></tr>${rows.map(r => tr(r, w)).join('')}</table>`;
-  return `<section class="panel"><h2>効率</h2><p class="sub">直近90日。円/時は、乗車と次の乗車までの空車を合わせた時間あたりの売上</p>
+  const paid = !NEW || [e.all, ...e.band, ...e.spot].some(r => r.h != null);   // 1回ごとの金額がなければ、時間あたりの売上の列は出さない
+  const tr = (r, w) => `<tr><th>${r.k}<small>${r.n}回${r.n < 5 ? ' 参考' : ''}</small></th><td>${r0(r.min)}</td><td>${r0(w ? r.before : r.after)}</td>${paid ? `<td>${r.h == null ? '－' : `<b>${yen(r.h)}</b>`}</td>` : ''}</tr>`;
+  const table = (t, w, rows) => `<table class="eff"><tr><th>${t}</th><td>乗車</td><td>${w ? '乗るまで' : '次まで'}</td>${paid ? '<td>円/時</td>' : ''}</tr>${rows.map(r => tr(r, w)).join('')}</table>`;
+  return `<section class="panel"><h2>効率</h2><p class="sub">${paid ? '直近90日。円/時は、乗車と次の乗車までの空車を合わせた時間あたりの売上' : '直近90日の平均。乗車時間と、前後の空車時間'}</p>
   ${table('距離の目安', false, [...e.band, e.all])}${e.spot.some(r => r.n) ? table('乗車した場所', true, [...e.spot.filter(r => r.n), e.all]) : ''}
   ${e.spot.filter(r => r.stay.n).map(r => `<p class="sub">${r.k}で降車後、同じ場所で次を乗せた割合 ${r.stay.y}/${r.stay.n}回</p>`).join('')}
-  <p class="sub">円/時は、1回ごとの金額が5回分たまると表示</p></section>`;
+  ${paid ? '<p class="sub">円/時は、1回ごとの金額が5回分たまると表示</p>' : ''}</section>`;
 }
 function effText(a) {
   const e = effRows(a), m = v => v == null ? '-' : Math.round(v); if (!e.band.length && !e.spot.length) return '';
@@ -427,29 +444,36 @@ function vDash() {
   const from = six[0][1].ks[0], to = s.ks[s.ks.length - 1], inR = k => k >= from && k <= to;
   const ds = [...new Set([...Object.keys(S.days), ...S.rides.map(r => r.day)])].filter(k => inR(k) && day(k).kind === 'work' && salesOf(k) != null && k !== (day(today()).end ? '' : today()));
   const wd = [1, 2, 3, 4, 5, 6, 0].map(i => { const a = ds.filter(k => toDate(k).getDay() === i); return [WD[i], a.length ? a.reduce((q, k) => q + salesOf(k), 0) / a.length : 0, a.length ? `${a.length}日` : '']; }).filter(r => r[1]);
-  const rs = S.rides.filter(r => r.off && r.amt != null && r.day >= s.ks[0] && r.day <= to);
-  const hr = Array(24).fill(0), hc = Array(24).fill(0); rs.forEach(r => { const h = parseInt(r.on, 10); hr[h] += r.amt; hc[h]++; });
+  const mine = S.rides.filter(r => r.off && r.day >= s.ks[0] && r.day <= to), withAmt = mine.filter(r => r.amt != null);
+  const priced = !NEW || (withAmt.length > 0 && withAmt.length * 2 >= mine.length), rs = priced ? withAmt : mine, val = r => priced ? r.amt : 1;   // 金額のない乗車が多ければ、回数で見せる
+  const hr = Array(24).fill(0), hc = Array(24).fill(0); rs.forEach(r => { const h = parseInt(r.on, 10); hr[h] += val(r); hc[h]++; });
   const used = hr.map((v, i) => hc[i] ? i : -1).filter(i => i >= 0), h0 = used[0], h1 = used[used.length - 1], hm2 = Math.max(1, ...hr);
-  const ar = {}; rs.forEach(r => { if (r.from) { const a = ar[r.from.split(' ')[0]] ||= [0, 0]; a[0] += r.amt; a[1]++; } });
-  const area = Object.entries(ar).map(([a, v]) => [a, v[0], `${v[1]}回`]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const ar = {}; rs.forEach(r => { if (r.from) { const a = ar[r.from.split(' ')[0]] ||= [0, 0]; a[0] += val(r); a[1]++; } });
+  const area = Object.entries(ar).map(([a, v]) => [a, v[0], priced ? `${v[1]}回` : '']).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const perDayRides = q => { const t = today(), a = S.rides.filter(r => r.off && r.day >= q.ks[0] && r.day <= q.ks[q.ks.length - 1] && (r.day !== t || day(t).end)); return a.length ? a.length / new Set(a.map(r => r.day)).size : null; };
+  const top1 = a => a.slice().sort((x, y) => y[1] - x[1])[0], unit1 = v => priced ? yen(v) + '円' : v + '回';
+  const wayRows = rideFacts(s.ks[0], to), way1 = groups(wayRows, f => f.r.how || '未選択')[0], sky1 = top1(Wx.sky()), peak = hr.indexOf(Math.max(...hr));
+  const pWeek = `<section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>`;
+  const pHour = `<section class="panel"><h2>時間帯別${priced ? '売上' : ' 回数'}</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${priced ? `${yen(hr[h])}円　` : ''}${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint(`乗車時刻で集計、棒を押すと${priced ? '金額' : '回数'}を表示`)}</figure>` : `<p class="sub">${NEW ? '乗車・降車を記録すると表示されます。' : '1回ごとの金額を登録すると表示されます。'}</p>`}</section>`;
+  const pArea = area.length ? `<section class="panel"><h2>乗車地別${priced ? '売上' : ' 回数'}</h2>${hbars(area, unit1)}</section>` : '', pWay = `<section class="panel"><h2>乗車方法別</h2>${wayBox(wayRows)}</section>`;
   return `${monthNav(m, s)}
   <div class="cols"><div><div class="hero light"><div class="row"><h2>売上</h2><button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
   <div class="lead">${pct == null ? '' : ring(pct)}<div><p class="big">${yen(s.sales)}<small>円</small></p>${s.goal ? `<p class="sub">目標 ${yen(s.goal.yen)}円</p>${paceNote(s)}` : ''}</div></div>
   ${s.goal ? `<div class="trio"><div><p class="sub">${s.rest > 0 ? '残額' : '超過'}</p><b>${yen(Math.abs(s.rest))}<small>円</small></b></div><div><p class="sub">残日数</p><b>${s.left}<small>日</small></b></div><div><p class="sub">必要日額</p><b>${s.pace ? `${yen(s.pace)}<small>円</small>` : '－'}</b></div></div>` : '<p class="sub">目標を設定すると、達成率と必要日額を表示</p>'}
   <figure>${burnup(s)}${hint('グラフの日付を押すと、その日を表示')}</figure></div>
   ${payBox(s)}
-  <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${tile('回単価', perRide, yen, '円')}</div>
+  <div class="tiles">${tile('日平均', perDay, yen, '円')}${tile('実車率', rate, v => v.toFixed(1), '%', true)}${tile('時間売上', perHour, yen, '円')}${priced ? tile('回単価', perRide, yen, '円') : tile('1日の乗車', perDayRides, v => v.toFixed(1), '回')}</div>
   <button class="btn wide mapbtn" data-act="map">動線地図</button></div>
   <div>${insightBox()}
-  <section class="panel"><h2>6か月推移</h2><fieldset class="seg tight">${Object.entries(METRICS).map(([k, [t]]) => `<label><input type="radio" name="mt" data-metric="${k}" ${k === metric ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
+  <section class="panel"><h2>6か月推移</h2><fieldset class="seg tight${NEW ? ' four' : ''}">${Object.entries(METRICS).map(([k, [t]]) => `<label><input type="radio" name="mt" data-metric="${k}" ${k === metric ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
   <div class="months" role="img" aria-label="${mt}の6か月推移">${six.map(([k, q], i) => `<div class="${k === m ? 'now' : ''}"><div class="col">${metric === 'sales' && q.goal && vals[i] ? `<u style="bottom:${q.goal.yen / top * 100}%"></u>` : ''}${vals[i] ? `<b style="bottom:${vals[i] / top * 100}%">${mfmt(vals[i])}</b><i style="height:${vals[i] / top * 100}%"></i>` : ''}</div><span>${+k.slice(5)}月</span></div>`).join('')}</div>
   <p class="sub">単位 ${unit}${metric === 'sales' && six.some(([, q]) => q.goal) ? '、横線は目標' : ''}</p></section>
-  <section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>
+  ${NEW ? `<section class="panel folds">${foldBox('week', pWeek, wd.length ? `${top1(wd)[0]}曜が高い` : '')}${foldBox('sky', Wx.box(), sky1 ? `${sky1[0]}が高い` : '')}${foldBox('hour', pHour, used.length ? `${peak}時台が多い` : '')}${foldBox('area', pArea, area.length ? area[0][0] : '')}${foldBox('way', pWay, way1 ? `${esc(way1.k)} ${Math.round(way1.n / wayRows.length * 100)}%` : '')}${foldBox('eff', effBox(), '距離・観光地')}</section></div></div>` : `${pWeek}
   ${Wx.box()}
-  <section class="panel"><h2>時間帯別売上</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${yen(hr[h])}円　${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint('乗車時刻で集計、棒を押すと金額を表示')}</figure>` : '<p class="sub">1回ごとの金額を登録すると表示されます。</p>'}</section>
-  ${area.length ? `<section class="panel"><h2>乗車地別売上</h2>${hbars(area, v => yen(v) + '円')}</section>` : ''}
-  <section class="panel"><h2>乗車方法別</h2>${wayBox(rideFacts(s.ks[0], to))}</section>
-  ${effBox()}</div></div>`;
+  ${pHour}
+  ${pArea}
+  ${pWay}
+  ${effBox()}</div></div>`}`;
 }
 function vMonth() {
   const m = shown || monthOf(today()), s = summary(m);
@@ -460,7 +484,7 @@ function vMonth() {
     return `<li><button data-day="${k}"><span class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${md(k)}（${WD[w]}）</span><span class="sub">${esc(info)}</span>${y != null ? `<strong>${yen(y)}円</strong>` : '<strong class="none">－</strong>'}</button></li>`;
   }).join('');
   return `${monthNav(m, s)}
-  <div class="cols"><div><section class="panel light"><h2>売上</h2><figure>${burnup(s)}${hint("グラフの日付を押すと、その日を表示")}</figure></section>
+  <div class="cols"><div>${NEW ? '' : `<section class="panel light"><h2>売上</h2><figure>${burnup(s)}${hint("グラフの日付を押すと、その日を表示")}</figure></section>`}
   <section><h2>月計</h2><dl>${item('売上', yen(s.sales) + '円')}${item('支給額', yen(payOf(s.sales).yen) + '円')}${item('歩合率', payOf(s.sales).rate + '%')}${item('出勤', s.n + '日')}${item('走行', yen(s.km) + 'km')}${item('実車', yen(s.occ) + 'km')}${item('営業時間', s.min ? (s.min / 60).toFixed(1) + '時間' : '－')}${item('休憩', +s.brk.toFixed(1) + '時間')}${item('乗車', s.rides + '回')}${item('チップ', yen(s.tip) + '円')}${item('休日', s.off + '日')}${item('有給', s.paid + '日')}</dl>
   <div class="row" style="margin-top:12px"><p class="sub monthmemo">${esc(S.notes[m] || '月メモなし')}</p><button class="link" data-act="monthnote">月メモ</button></div></section>
   <section class="stack two" style="margin-top:14px"><button class="btn" data-act="plan">出勤予定</button><button class="btn" data-act="search">記録検索</button></section></div>
@@ -637,19 +661,19 @@ function openDay(k, closing) {
   const lastRest = Object.keys(S.days).filter(x => x < k && S.days[x].rest != null).sort().pop();
   const miss = rs.filter(r => r.off && r.amt == null).length;
   const sales = field('日計売上', 'sales', d.sales, `inputmode="numeric" placeholder="${sum != null && !miss ? yen(sum) : ''}"`, '円') + (sum == null ? '' : `<p class="sub">${miss ? `金額のない乗車が${miss}回あります。1日の合計を入力してください` : `未入力の場合、乗車ごとの合計 ${yen(sum)}円 を使用`}</p>`);
-  open(`<form data-form="day" data-k="${k}">${head(label(k))}${Wx.of(k) ? `<p class="wx">京都 ${Wx.full(k)}</p>` : ''}
-  ${closing ? `<div class="first">${sales}</div>` : ''}
-  <fieldset class="seg field">${[['work', '出勤'], ['off', '休日'], ['paid', '有給']].map(([v, t]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
-  <div class="two">${field('開始', 'start', d.start, 'type="time"')}${field('終了', 'end', d.end || (closing ? hm(new Date()) : ''), 'type="time"')}</div>
-  ${field('休憩', 'rest', d.rest, `inputmode="decimal" placeholder="${lastRest ? `前回 ${S.days[lastRest].rest}` : '例 1.5'}"`, '時間')}
-  ${closing ? '' : sales}
-  <div class="two">${field('走行距離', 'km', d.km, 'inputmode="decimal"', 'km')}${field('実車距離', 'occ', d.occ, 'inputmode="decimal"', 'km')}</div>
-  <p class="calc" id="calc"></p>
-  ${chips('繁閑', 'busy', BUSY, d.busy, 'radio')}
+  const kinds = `<fieldset class="seg field">${[['work', '出勤'], ['off', '休日'], ['paid', '有給']].map(([v, t]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
+  const start = field('開始', 'start', d.start, 'type="time"'), end = field('終了', 'end', d.end || (closing ? hm(new Date()) : ''), 'type="time"');
+  const rest = field('休憩', 'rest', d.rest, `inputmode="decimal" placeholder="${lastRest ? `前回 ${S.days[lastRest].rest}` : '例 1.5'}"`, '時間');
+  const dist = `<div class="two">${field('走行距離', 'km', d.km, 'inputmode="decimal"', 'km')}${field('実車距離', 'occ', d.occ, 'inputmode="decimal"', 'km')}</div><p class="calc" id="calc"></p>`;
+  const more = `${chips('繁閑', 'busy', BUSY, d.busy, 'radio')}
   ${chips('出来事', 'tags', TAGS, d.tags, 'checkbox')}
   <div class="two">${field('車両番号', 'car', d.car, 'inputmode="numeric"')}${field('チップ', 'tip', d.tip, `inputmode="numeric" placeholder="${tipOf(k) ? yen(tipOf(k)) : ''}"`, '円')}</div>
-  ${cars.length ? `<p class="cars">${cars.map(c => `<button type="button" class="btn" data-car="${esc(c)}">${esc(c)}</button>`).join('')}</p>` : ''}
-  ${memoField(d.memo, '例 駅前が混雑、午後から閑散')}
+  ${cars.length ? `<p class="cars">${cars.map(c => `<button type="button" class="btn" data-car="${esc(c)}">${esc(c)}</button>`).join('')}</p>` : ''}`;
+  const memo = memoField(d.memo, '例 駅前が混雑、午後から閑散'), short = NEW && closing;   // 営業終了では毎日入れるものだけを上に出す
+  open(`<form data-form="day" data-k="${k}">${head(label(k))}${Wx.of(k) ? `<p class="wx">京都 ${Wx.full(k)}</p>` : ''}
+  ${closing ? `<div class="first">${sales}</div>` : ''}
+  ${short ? `<div class="two">${end}${rest}</div>${dist}${memo}<div class="more">${fold('more', 'その他', '開始・繁閑・出来事・車両・チップ', `${kinds}${start}${more}`, d.kind !== 'work' || !d.start)}</div>`
+    : `${kinds}<div class="two">${start}${end}</div>${rest}${closing ? '' : sales}${dist}${more}${memo}`}
   <p class="err" role="alert"></p><div class="stack"><button class="btn main wide">保存</button></div>
   ${!closing && d.kind === 'work' && salesOf(k) != null ? `<p><button type="button" class="link" data-wrap="${k}">この日のまとめ</button></p>` : ''}
   <section><div class="row"><h2>乗車履歴</h2><span>${rs.some(r => r.onPos) ? `<button type="button" class="link" data-mapday="${k}">地図</button>　` : ''}<button type="button" class="link" data-addride="${k}">乗車追加</button></span></div>${rs.length ? `<ul class="list rides">${rs.map(rideRow).join('')}</ul>` : ''}</section>
@@ -669,7 +693,7 @@ const COLORS = {
   amt: ['金額', [['〜1,500円', r => r.amt != null && r.amt <= 1500], ['〜3,000円', r => r.amt != null && r.amt <= 3000], ['3,000円超', r => r.amt > 3000]]],
   time: ['時間帯', [['〜9時台', r => +r.on.slice(0, 2) < 10], ['10〜13時台', r => +r.on.slice(0, 2) < 14], ['14時台〜', () => true]]]
 };
-let mapBy = 'amt', mapSpan = 'day', mapDay = null;
+let mapBy = NEW ? 'time' : 'amt', mapSpan = 'day', mapDay = null;
 function openMap(k) {
   if (k) { mapSpan = 'day'; mapDay = k; }
   const dk = mapDay || today(), m = shown || monthOf(today()), ks = daysIn(m), a6 = daysIn(shiftMonth(m, -5))[0];
@@ -932,15 +956,15 @@ function sample() {
     const clock = m => `${p2(Math.floor(m / 60))}:${p2(m % 60)}`;
     for (let j = 0; j < n && at < 900; j++) {
       const len = 9 + Math.floor(rnd() * 26), amt = Math.round((700 + len * 88 * season) / 10) * 10, p = rnd();
-      s.rides.push(places({ id: `h${i}-${j}`, day: k, on: clock(at), off: clock(at + len), amt, how: HOW[p < .3 ? 0 : p < .55 ? 1 : p < .8 ? 3 : 4], memo: '' }, rnd));
+      s.rides.push(places({ id: `h${i}-${j}`, day: k, on: clock(at), off: clock(at + len), amt: null, how: HOW[p < .3 ? 0 : p < .55 ? 1 : p < .8 ? 3 : 4], memo: '' }, rnd));
       sum += amt; at += len + 8 + Math.floor(rnd() * 38);
     }
     const occ = Math.round(sum / 520), km = Math.round(occ / (.36 + rnd() * .1 + (season - 1) * .4));
-    s.days[k] = { kind: 'work', start: `05:${p2(20 + Math.floor(rnd() * 12))}`, end: `15:${p2(Math.floor(rnd() * 59))}`, rest: 2, sales: null, km, occ, memo: i % 9 === 0 ? '雨、駅の列が短い' : '' };
+    s.days[k] = { kind: 'work', start: `05:${p2(20 + Math.floor(rnd() * 12))}`, end: `15:${p2(Math.floor(rnd() * 59))}`, rest: 2, sales: sum, km, occ, memo: i % 9 === 0 ? '雨、駅の列が短い' : '' };
   }
   [550000, 550000, 600000, 600000, 600000, 600000].forEach((g, i) => { s.goals[shiftMonth(monthOf(t), i - 6)] = g; });
   s.days[t] = { ...day(t), start: '05:30' };
-  [['05:52', '06:10', 2400, 'GO'], ['06:31', '06:44', 1300, '流し'], ['07:15', '07:52', 5200, 'DiDi']].forEach(([on, off, amt, how], i) => s.rides.push(places({ id: `s${i}`, day: t, on, off, amt, how, memo: '' }, rnd)));
+  [['05:52', '06:10', 'GO'], ['06:31', '06:44', '流し'], ['07:15', '07:52', 'DiDi']].forEach(([on, off, how], i) => s.rides.push(places({ id: `s${i}`, day: t, on, off, amt: null, how, memo: '' }, rnd)));
   return s;
 }
 
