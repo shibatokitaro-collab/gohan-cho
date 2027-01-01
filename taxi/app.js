@@ -37,7 +37,7 @@ function clean(o) {
   for (const [k, d] of Object.entries(o.days || {})) if (isDay(k) && d) s.days[k] = {
     kind: ['off', 'paid'].includes(d.kind) ? d.kind : 'work', start: t(d.start), end: t(d.end), rest: n(d.rest),
     sales: n(d.sales), km: n(d.km), occ: n(d.occ), memo: String(d.memo ?? ''),
-    car: String(d.car ?? ''), busy: BUSY.includes(d.busy) ? d.busy : '', tags: some(d.tags, TAGS), tip: n(d.tip) };
+    car: String(d.car ?? ''), busy: BUSY.includes(d.busy) ? d.busy : '', tags: some(d.tags, TAGS), tip: n(d.tip), ...(d.auto ? { auto: true } : {}) };   // auto は、出庫の時刻を自動で補った日
   const pos = q => q && isFinite(q.lat) && isFinite(q.lng) ? { lat: +q.lat, lng: +q.lng, ...(q.done ? { done: true } : {}) } : null;
   for (const r of o.rides) if (r && isDay(r.day) && isTime(r.on)) s.rides.push({
     id: String(r.id), day: r.day, on: r.on, off: t(r.off), amt: n(r.amt), how: HOW.includes(r.how) ? r.how : '',
@@ -146,7 +146,7 @@ function vToday() {
   const y = salesOf(k), prev = Object.keys(S.days).filter(x => x < k && x >= addDays(k, -7) && S.days[x].start && !S.days[x].end).sort().pop();
   const min = cur ? span(cur.on, hm(new Date())) : 0;
   const noAmt = rs.filter(r => r.off && r.amt == null).length;
-  return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}
+  return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
@@ -472,6 +472,7 @@ function vSettings() {
   <section><label class="field"><span>締め日</span><select data-set="close">${[[0, '月末'], [10, '10日'], [15, '15日'], [20, '20日'], [25, '25日']].map(([v, t]) => `<option value="${v}" ${v === c ? 'selected' : ''}>${t}</option>`).join('')}</select></label></section>
   <section><h2>基本出勤日</h2><p class="sub">目標までの残日数の計算に使用。個別の休日は、日別記録で設定。</p><fieldset class="seg tight" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-work="${i}" ${S.set.work.includes(i) ? 'checked' : ''}><span>${WD[i]}</span></label>`).join('')}</fieldset></section>
   <section><h2>位置記録</h2><p class="sub">乗車・降車を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
+  ${DEMO ? '<section><h2>朝の画面を試す</h2><p class="sub">本日の架空の記録を消し、出庫前の画面に戻す。</p><button class="btn wide" data-act="morning" style="margin-top:8px">朝の画面にする</button></section>' : ''}
   ${Nav.setting()}
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
   <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
@@ -745,14 +746,21 @@ async function naming() {
 /* 手で直していない欄は、入力中に届いた地名を消さない */
 const kept = (input, now) => input.value === input.defaultValue && now ? now : input.value.trim();
 
+/* 出庫を押さずに最初の乗車を押したときに付ける時刻。いつもの時刻（直近30回の真ん中）から3時間以内ならその時刻、ほかは今の時刻 */
+function autoStart(now) {
+  const a = Object.keys(S.days).filter(k => k < today() && S.days[k].start).sort().slice(-30).map(k => S.days[k].start).sort();
+  const u = a.length < 5 ? '' : a[a.length >> 1], late = u ? mins(now) - mins(u) : -1;
+  return late >= 0 && late <= 180 ? u : now;
+}
 function press() {
   if (Date.now() - lastPress < 1200) return;      // 二度押しよけ
   lastPress = Date.now();
   const cur = openRide(), t = hm(new Date());
-  const done = withUndo(cur ? `${showT(t)} 降車` : `${showT(t)} 乗車`);
+  const auto = DEMO && !cur && !day(today()).start && day(today()).kind !== 'paid' && !ridesOf(today()).length ? autoStart(t) : '';
+  const done = withUndo(cur ? `${showT(t)} 降車` : `${showT(t)} 乗車${auto ? `、出庫 ${showT(auto)}` : ''}`);
   let id;
   if (cur) { cur.off = t; id = cur.id; }
-  else { if (day(today()).kind === 'off') setDay(today(), { kind: 'work' }); id = `${Date.now()}`; S.rides.push({ id, day: today(), on: t, off: '', amt: null, how: '', memo: '', onPos: null, offPos: null }); }
+  else { if (day(today()).kind === 'off') setDay(today(), { kind: 'work' }); if (auto) setDay(today(), { start: auto, auto: true }); id = `${Date.now()}`; S.rides.push({ id, day: today(), on: t, off: '', amt: null, how: '', memo: '', onPos: null, offPos: null }); }
   done();
   if (S.set.place && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
     const r = S.rides.find(x => x.id === id); if (!r || (cur && !r.off)) return;
@@ -788,6 +796,7 @@ const acts = {
   search() { openSearch(); },
   map() { mapDay = null; mapSpan = tab === 'today' ? 'day' : 'month'; openMap(); },
   ai: openAI,
+  morning() { const k = today(), done = withUndo('朝の画面にしました'); S.rides = S.rides.filter(r => r.day !== k); delete S.days[k]; tab = 'today'; done(); },
   syncstart: () => Sync.start(), synclink: () => Sync.send(), syncnow: () => Sync.run(), syncstop: () => Sync.stop(),
   monthnote() { openMonthNote(shown || monthOf(today())); },
   undo() { const f = undo; undo = null; if (f) f(); },
@@ -872,7 +881,7 @@ document.addEventListener('submit', e => {
     if (o.km != null && o.occ != null && o.occ > o.km) return bad('実車距離が走行距離より大きくなっています');
     const a = f.start.value, b = f.end.value;
     if (a && b && (o.rest || 0) * 60 > span(a, b)) return bad('休憩が、開始から終了までより長くなっています');
-    setDay(f.dataset.k, { ...o, kind: f.kind.value, start: a, end: b, memo: f.memo.value.trim(), car: f.car.value.trim(), busy: checked('busy')[0] || '', tags: checked('tags') });
+    const was = day(f.dataset.k); setDay(f.dataset.k, { ...o, auto: was.auto && a === was.start ? true : undefined, kind: f.kind.value, start: a, end: b, memo: f.memo.value.trim(), car: f.car.value.trim(), busy: checked('busy')[0] || '', tags: checked('tags') });
   }
   if (!save()) return;
   const k = f.dataset.k;
