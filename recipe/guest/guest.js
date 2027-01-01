@@ -522,4 +522,5 @@ document.addEventListener('visibilitychange', () => {
   if (G.at && Date.now() - G.at > 3600000) load();
 });
 load();
-autoUpdate(() => !history.state?.id && !history.state?.panel && !T.list.length && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName || ""));
+// レシピを開いたままでも、30分以上はなれていたら切り替える（読み込み直しても 同じレシピが開く）
+autoUpdate((away) => ((!history.state?.id && !history.state?.panel) || (away > 1800000 && !history.state?.cook && history.state?.video == null && !P.used)) && !T.list.length && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName || ""));
