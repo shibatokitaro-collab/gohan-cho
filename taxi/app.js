@@ -503,7 +503,7 @@ function vSettings() {
   return `<h1>設定</h1>
   <section><label class="field"><span>締め日</span><select data-set="close">${[[0, '月末'], [10, '10日'], [15, '15日'], [20, '20日'], [25, '25日']].map(([v, t]) => `<option value="${v}" ${v === c ? 'selected' : ''}>${t}</option>`).join('')}</select></label></section>
   <section><h2>基本出勤日</h2><p class="sub">目標までの残日数の計算に使用。個別の休日は、日別記録で設定。</p><fieldset class="seg tight" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-work="${i}" ${S.set.work.includes(i) ? 'checked' : ''}><span>${WD[i]}</span></label>`).join('')}</fieldset></section>
-  <section><h2>位置記録</h2><p class="sub">乗車・降車・配車通知を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
+  <section><h2>位置記録</h2><p class="sub">乗車・降車・配車通知を押した位置を保存し、地名を自動入力。地名の取得時は国土地理院に、動線地図の表示時はGoogleに、座標だけを送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
   ${DEMO ? '<section><h2>朝の画面を試す</h2><p class="sub">本日の架空の記録を消し、出庫前の画面に戻す。</p><button class="btn wide" data-act="morning" style="margin-top:8px">朝の画面にする</button></section>' : ''}
   ${Nav.setting()}
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
@@ -711,10 +711,10 @@ function openMap(k) {
   open(`${head('動線地図')}<div class="mapctl">${pick('span', [['day', dk === today() ? '本日' : md(dk)], ['month', `${+m.slice(5)}月`], ['half', '6か月']], mapSpan)}${pick('by', Object.entries(COLORS).map(([x, [t]]) => [x, t]), mapBy)}</div>
   <p class="legend">${bins.map(([t], i) => `<span><i style="border-color:${PAL[i]}"></i>${t}</span>`).join('')}</p>
   <div class="map" id="map"><p class="sub">${use.length ? '地図を読込中' : '位置つきの乗車記録がまだありません。'}</p></div>
-  <p class="sub">●乗車　○降車　<span id="mapnote">${DEMO && mapSpan !== 'half' ? '' : '線は2地点を結んだもので、実際の道順ではありません。'}</span>${rs.length > 400 ? '新しい400回を表示。' : ''}${all.length > rs.length ? `位置なし ${all.length - rs.length}回。` : ''}</p>`);
-  /* 試作：道路に沿った線（試用画面だけ）。乗車から降車までだけ。次の乗車までは流して走るので描かない */
-  const near = (a, b) => km2(a, b) < .15, asc = use.slice().reverse(), one = DEMO && mapSpan === 'day';
-  const wayOf = r => DEMO && mapSpan !== 'half' ? { road: !!r.offPos && !near(r.onPos, r.offPos), ...(one ? { no: asc.indexOf(r) + 1 } : {}) } : {};
+  <p class="sub">●乗車　○降車　<span id="mapnote">${mapSpan !== 'half' ? '' : '線は2地点を結んだもので、実際の道順ではありません。'}</span>${rs.length > 400 ? '新しい400回を表示。' : ''}${all.length > rs.length ? `位置なし ${all.length - rs.length}回。` : ''}</p>`);
+  /* 道路に沿った線。回数が多い6か月は2地点の線のまま。乗車から降車までだけ。次の乗車までは流して走るので描かない */
+  const near = (a, b) => km2(a, b) < .15, asc = use.slice().reverse(), one = mapSpan === 'day';
+  const wayOf = r => mapSpan !== 'half' ? { road: !!r.offPos && !near(r.onPos, r.offPos), ...(one ? { no: asc.indexOf(r) + 1 } : {}) } : {};
   const told = x => { const e = $('#mapnote'); if (!e) return;
     e.textContent = x.ng ? (x.ok ? '一部の道順を取得できず、直線で表示しています。' : '道順を取得できないため、2地点を結んだ線で表示しています。')
       : `線は道路に沿った推定の道順。乗車の合計 約${(x.m / 1000).toFixed(1)}km`; };
