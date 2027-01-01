@@ -384,3 +384,26 @@ i.home{background:var(--green)} i.out{background:var(--coral)}
 .jikka-c{color:#76509E}
 .map-chips.second{top:64px}
 .map-chips[hidden]{display:none}
+
+/* おみせ帖（ふたり）のiPad：広い画面では 横の幅を使って並べる。せまく分けて使うときは iPhone と同じ */
+@media (min-width:700px){
+  .duo .topbar{padding-left:26px;padding-right:20px}
+  .duo .tab{font-size:12px}
+  .duo .list-head,.duo .cards,.duo .page-head,.duo .recs-more,.duo .wrap-w{width:100%;max-width:1180px;margin-left:auto;margin-right:auto;padding-left:24px;padding-right:24px}
+  .duo .cards{gap:14px}
+  .duo #listBody .thumb{width:88px;height:88px}
+  .duo .sheet-body{padding-left:24px;padding-right:24px}
+  .duo .pick-grid{grid-template-columns:repeat(5,1fr)}
+  .duo .month{padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  .duo .month h3{grid-column:1/-1;margin-bottom:0}
+  .duo .mem{margin:0}
+}
+@media (min-width:900px){.duo .sheet{width:480px}}
+/* きろくのカレンダー：横向きでは 右にその日の中身を出す */
+@media (min-width:1000px){
+  .duo #calBody{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);column-gap:24px;align-items:start}
+  .duo #calBody[hidden]{display:none}
+  .duo #calBody>.cal-head,.duo #calBody>.cal-grid{grid-column:1}
+  .duo #calBody>.section-h{grid-column:2;grid-row:1;align-self:center;margin:0 0 6px}
+  .duo #calBody>.stack{grid-column:2;grid-row:2}
+}
