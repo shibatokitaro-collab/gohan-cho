@@ -13,20 +13,19 @@ const Nav = (() => {
   const near = q => FAR.test(q) ? q : `${q} 京都`;
   const url = q => q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(near(q))}&travelmode=driving` : 'https://www.google.com/maps/@?api=1&map_action=map';
   const go = (q, name, cls, text) => `<a class="${cls}" href="${esc(url(q))}" data-nav="${esc(name)}" data-q="${esc(q)}">${text}</a>`;
-  /* iPhone のショートカット「行き先」が、聞き取りと地図を開くところまで行う。話した文字はここには戻らない。入れていない端末があるので試用画面だけ。
-     プログラムから開くと止められるので、指で直接押すリンクにする */
+  /* iPhone のショートカット「行き先」が、聞き取りと地図を開くところまで行う。話した文字はここには戻らない。
+     入れていない端末では動かないので、設定で選んだ端末だけ使う（共有しない）。プログラムから開くと止められるので、指で直接押すリンクにする */
   const CUT = 'shortcuts://run-shortcut?name=' + encodeURIComponent('行き先');
-  /* ホーム画面から開けるやり方を実機で見分けるための、試用画面だけの確認用ボタン。決まったら消す */
-  const TRY = () => !(DEMO && iOS && (navigator.standalone || matchMedia('(display-mode: standalone)').matches)) ? '' : `<div class="try"><p class="sub">確認用 開いた番号を教えてください</p><div class="spots">
-      <a class="spot" href="${CUT}">1</a><a class="spot" href="${CUT}" target="_blank" rel="noopener">2</a><button type="button" class="spot" data-try="3">3</button>
-      <a class="spot" href="${new URL('open.html', location.href).href.replace(/^https/, 'x-safari-https')}">4</a><a class="spot" href="${new URL('open.html', location.href).href}" target="_blank" rel="noopener">5</a></div></div>`;
+  const CKEY = DEMO ? 'taxi-cut-demo' : 'taxi-cut';
+  const cutOn = () => { try { return iOS && (localStorage.getItem(CKEY) ?? (DEMO ? '1' : '')) === '1'; } catch { return false; } };
+  const setting = () => !iOS ? '' : `<section><h2>行き先の音声入力</h2><p class="sub">ショートカットは、話すとすぐに地図が開く。先に「行き先」のショートカットを追加した端末だけで使用。</p><fieldset class="seg" style="margin-top:8px">${[['', 'キーボード'], ['1', 'ショートカット']].map(([v, t]) => `<label><input type="radio" name="cut" data-cut="${v}" ${cutOn() === !!v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>`;
   function box(r) {
     if (st.id !== r.id) { stop(); st = { id: r.id, draft: '' }; keep(); }
     if (st.to != null) return `<div class="nav"><h2>行き先</h2><p>${st.to ? `<b>${esc(st.to)}</b>` : 'Googleマップで指定'}</p><p class="sub">到着したら、上の「降車」を押す</p>
       <p>${go(st.q, st.to, 'link', '地図をもう一度開く')}　<button type="button" class="link" data-navedit>行き先を変更</button></p></div>`;
     return `<div class="nav"><h2>行き先 <span class="sub">任意</span></h2>
-      <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done">${DEMO && iOS ? `<a class="btn" href="${CUT}" data-navcut aria-label="行き先を声で入力">${MIC}</a>` : `<button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button>`}</div>
-      <p class="sub" id="navmsg"></p>${TRY()}
+      <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done">${cutOn() ? `<a class="btn" href="${CUT}" data-navcut aria-label="行き先を声で入力">${MIC}</a>` : `<button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button>`}</div>
+      <p class="sub" id="navmsg"></p>
       ${go(st.draft, st.draft, 'btn main wide', '地図で確認')}
       <div class="spots">${OFTEN.map(([n, q]) => go(q, n, 'spot', PIN + n)).join('')}</div>
       <p class="sub">行き先を確かめて、地図の「開始」を押す</p></div>`;
@@ -45,6 +44,7 @@ const Nav = (() => {
     $('[data-navtalk]').setAttribute('aria-pressed', 'true');
   }
   addEventListener('input', e => { if (e.target.id === 'navto') sync(); });
+  addEventListener('change', e => { if ('cut' in e.target.dataset) try { localStorage.setItem(CKEY, e.target.dataset.cut); } catch { /* 保存できない端末ではキーボードのまま */ } });
   addEventListener('keydown', e => { if (e.target.id === 'navto' && e.key === 'Enter') e.target.blur(); });
   addEventListener('click', e => {
     const a = e.target.closest('a[data-nav]'), b = e.target.closest('button');
@@ -54,10 +54,9 @@ const Nav = (() => {
       setTimeout(() => say(document.hidden ? '' : '開かないときは、入力欄を押してキーボードのマイクで話す'), 3000);
     }
     else if (b && b.dataset.act === 'press') stop();
-    else if (b && b.dataset.try === '3') location.href = CUT;
     else if (b && 'navtalk' in b.dataset) listen();
     else if (b && 'navedit' in b.dataset) { st.draft = st.to || ''; delete st.to; delete st.q; keep(); render(); }
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && st.to != null && !sheet.open && openRide()) scrollTo(0, 0); });
-  return { box };
+  return { box, setting };
 })();
