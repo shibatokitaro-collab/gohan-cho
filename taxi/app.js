@@ -2,7 +2,7 @@
 /* 記録はこの端末の localStorage に置く（共有を始めたときだけ sync.js が預ける）。?demo=1 は架空データで、本物とは別の場所に保存する。 */
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const KEY = DEMO ? 'taxi-kiroku-demo4' : 'taxi-kiroku';
-const NEW = DEMO;   // 整理した画面。試用画面だけ
+const NEW = true;   // 整理した画面。ver. 42 から本番も
 if (NEW) document.body.classList.add('tidy');
 if (DEMO) localStorage.removeItem('taxi-kiroku-demo3');   // 前の版の架空データ
 const WD = '日月火水木金土';
@@ -506,7 +506,7 @@ function vSettings() {
   ${Nav.setting()}
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
   <section><h2>バックアップ</h2><p class="sub">機種変更や故障に備え、定期的に保存。</p><div class="stack" style="margin-top:12px"><button class="btn main wide" data-act="backup">バックアップ保存</button><button class="btn wide" data-act="csv">CSV出力（表計算用）</button><button class="btn wide" data-act="restore">バックアップ復元</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
-  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 第${version}版）` : ''}</p></section>`;
+  <section><p class="sub">天気は京都市の推定値で、自動で付きます。<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p><p class="sub">開くたびに自動で最新版に更新${version ? `（現在 ver. ${version}）` : ''}</p></section>`;
 }
 
 /* ---- 入力画面 ---- */

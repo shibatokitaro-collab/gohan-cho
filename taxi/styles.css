@@ -259,7 +259,7 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .micbar{position:fixed;left:0;right:0;z-index:20;display:none;padding:12px 16px 14px;background:var(--road);pointer-events:none}.micbar.show{display:block}.micbar div{position:relative;display:flex;align-items:center;gap:6px;min-height:52px;padding:4px 12px 4px 18px;border-radius:12px;background:var(--navy);color:#fff;font-size:18px;font-weight:700}.micbar .to{margin-left:auto}.micbar.tail div::after{content:"";position:absolute;right:17px;bottom:-9px;border:10px solid transparent;border-bottom:0;border-top-color:var(--navy)}
 /* 案内が出ている間は、同じ内容の文と、まだ押せない保存を隠す */
 dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar.show) #navmsg{visibility:hidden}
-/* 整理した画面（試用画面だけ）。見出しを押すと開く欄 */
+/* 整理した画面。見出しを押すと開く欄 */
 .fold>summary{display:flex;align-items:center;gap:10px;min-height:54px;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
 .fold>summary::-webkit-details-marker{display:none}
 .fold>summary h2{flex:none;font-size:17px}.fold>summary .sub{flex:1;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
