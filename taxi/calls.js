@@ -1,8 +1,8 @@
 'use strict';
 /* 配車通知の記録。GO・DiDiが鳴ったときに押すと、時刻と場所を残し、場所×時間帯の傾向を見せる。
-   記録は S.calls = [{ id, day, at, app, pos, area }]。まだ試用画面だけで使う（データの受け渡しは本番も対応済み） */
+   記録は S.calls = [{ id, day, at, app, pos, area }] */
 const Calls = (() => {
-  const on = new URLSearchParams(location.search).get('demo') === '1', APPS = ['GO', 'DiDi'], R = .5, SPAN = 90;      // R は、同じ場所とみなす半径km
+  const APPS = ['GO', 'DiDi'], R = .5, SPAN = 90;      // R は、同じ場所とみなす半径km
   /* どちらのアプリかひと目で分かる印。圏外でも出るよう図形で持つ */
   const LOGO = {
     GO: '<svg viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="gog" cx=".5" cy=".72" r=".8"><stop offset="0" stop-color="#A9C48F"/><stop offset=".45" stop-color="#5B9CC4"/><stop offset="1" stop-color="#0B4F8F"/></radialGradient></defs><rect x=".75" y=".75" width="46.5" height="46.5" rx="10.5" fill="#fff" stroke="#D5DBE5" stroke-width="1.5"/><circle cx="32" cy="24" r="10" fill="url(#gog)"/><path d="M20.1 16.9A8.2 8.2 0 1 0 24.2 24.2H17.8" fill="none" stroke="#000" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -47,7 +47,6 @@ const Calls = (() => {
 
   /* ---- 本日の画面 ---- */
   function bar() {
-    if (!on) return '';
     const k = today();
     return `<div class="calls"><div class="row"><h2>配車通知 <span class="sub">鳴ったら押す</span></h2><button type="button" class="link" data-callmap>地図</button></div><div class="pair">${APPS.map(a => `<button type="button" class="btn" data-call="${a}">${LOGO[a]}<span>${a}<small>本日 ${all().filter(c => c.day === k && c.app === a).length}回</small></span></button>`).join('')}</div></div>`;
   }
@@ -71,7 +70,7 @@ const Calls = (() => {
   const failed = '<p class="sub">地図を読み込めませんでした。通信状態を確認して、開き直してください。</p>';
   /* 分析の中の地図。欄が開いているときだけ描く */
   function mount() {
-    const el = $('#callmap'); if (!on || !el || !el.closest('details').open) return;
+    const el = $('#callmap'); if (!el || !el.closest('details').open) return;
     const s = stats(), a = recent(s), frame = all().filter(c => c.pos && c.day > addDays(today(), -365)).map(c => ({ lat: c.pos.lat, lng: c.pos.lng })), key = JSON.stringify([app, time, a.map(c => [c.id, c.area])]);
     if (held && held.key === key && held.el.querySelector('.mapcanvas')) { if (held.el !== el) el.replaceWith(held.el); return; }
     held = null; el.innerHTML = `<p class="sub">${a.length ? '地図を読込中' : 'この時間帯の記録なし'}</p>`; if (!a.length) return;
@@ -79,7 +78,6 @@ const Calls = (() => {
   }
   document.addEventListener('toggle', e => { if (e.target.dataset && e.target.dataset.fold === 'calls') mount(); }, true);
   function box() {
-    if (!on) return '';
     const s = stats(), none = s.use.length - s.use.filter(c => c.pos).length, max = Math.max(1, ...s.places.flatMap(p => p.n.map(v => v.length)));
     const shade = n => !n ? '' : n > max * 2 / 3 ? 'h3' : n > max / 3 ? 'h2' : 'h1';
     const body = !s.put.length ? '<p class="sub">待機中に「GO」「DiDi」を押すと、鳴りやすい場所と時間帯を表示します。</p>' : `

@@ -43,7 +43,8 @@ const Sync = (() => {
   function merge(b, l, r) {
     const z = b || { ...blank(), set: l.set };           // 初めて加わる端末は、設定を相手に合わせる
     return clean({ v: 1, days: table(z.days, l.days, r.days, true), rides: Object.values(table(byId(z.rides), byId(l.rides), byId(r.rides), true)),
-      calls: Object.values(table(byId(z.calls || []), byId(l.calls || []), byId(r.calls || []), true)), goals: table(z.goals, l.goals, r.goals), notes: table(z.notes, l.notes, r.notes), set: table(z.set, l.set, r.set) });
+      // 相手の記録に calls の項目ごとないのは、消したのではなく古い版の端末。前回の内容のままとみなす
+      ...(z.calls || l.calls || r.calls ? { calls: Object.values(table(byId(z.calls || []), byId(l.calls || []), byId(r.calls || z.calls || []), true)) } : {}), goals: table(z.goals, l.goals, r.goals), notes: table(z.notes, l.notes, r.notes), set: table(z.set, l.set, r.set) });
   }
   const order = o => ({ ...o, ...(o.calls ? { calls: o.calls.slice().sort((a, b) => a.id < b.id ? -1 : 1) } : {}), days: Object.fromEntries(Object.entries(o.days).sort()), rides: o.rides.slice().sort((a, b) => a.id < b.id ? -1 : 1), goals: Object.fromEntries(Object.entries(o.goals).sort()), notes: Object.fromEntries(Object.entries(o.notes).sort()) });
 

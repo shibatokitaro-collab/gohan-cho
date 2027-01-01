@@ -45,8 +45,7 @@ function clean(o) {
   for (const r of o.rides) if (r && isDay(r.day) && isTime(r.on)) s.rides.push({
     id: String(r.id), day: r.day, on: r.on, off: t(r.off), amt: n(r.amt), how: HOW.includes(r.how) ? r.how : '',
     memo: String(r.memo ?? ''), from: String(r.from ?? ''), to: String(r.to ?? ''), tags: some(r.tags, RTAGS), tip: n(r.tip), onPos: pos(r.onPos), offPos: pos(r.offPos) });
-  const calls = (Array.isArray(o.calls) ? o.calls : []).filter(c => c && isDay(c.day) && isTime(c.at) && Calls.APPS.includes(c.app)).map(c => ({ id: String(c.id), day: c.day, at: c.at, app: c.app, pos: pos(c.pos), area: String(c.area ?? '') }));
-  if (calls.length) s.calls = calls;      // 配車通知の記録。ないときは項目ごと省く
+  if (Array.isArray(o.calls)) s.calls = o.calls.filter(c => c && isDay(c.day) && isTime(c.at) && Calls.APPS.includes(c.app)).map(c => ({ id: String(c.id), day: c.day, at: c.at, app: c.app, pos: pos(c.pos), area: String(c.area ?? '') }));      // 配車通知の記録。一度も使っていなければ項目ごと省く
   for (const [k, g] of Object.entries(o.goals || {})) if (/^\d{4}-\d{2}$/.test(k) && n(g)) s.goals[k] = g;
   for (const [k, v] of Object.entries(o.notes || {})) if (/^\d{4}-\d{2}$/.test(k) && v) s.notes[k] = String(v);
   const q = o.set || {};
@@ -504,7 +503,7 @@ function vSettings() {
   return `<h1>設定</h1>
   <section><label class="field"><span>締め日</span><select data-set="close">${[[0, '月末'], [10, '10日'], [15, '15日'], [20, '20日'], [25, '25日']].map(([v, t]) => `<option value="${v}" ${v === c ? 'selected' : ''}>${t}</option>`).join('')}</select></label></section>
   <section><h2>基本出勤日</h2><p class="sub">目標までの残日数の計算に使用。個別の休日は、日別記録で設定。</p><fieldset class="seg tight" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-work="${i}" ${S.set.work.includes(i) ? 'checked' : ''}><span>${WD[i]}</span></label>`).join('')}</fieldset></section>
-  <section><h2>位置記録</h2><p class="sub">乗車・降車を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
+  <section><h2>位置記録</h2><p class="sub">乗車・降車・配車通知を押した位置を保存し、地名を自動入力。地名の取得時は、座標だけを国土地理院に送信。</p><fieldset class="seg" style="margin-top:8px">${[['name', '地名まで'], ['pos', '位置のみ'], ['', '無効']].map(([v, t]) => `<label><input type="radio" name="pl" data-place="${v}" ${S.set.place === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset></section>
   ${DEMO ? '<section><h2>朝の画面を試す</h2><p class="sub">本日の架空の記録を消し、出庫前の画面に戻す。</p><button class="btn wide" data-act="morning" style="margin-top:8px">朝の画面にする</button></section>' : ''}
   ${Nav.setting()}
   ${typeof Sync === 'undefined' ? '' : Sync.box()}
