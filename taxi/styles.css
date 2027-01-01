@@ -300,18 +300,13 @@ dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar
 dialog .seg.calltime{margin-top:10px}
 .callbig{height:52vh;min-height:260px}
 .top3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}.top3>div{padding:10px 12px;border-radius:12px;background:var(--white)}.top3 span{display:block;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top3 b{font-size:24px}.top3 small{font-size:14px}
-.panel.callpanel{margin:0 0 10px}
-.inmap{height:44vh;min-height:280px}
 .calls>.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
 .calls .btn svg{flex:none;width:44px;height:44px}.calls .btn span{text-align:left}.calls .btn small{display:block}
 .calls .btn{display:flex;gap:12px;padding:8px 10px;align-items:center;justify-content:center;min-height:64px;font-size:24px;line-height:1.2;box-shadow:0 4px 0 #9DB4DB}
 .calls .btn:active{transform:translateY(3px);box-shadow:0 1px 0 #9DB4DB}.calls small{color:var(--sub);font-size:14px;font-weight:600}
-.calltop li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.calltop span+span{text-align:right}
-.calltop b{display:block;font-size:18px}.calltop small{color:var(--sub);font-size:15px}
 .heat{width:100%;margin:16px 0 8px;border-collapse:separate;border-spacing:2px;table-layout:fixed;font-size:16px}
 .heat th{width:30%;padding:4px 4px 4px 0;text-align:left;font-size:15px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.heat th small{display:block;color:var(--sub);font-weight:500}
 .heat td{height:42px;padding:0;border-radius:6px;background:#F1F4F9;text-align:center;font-weight:600}
 .heat tr:first-child>*{height:auto;background:none;color:var(--sub);font-size:13px;font-weight:500}
 .heat .h1{background:#DCE6FF}.heat .h2{background:#A9C2FF}.heat .h3{background:var(--blue);color:#fff}
-.legend i.dot{width:12px;height:12px;border:0;border-radius:50%}
 .callrow{display:flex;flex:1;min-width:0;align-items:center;gap:12px;min-height:56px}.callrow b{white-space:nowrap}
