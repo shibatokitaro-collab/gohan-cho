@@ -30,9 +30,12 @@ const Nav = (() => {
   }
   const stop = () => { const t = talk; talk = null; if (t) t.drop(); };
   const say = t => { const m = $('#navmsg'), b = $('[data-navtalk]'); if (m) m.textContent = t; if (b) b.setAttribute('aria-pressed', String(!!talk)); };
+  /* iPhone のショートカット「行き先」が、聞き取りと地図を開くところまで行う。話した文字はここには戻らない。入れていない端末があるので試用画面だけ */
+  const CUT = 'shortcuts://run-shortcut?name=' + encodeURIComponent('行き先');
   function listen() {
     if (talk) return talk.stop();
     $('#navto').value = ''; sync();      // 前に入れた行き先は、話し始めるときに消す
+    if (DEMO && iOS) { const a = document.createElement('a'); a.href = CUT; document.body.append(a); a.click(); a.remove(); return say('話すと地図が開く'); }
     if (!canHear()) { $('#navto').focus(); return say(KEYMIC); }
     talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t); });
     $('[data-navtalk]').setAttribute('aria-pressed', 'true');
