@@ -1,17 +1,16 @@
 'use strict';
 /* 案内はすぐ始めず、行き先とルートが見える画面で止める（dir_action を付けない）。「開始」は地図側で押す */
-/* 試作：乗車中に行き先を入れて、Googleマップのナビへ渡す。試用画面（?demo=1）だけに出す。
+/* 乗車中に行き先を入れて、Googleマップのナビへ渡す。
    Maps URLs を開くだけなので、鍵も料金もかからない。行き先は記録には入れず、この画面の間だけ覚える */
 const Nav = (() => {
-  const K = 'taxi-nav', OFTEN = [['京都駅', '京都駅'], ['金閣寺', '金閣寺 京都市北区'], ['嵐山', '渡月橋 京都市'], ['清水寺', '清水寺 京都市東山区']];
-  const PIN = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 21s6.5-6.2 6.5-11.2a6.5 6.5 0 0 0-13 0C5.5 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.8" r="2.2" fill="currentColor"/></svg>';
+  const K = 'taxi-nav', OFTEN = [['京都駅八条口', '京都駅八条口'], ['京都駅烏丸口', '京都駅烏丸口'], ['祇園', '祇園 京都市東山区'], ['四条河原町', '四条河原町 京都市'], ['金閣寺', '金閣寺 京都市北区'], ['嵐山', '渡月橋 京都市']];
+  const PIN = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 21s6.5-6.2 6.5-11.2a6.5 6.5 0 0 0-13 0C5.5 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.8" r="2.2" fill="currentColor"/></svg>';
   let st = {}, talk = null;   // { id: 乗車, draft: 入力中, to: 開いた行き先, q: 渡した言葉 }
   try { st = JSON.parse(sessionStorage.getItem(K)) || {}; } catch { /* 空で始める */ }
   const keep = () => { try { sessionStorage.setItem(K, JSON.stringify(st)); } catch { /* 覚えなくても使える */ } };
   const url = q => q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}&travelmode=driving` : 'https://www.google.com/maps/@?api=1&map_action=map';
   const go = (q, name, cls, text) => `<a class="${cls}" href="${esc(url(q))}" data-nav="${esc(name)}" data-q="${esc(q)}">${text}</a>`;
   function box(r) {
-    if (!DEMO) return '';
     if (st.id !== r.id) { st = { id: r.id, draft: '' }; keep(); }
     if (st.to != null) return `<div class="nav"><h2>行き先</h2><p>${st.to ? `<b>${esc(st.to)}</b>` : 'Googleマップで指定'}</p><p class="sub">到着したら、上の「降車」を押す</p>
       <p>${go(st.q, st.to, 'link', '地図をもう一度開く')}　<button type="button" class="link" data-navedit>行き先を変更</button></p></div>`;
@@ -46,6 +45,6 @@ const Nav = (() => {
     else if (b && 'navtalk' in b.dataset) listen(b);
     else if (b && 'navedit' in b.dataset) { st.draft = st.to || ''; delete st.to; delete st.q; keep(); render(); }
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && DEMO && st.to != null && !sheet.open && openRide()) scrollTo(0, 0); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && st.to != null && !sheet.open && openRide()) scrollTo(0, 0); });
   return { box };
 })();
