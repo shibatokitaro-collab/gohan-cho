@@ -160,15 +160,21 @@ function vToday() {
   const y = salesOf(k), prev = Object.keys(S.days).filter(x => x < k && x >= addDays(k, -7) && S.days[x].start && !S.days[x].end).sort().pop();
   const min = cur ? span(cur.on, hm(new Date())) : 0;
   const noAmt = rs.filter(r => r.off && r.amt == null).length;
-  return `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}
+  const late = cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : '';
+  const note = `<button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>`;
+  /* 整理した画面では、乗車から降車までに使うものを1枚に収める。状態と経過時間は大ボタンの中に出す */
+  const top = NEW ? `<header class="row topline"><h1>${label(k)}</h1><span class="sub">${Wx.text(k)}</span>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>` : '';
+  const stage = NEW ? `${late}<div class="stage ${cur ? 'on' : ''}"><button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? `乗車中　${showT(cur.on)}から <b>${dur(min)}</b>` : `待機中　本日 ${rs.filter(r => r.off).length}回`}</small></button>
+  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><div class="duo">${note}<button class="btn quiet" data-del="${esc(cur.id)}">乗車を取消</button></div>` : ''}</div>` : '';
+  return `${NEW ? top : `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}`}
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
-  <div class="cols"><div><div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
+  <div class="cols"><div>${NEW ? stage : `<div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
   <button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? '押して降車を記録' : '押して乗車を記録'}</small></button>
-  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>
+  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><button class="link" data-del="${esc(cur.id)}">この乗車を取消</button>` : ''}</div>`}
   ${!cur && last && !last.how ? `<div class="quick after"><p>${showT(last.on)}〜${showT(last.off)} の乗車方法 <span class="sub">任意</span></p>${howPick(last)}</div>` : ''}
-  ${cur && (cur.day !== k || min >= 180) ? `<div class="warn">降車の押し忘れの場合は、時刻を修正できます。<button class="link" data-ride="${esc(cur.id)}">時刻修正</button></div>` : ''}
+  ${NEW ? '' : late}
   ${!cur && last && last.amt == null && d.sales == null ? `<details class="quick"><summary>${showT(last.on)}〜${showT(last.off)} の金額を入力 <span class="sub">任意</span></summary><form data-form="quick" data-id="${esc(last.id)}"><input name="amt" aria-label="金額" inputmode="numeric" autocomplete="off" placeholder="円"><button class="btn main">登録</button></form></details>` : ''}
-  <button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>
+  ${NEW && cur ? '' : note}
   <section class="row"><div><h2>本日売上</h2>${y == null ? `<p class="sub later">${d.end ? '未入力' : '営業終了時に入力'}</p>` : `<p class="num">${yen(y)}<small>円</small></p>`}${d.sales == null && y != null && noAmt ? '<p class="sub">入力済みの乗車のみの合計</p>' : ''}</div>
   ${s.pace ? `<div style="text-align:right"><p class="sub">${d.end ? '翌日以降の目安' : '本日目安'}</p><p class="num" style="font-size:23px">${yen(s.pace)}<small>円</small></p></div>` : ''}</section>
   <section class="stack" style="margin-top:14px"><button class="btn main wide" data-act="close">${!d.end ? '営業終了・売上入力' : y == null ? '本日の売上を入力' : '本日の記録を修正'}</button>${d.end && y != null && d.kind === 'work' ? `<button class="link" data-wrap="${k}">本日のまとめ</button>` : ''}</section></div>
