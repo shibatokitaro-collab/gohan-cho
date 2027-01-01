@@ -1,0 +1,95 @@
+'use strict';
+/* 配車通知の記録。GO・DiDiが鳴ったときに押すと、時刻と場所を残し、場所×時間帯の傾向を見せる。
+   記録は S.calls = [{ id, day, at, app, pos, area }]。まだ試用画面だけで使う（データの受け渡しは本番も対応済み） */
+const Calls = (() => {
+  const on = new URLSearchParams(location.search).get('demo') === '1', APPS = ['GO', 'DiDi'], R = .5, SPAN = 90;      // R は、同じ場所とみなす半径km
+  const all = () => S.calls || [];
+  let app = '', last = {};
+  /* 町名は細かすぎて散らばるので、近い記録をまとめ、よく知られた場所の名前を付ける */
+  const LAND = [['京都駅', 34.9858, 135.7588], ['四条烏丸', 35.0037, 135.7595], ['四条河原町', 35.0037, 135.7689], ['祇園', 35.0037, 135.7762], ['清水寺', 34.9949, 135.7820], ['烏丸御池', 35.0109, 135.7596], ['二条城', 35.0142, 135.7481], ['二条駅', 35.0106, 135.7420], ['京都御所', 35.0230, 135.7621], ['出町柳', 35.0304, 135.7727], ['銀閣寺', 35.0270, 135.7982], ['岡崎', 35.0142, 135.7835], ['金閣寺', 35.0394, 135.7292], ['北大路', 35.0446, 135.7587], ['西院', 35.0030, 135.7317], ['太秦', 35.0156, 135.7080], ['嵐山', 35.0135, 135.6770], ['桂', 34.9806, 135.7043], ['東寺', 34.9806, 135.7478], ['伏見稲荷', 34.9671, 135.7727], ['山科駅', 34.9925, 135.8172], ['竹田', 34.9567, 135.7560]];
+  const nameOf = (c, v) => {
+    const l = LAND.map(x => [x[0], km2(c, { lat: x[1], lng: x[2] })]).sort((a, b) => a[1] - b[1])[0]; if (l[1] <= .6) return l[0];
+    const n = {}; v.forEach(x => { if (x.area) n[x.area] = (n[x.area] || 0) + 1; });
+    return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || ['地名未取得'])[0];
+  };
+  function spots(a) {
+    let rest = a.slice(); const near = new Map(a.map(x => [x, a.filter(y => km2(x.pos, y.pos) <= R)])), by = {};
+    while (rest.length) {
+      const left = new Set(rest); let best = null;
+      for (const x of rest) { const v = near.get(x).filter(y => left.has(y)); if (!best || v.length > best.length) best = v; }
+      const c = { lat: mean(best.map(x => x.pos.lat)), lng: mean(best.map(x => x.pos.lng)) };
+      (by[nameOf(c, best)] ||= []).push(...best); const gone = new Set(best); rest = rest.filter(x => !gone.has(x));
+    }
+    return Object.entries(by).map(([k, v]) => ({ k, v })).sort((x, y) => y.v.length - x.v.length);
+  }
+  function stats() {
+    const t = today(), use = all().filter(c => c.day > addDays(t, -SPAN) && (!app || c.app === app)).sort((a, b) => a.day + a.at < b.day + b.at ? 1 : -1);
+    const put = use.filter(c => c.pos).slice(0, 500), hs = put.map(c => +c.at.slice(0, 2)), lo = Math.min(...hs), hi = Math.max(...hs);
+    const step = Math.max(2, Math.ceil((hi - lo + 2) / 6)), h0 = lo - lo % step, bands = []; for (let h = h0; h <= hi; h += step) bands.push(h);
+    const places = put.length ? spots(put).map(p => ({ ...p, n: bands.map(h => p.v.filter(c => { const x = +c.at.slice(0, 2); return x >= h && x < h + step; })) })) : [];
+    const days = v => new Set(v.map(c => c.day)).size;
+    const top = places.flatMap(p => p.n.map((v, i) => ({ k: p.k, h: bands[i], n: v.length, d: days(v), go: v.filter(c => c.app === 'GO').length }))).filter(x => x.n >= 3 && x.d >= 2).sort((a, b) => b.n - a.n || b.d - a.d).slice(0, 3);
+    return { use, put, places, bands, step, top };
+  }
+  const band = (h, step) => `${h}〜${h + step}時`;
+
+  /* ---- 本日の画面 ---- */
+  function bar() {
+    if (!on) return '';
+    const k = today();
+    return `<div class="calls"><h2>配車通知 <span class="sub">鳴ったら押す</span></h2><div>${APPS.map(a => `<button type="button" class="btn" data-call="${a}">${a}<small>本日 ${all().filter(c => c.day === k && c.app === a).length}回</small></button>`).join('')}</div></div>`;
+  }
+  function add(a) {
+    if (Date.now() - (last[a] || 0) < 1200) return; last[a] = Date.now();      // 二度押しよけ
+    const at = hm(new Date()), id = `c${Date.now()}`;
+    (S.calls ||= []).push({ id, day: today(), at, app: a, pos: null, area: '' });
+    save(); render(); toast(`${showT(at)} ${a}の通知を記録`, () => remove(id, '取消済み'));
+    if (S.set.place && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
+      const c = all().find(x => x.id === id); if (!c) return;
+      c.pos = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; save(); naming();
+    }, x => { if (x.code === 1 && !posWarned) { posWarned = true; setTimeout(() => toast('位置情報が許可されていないため、場所は記録されません'), 5200); } }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+  }
+  function remove(id, text) { S.calls = all().filter(c => c.id !== id); save(); render(); toast(text); }
+
+  /* ---- 分析 ---- */
+  const picks = () => `<fieldset class="seg tight">${[['', '両方'], ...APPS.map(a => [a, a])].map(([v, t]) => `<label><input type="radio" name="callapp" data-callapp="${v}" ${v === app ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
+  function box() {
+    if (!on) return '';
+    const s = stats(), none = s.use.length - s.use.filter(c => c.pos).length, max = Math.max(1, ...s.places.flatMap(p => p.n.map(v => v.length)));
+    const shade = n => !n ? '' : n > max * 2 / 3 ? 'h3' : n > max / 3 ? 'h2' : 'h1';
+    const body = !s.put.length ? '<p class="sub">待機中に「GO」「DiDi」を押すと、鳴りやすい場所と時間帯を表示します。</p>' : `
+      ${s.top.length ? `<ul class="list calltop">${s.top.map(x => `<li><span><b>${esc(x.k)}付近</b><small>${band(x.h, s.step)}</small></span><span><b>${x.n}回</b><small>${app ? `${x.d}日` : `GO ${x.go}、DiDi ${x.n - x.go}`}</small></span></li>`).join('')}</ul>` : '<p class="sub">同じ場所と時間帯で、2日以上・3回以上たまると、鳴りやすい組合せを表示します。</p>'}
+      <table class="heat"><tr><th>場所</th>${s.bands.map(h => `<td>${h}〜</td>`).join('')}</tr>${s.places.slice(0, 7).map(p => `<tr><th>${esc(p.k)}<small>${p.v.length}回</small></th>${p.n.map(v => `<td class="${shade(v.length)}">${v.length || ''}</td>`).join('')}</tr>`).join('')}</table>
+      <p class="sub">数字は鳴った回数、上の段は時刻（${s.step}時間ごと）。長く待つ場所ほど回数は多くなります。${none ? `位置なし ${none}回は含みません。` : ''}</p>`;
+    return fold('calls', '配車通知', s.top.length ? `${esc(s.top[0].k)} ${band(s.top[0].h, s.step)}` : `${s.use.length}回`, `<p class="sub">直近${SPAN}日に、アプリが鳴った場所と時間帯</p>${picks()}${body}
+      ${all().length ? '<button class="btn wide" data-callmap style="margin-top:12px">地図と記録一覧</button>' : ''}`);
+  }
+  function openList() {
+    const s = stats(), col = { GO: PAL[1], DiDi: PAL[2] };
+    open(`${head('配車通知')}<div class="mapctl">${picks()}</div><p class="legend">${APPS.filter(a => !app || a === app).map(a => `<span><i class="dot" style="background:${col[a]}"></i>${a}</span>`).join('')}</p>
+      <div class="map" id="map"><p class="sub">${s.put.length ? '地図を読込中' : '位置つきの記録がまだありません。'}</p></div>
+      <h2>新しい記録</h2>${s.use.length ? `<ul class="list rides">${s.use.slice(0, 30).map(c => `<li><div class="callrow"><b>${md(c.day)} ${showT(c.at)}</b><span>${c.app}</span><span class="sub">${esc(c.area || (c.pos ? '地名未取得' : '位置なし'))}</span></div><button type="button" class="trash" data-calldel="${esc(c.id)}" aria-label="${md(c.day)} ${showT(c.at)}の${c.app}の記録を削除">${BIN}</button></li>`).join('')}</ul>` : '<p class="sub">記録なし</p>'}`);
+    if (s.put.length) RideMap.draw($('#map'), s.put.map(c => ({ a: { lat: c.pos.lat, lng: c.pos.lng }, b: null, color: col[c.app], html: `<div class="pop"><b>${c.app}　${md(c.day)} ${showT(c.at)}</b><br>${esc(c.area || '')}</div>` })))
+      .catch(() => { const e = $('#map'); if (e) e.innerHTML = '<p class="sub">地図を読み込めませんでした。通信状態を確認して、開き直してください。</p>'; });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.call) add(d.call);
+    else if ('callmap' in d) openList();
+    else if (d.calldel) { const c = all().find(x => x.id === d.calldel); if (c && confirm(`${md(c.day)} ${showT(c.at)} ${c.app}の記録を削除しますか？`)) { const y = sheet.scrollTop; remove(c.id, '削除しました'); openList(); sheet.scrollTop = y; } }
+  });
+  document.addEventListener('change', e => {
+    if (!('callapp' in e.target.dataset)) return; app = e.target.dataset.callapp;
+    if (sheet.open) openList(); else { const y = scrollY; render(); scrollTo(0, y); }
+  });
+  /* 架空の記録。朝の京都駅はGO、昼の祇園はDiDiが多い、という形 */
+  function sample() {
+    let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, t = ymd(new Date()), out = [];
+    const P = [['GO', 7, '下京区 東塩小路町', 34.9858, 135.7588, .5], ['GO', 9, '中京区 烏丸御池', 35.0109, 135.7596, .35], ['DiDi', 13, '東山区 祇園町南側', 35.0037, 135.7762, .45], ['DiDi', 11, '北区 金閣寺町', 35.0394, 135.7292, .25], ['GO', 14, '東山区 祇園町南側', 35.0037, 135.7762, .2], ['DiDi', 8, '下京区 東塩小路町', 34.9858, 135.7588, .2], ['GO', 12, '右京区 西院', 35.0030, 135.7317, .2], ['DiDi', 10, '西京区 嵐山元録山町', 35.0120, 135.6770, .15]];
+    for (let i = 60; i >= 1; i--) { const k = addDays(t, -i), w = toDate(k).getDay(); if (w === 0 || w === 6) continue;
+      P.forEach(([a, h, area, lat, lng, p], j) => { if (rnd() > p) return; const m = h * 60 + Math.floor(rnd() * 110);
+        out.push({ id: `cs${i}-${j}`, day: k, at: `${p2(Math.floor(m / 60))}:${p2(m % 60)}`, app: a, area, pos: { lat: +(lat + (rnd() - .5) * .005).toFixed(5), lng: +(lng + (rnd() - .5) * .006).toFixed(5), done: true } }); }); }
+    return out;
+  }
+  return { bar, box, sample, APPS };
+})();

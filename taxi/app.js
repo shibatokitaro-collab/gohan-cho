@@ -45,6 +45,8 @@ function clean(o) {
   for (const r of o.rides) if (r && isDay(r.day) && isTime(r.on)) s.rides.push({
     id: String(r.id), day: r.day, on: r.on, off: t(r.off), amt: n(r.amt), how: HOW.includes(r.how) ? r.how : '',
     memo: String(r.memo ?? ''), from: String(r.from ?? ''), to: String(r.to ?? ''), tags: some(r.tags, RTAGS), tip: n(r.tip), onPos: pos(r.onPos), offPos: pos(r.offPos) });
+  const calls = (Array.isArray(o.calls) ? o.calls : []).filter(c => c && isDay(c.day) && isTime(c.at) && Calls.APPS.includes(c.app)).map(c => ({ id: String(c.id), day: c.day, at: c.at, app: c.app, pos: pos(c.pos), area: String(c.area ?? '') }));
+  if (calls.length) s.calls = calls;      // 配車通知の記録。ないときは項目ごと省く
   for (const [k, g] of Object.entries(o.goals || {})) if (/^\d{4}-\d{2}$/.test(k) && n(g)) s.goals[k] = g;
   for (const [k, v] of Object.entries(o.notes || {})) if (/^\d{4}-\d{2}$/.test(k) && v) s.notes[k] = String(v);
   const q = o.set || {};
@@ -165,7 +167,7 @@ function vToday() {
   /* 整理した画面では、乗車から降車までに使うものを1枚に収める。状態と経過時間は大ボタンの中に出す */
   const top = NEW ? `<header class="row topline"><h1>${label(k)}</h1><span class="sub">${Wx.text(k)}</span>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>` : '';
   const stage = NEW ? `${late}<div class="stage ${cur ? 'on' : ''}"><button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? `乗車中　${showT(cur.on)}から <b>${dur(min)}</b>` : `待機中　本日 ${rs.filter(r => r.off).length}回`}</small></button>
-  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><div class="duo">${note}<button class="btn quiet" data-del="${esc(cur.id)}">乗車を取消</button></div>` : ''}</div>` : '';
+  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><div class="duo">${note}<button class="btn quiet" data-del="${esc(cur.id)}">乗車を取消</button></div>` : Calls.bar()}</div>` : '';
   return `${NEW ? top : `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}`}
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div>${NEW ? stage : `<div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
@@ -474,7 +476,7 @@ function vDash() {
   <section class="panel"><h2>6か月推移</h2><fieldset class="seg tight${NEW ? ' four' : ''}">${Object.entries(METRICS).map(([k, [t]]) => `<label><input type="radio" name="mt" data-metric="${k}" ${k === metric ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
   <div class="months" role="img" aria-label="${mt}の6か月推移">${six.map(([k, q], i) => `<div class="${k === m ? 'now' : ''}"><div class="col">${metric === 'sales' && q.goal && vals[i] ? `<u style="bottom:${q.goal.yen / top * 100}%"></u>` : ''}${vals[i] ? `<b style="bottom:${vals[i] / top * 100}%">${mfmt(vals[i])}</b><i style="height:${vals[i] / top * 100}%"></i>` : ''}</div><span>${+k.slice(5)}月</span></div>`).join('')}</div>
   <p class="sub">単位 ${unit}${metric === 'sales' && six.some(([, q]) => q.goal) ? '、横線は目標' : ''}</p></section>
-  ${NEW ? `<section class="panel folds">${foldBox('week', pWeek, wd.length ? `${top1(wd)[0]}曜が高い` : '')}${foldBox('sky', Wx.box(), sky1 ? `${sky1[0]}が高い` : '')}${foldBox('hour', pHour, used.length ? `${peak}時台が多い` : '')}${foldBox('area', pArea, area.length ? area[0][0] : '')}${foldBox('way', pWay, way1 ? `${esc(way1.k)} ${Math.round(way1.n / wayRows.length * 100)}%` : '')}${foldBox('eff', effBox(), '距離・観光地')}</section></div></div>` : `${pWeek}
+  ${NEW ? `<section class="panel folds">${Calls.box()}${foldBox('week', pWeek, wd.length ? `${top1(wd)[0]}曜が高い` : '')}${foldBox('sky', Wx.box(), sky1 ? `${sky1[0]}が高い` : '')}${foldBox('hour', pHour, used.length ? `${peak}時台が多い` : '')}${foldBox('area', pArea, area.length ? area[0][0] : '')}${foldBox('way', pWay, way1 ? `${esc(way1.k)} ${Math.round(way1.n / wayRows.length * 100)}%` : '')}${foldBox('eff', effBox(), '距離・観光地')}</section></div></div>` : `${pWeek}
   ${Wx.box()}
   ${pHour}
   ${pArea}
@@ -761,10 +763,11 @@ async function naming() {
   try {
     const from = addDays(ymd(new Date()), -30), todo = [];
     for (const r of S.rides) if (r.day >= from) for (const [p, n] of [['onPos', 'from'], ['offPos', 'to']]) if (r[p] && !r[p].done) todo.push([r.id, p, n, r[p]]);
+    for (const c of S.calls || []) if (c.day >= from && c.pos && !c.pos.done) todo.push([c.id, 'pos', 'area', c.pos]);
     for (const [id, p, n, q] of todo.slice(0, 8)) {
       const res = await fetch(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${q.lat.toFixed(4)}&lon=${q.lng.toFixed(4)}`, { signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer' });
       if (!res.ok) break;
-      const x = (await res.json()).results, r = S.rides.find(y => y.id === id);
+      const x = (await res.json()).results, r = (p === 'pos' ? S.calls || [] : S.rides).find(y => y.id === id);
       if (!r || !r[p]) continue;
       r[p].done = true;
       if (x && !r[n]) r[n] = [CITY[x.muniCd], x.lv01Nm === '－' ? '' : x.lv01Nm].filter(Boolean).join(' ');
@@ -949,7 +952,7 @@ document.addEventListener('visibilitychange', tick); setInterval(tick, 30000);
 
 /* ---- バージョンアップのお知らせ（まだ試用画面だけ） ----
    使い方が変わった更新のときだけ NEWS を書き換える。3つまで、説明は1行。端末ごとに1回、乗車中を避けて出す */
-const NEWS = { v: 43, items: [['乗車中の画面が1枚に', '音声メモと取消は一番下'], ['出庫の押し忘れを補う', '最初の乗車のとき、自動で記録'], ['営業終了の入力を短く', '車両番号などは「その他」の中']] };
+const NEWS = { v: 44, items: [['配車通知の記録', '待機中にGO・DiDiが鳴ったら押す'], ['鳴りやすい場所と時間帯', '「分析」の「配車通知」で確認']] };
 const NK = DEMO ? 'taxi-news-demo' : 'taxi-news';
 function showNews() {
   if ($('#news')) return;
@@ -995,6 +998,7 @@ function sample() {
 }
 
 S = load();
+if (DEMO && !S.calls) S.calls = Calls.sample();
 render(); Wx.load(); addEventListener('DOMContentLoaded', () => { if (openRide()) render(); news(); });
 if (!DEMO && navigator.storage && navigator.storage.persist) navigator.storage.persist();
 /* 開いたとき・画面に戻ったときに最新版を確かめ、届いたら読み直す。

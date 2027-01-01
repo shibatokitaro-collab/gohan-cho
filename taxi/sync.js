@@ -43,9 +43,9 @@ const Sync = (() => {
   function merge(b, l, r) {
     const z = b || { ...blank(), set: l.set };           // 初めて加わる端末は、設定を相手に合わせる
     return clean({ v: 1, days: table(z.days, l.days, r.days, true), rides: Object.values(table(byId(z.rides), byId(l.rides), byId(r.rides), true)),
-      goals: table(z.goals, l.goals, r.goals), notes: table(z.notes, l.notes, r.notes), set: table(z.set, l.set, r.set) });
+      calls: Object.values(table(byId(z.calls || []), byId(l.calls || []), byId(r.calls || []), true)), goals: table(z.goals, l.goals, r.goals), notes: table(z.notes, l.notes, r.notes), set: table(z.set, l.set, r.set) });
   }
-  const order = o => ({ ...o, days: Object.fromEntries(Object.entries(o.days).sort()), rides: o.rides.slice().sort((a, b) => a.id < b.id ? -1 : 1), goals: Object.fromEntries(Object.entries(o.goals).sort()), notes: Object.fromEntries(Object.entries(o.notes).sort()) });
+  const order = o => ({ ...o, ...(o.calls ? { calls: o.calls.slice().sort((a, b) => a.id < b.id ? -1 : 1) } : {}), days: Object.fromEntries(Object.entries(o.days).sort()), rides: o.rides.slice().sort((a, b) => a.id < b.id ? -1 : 1), goals: Object.fromEntries(Object.entries(o.goals).sort()), notes: Object.fromEntries(Object.entries(o.notes).sort()) });
 
   async function rpc(name, body) {
     const r = await fetch(`${cfg.supabaseUrl}/rest/v1/rpc/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000), referrerPolicy: 'no-referrer' });
