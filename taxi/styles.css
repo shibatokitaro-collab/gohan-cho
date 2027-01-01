@@ -288,10 +288,10 @@ dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar
 #news h1{font-size:21px;outline:0}#news ul{margin:14px 0 20px;padding:0;list-style:none}
 #news li{padding:12px 0;border-top:1px solid var(--line)}#news li b{display:block;font-size:18px}
 /* 配車通知。鳴ったときに押す2つのボタンと、場所×時間帯の表 */
-.calls{margin-top:20px;text-align:left}.calls h2{margin:0;font-size:17px}
+.calls{margin-bottom:20px;text-align:left}.calls h2{margin:0;font-size:17px}
 .calls>div{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
 .calls .btn svg{flex:none;width:44px;height:44px}.calls .btn span{text-align:left}.calls .btn small{display:block}
-.calls .btn{display:flex;gap:12px;padding:8px 10px;align-items:center;justify-content:center;min-height:72px;font-size:24px;line-height:1.2;box-shadow:0 4px 0 #9DB4DB}
+.calls .btn{display:flex;gap:12px;padding:8px 10px;align-items:center;justify-content:center;min-height:64px;font-size:24px;line-height:1.2;box-shadow:0 4px 0 #9DB4DB}
 .calls .btn:active{transform:translateY(3px);box-shadow:0 1px 0 #9DB4DB}.calls small{color:var(--sub);font-size:14px;font-weight:600}
 .calltop li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.calltop span+span{text-align:right}
 .calltop b{display:block;font-size:18px}.calltop small{color:var(--sub);font-size:15px}

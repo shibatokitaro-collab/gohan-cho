@@ -166,8 +166,8 @@ function vToday() {
   const note = `<button class="btn wide voicebtn" data-act="note">${MIC}音声メモ</button>`;
   /* 整理した画面では、乗車から降車までに使うものを1枚に収める。状態と経過時間は大ボタンの中に出す */
   const top = NEW ? `<header class="row topline"><h1>${label(k)}</h1><span class="sub">${Wx.text(k)}</span>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>` : '';
-  const stage = NEW ? `${late}<div class="stage ${cur ? 'on' : ''}"><button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? `乗車中　${showT(cur.on)}から <b>${dur(min)}</b>` : `待機中　本日 ${rs.filter(r => r.off).length}回`}</small></button>
-  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><div class="duo">${note}<button class="btn quiet" data-del="${esc(cur.id)}">乗車を取消</button></div>` : Calls.bar()}</div>` : '';
+  const stage = NEW ? `${late}<div class="stage ${cur ? 'on' : ''}">${cur ? '' : Calls.bar()}<button class="press" data-act="press">${cur ? '降車' : '乗車'}<small>${cur ? `乗車中　${showT(cur.on)}から <b>${dur(min)}</b>` : `待機中　本日 ${rs.filter(r => r.off).length}回`}</small></button>
+  ${cur ? `${typeof Nav === 'undefined' ? '' : Nav.box(cur)}<div class="howbox"><h2>乗車方法 <span class="sub">任意</span></h2>${howPick(cur)}</div><div class="duo">${note}<button class="btn quiet" data-del="${esc(cur.id)}">乗車を取消</button></div>` : ''}</div>` : '';
   return `${NEW ? top : `<header class="row"><h1>${label(k)}</h1>${d.start ? `<button class="link" data-day="${k}">出庫 ${showT(d.start)}${d.auto ? '（自動）' : ''}</button>` : '<button class="btn" data-act="start">出庫</button>'}</header>${Wx.now(k)}`}
   ${prev ? `<div class="warn">${label(prev)} 終了時刻が未入力<button class="link" data-day="${prev}">入力</button></div>` : ''}
   <div class="cols"><div>${NEW ? stage : `<div class="stage ${cur ? 'on' : ''}"><div class="row"><b>${cur ? '乗車中' : '待機中'}</b><span>${cur ? `${showT(cur.on)}から <strong>${dur(min)}</strong>` : `本日 ${rs.filter(r => r.off).length}回`}</span></div>
