@@ -150,6 +150,7 @@ function render() {
   $('#view').innerHTML = (DEMO ? '<p class="demo">試用画面、数値はすべて架空</p>' : '')
     + (broken ? '<p class="warn">前の記録を読みこめませんでした。元のデータは端末に残してあります。バックアップがあれば「設定」から復元できます。</p>' : '')
     + { today: vToday, dash: vDash, month: vMonth, settings: vSettings }[tab]();
+  Calls.mount();
 }
 const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 0 0-7 0v5A3.5 3.5 0 0 0 12 15zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 const BIN = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';

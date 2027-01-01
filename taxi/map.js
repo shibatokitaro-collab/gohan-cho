@@ -75,15 +75,17 @@ const RideMap = (() => {
     }));
     r.ng += rest.length; if (r.ok) keep(); if (live() && told) told(r);
   }
-  function drawGoogle(el, lines, live, told) {
+  /* inline は画面の途中に置く地図で、値は常に収める地点の一覧（絞り込んでも範囲が動かない）。1本指の操作はページの移動に残す */
+  function drawGoogle(el, lines, live, told, inline) {
     const g = google.maps, box = new g.LatLngBounds(), info = new g.InfoWindow();
-    const map = new g.Map(el, { center: lines[0].a, zoom: 13, gestureHandling: 'greedy', mapTypeControl: false, streetViewControl: false, fullscreenControl: false });
+    const map = new g.Map(el, { center: lines[0].a, zoom: 13, gestureHandling: inline ? 'cooperative' : 'greedy', mapTypeControl: false, streetViewControl: false, fullscreenControl: false });
     const many = lines.length > 30;      // 多いときは線を細く薄くして、重なりの濃さで見せる
     const dot = (p, color, open) => new g.Marker({ map, position: p, icon: { path: g.SymbolPath.CIRCLE, scale: many ? 3.5 : open ? 5 : 6, fillColor: open ? '#fff' : color, fillOpacity: 1, strokeColor: open ? color : '#fff', strokeWeight: open ? (many ? 2 : 3) : 1 } });
     const jobs = [];
     for (const l of lines) {
       const show = e => { info.setContent(l.html); info.setPosition(e.latLng); info.open(map); };
       box.extend(l.a); const on = dot(l.a, l.color); on.addListener('click', show);
+      if (l.r) on.setIcon({ ...on.getIcon(), scale: l.r, fillOpacity: .7 });
       if (l.no) { on.setIcon({ ...on.getIcon(), scale: 11 }); on.setLabel({ text: String(l.no), color: '#fff', fontSize: '13px', fontWeight: '700' }); on.setZIndex(500 - l.no); }
       if (!l.b) continue;
       box.extend(l.b);
@@ -91,31 +93,32 @@ const RideMap = (() => {
       way.addListener('click', show); if (l.road) jobs.push({ l, set: p => way.setPath(p) });
       dot(l.b, l.color, true).addListener('click', show);
     }
+    for (const p of inline || []) box.extend(p);
     map.fitBounds(box, 36);
     g.event.addListenerOnce(map, 'idle', () => { if (map.getZoom() > 16) map.setZoom(16); });
     if (jobs.length) roads(jobs, live, told);
   }
-  function drawGsi(el, lines) {
-    const map = L.map(el), all = [], many = lines.length > 30;
+  function drawGsi(el, lines, inline) {
+    const map = L.map(el, inline ? { dragging: !L.Browser.mobile, scrollWheelZoom: false } : {}), all = [], many = lines.length > 30;
     L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>' }).addTo(map);
     for (const l of lines) {
       all.push(l.a);
       if (l.b) { all.push(l.b); L.polyline(arc(l.a, l.b), { color: l.color, weight: many ? 2 : 4, opacity: many ? .4 : .8 }).bindPopup(l.html).addTo(map); }
-      L.circleMarker(l.a, { radius: many ? 3.5 : 6, color: '#fff', weight: 1, fillColor: l.color, fillOpacity: 1 }).bindPopup(l.html).addTo(map);
+      L.circleMarker(l.a, { radius: l.r || (many ? 3.5 : 6), color: '#fff', weight: 1, fillColor: l.color, fillOpacity: l.r ? .7 : 1 }).bindPopup(l.html).addTo(map);
       if (l.b) L.circleMarker(l.b, { radius: many ? 3 : 5, color: l.color, weight: many ? 2 : 3, fillColor: '#fff', fillOpacity: 1 }).bindPopup(l.html).addTo(map);
     }
-    map.fitBounds(L.latLngBounds(all), { padding: [30, 30], maxZoom: 16 });
+    map.fitBounds(L.latLngBounds(all.concat(inline || [])), { padding: [30, 30], maxZoom: 16 });
   }
-  async function draw(host, lines, told) {
+  async function draw(host, lines, told, inline) {
     const mine = ++token;
     await ready();
     if (mine !== token || !host.isConnected) return;      // 待つ間に閉じた・条件を変えた
     const el = document.createElement('div'); el.className = 'mapcanvas'; host.replaceChildren(el);
     if (kind === 'google') {
       // 鍵が使えないと分かったら、国土地理院の地図に描き直す
-      window.gm_authFailure = () => { loading = gsi(); draw(host, lines, told); };
-      drawGoogle(el, lines, () => mine === token && host.isConnected, told);
-    } else drawGsi(el, lines);
+      window.gm_authFailure = () => { loading = gsi(); draw(host, lines, told, inline); };
+      drawGoogle(el, lines, () => mine === token && host.isConnected, told, inline);
+    } else drawGsi(el, lines, inline);
   }
   return { draw };
 })();
