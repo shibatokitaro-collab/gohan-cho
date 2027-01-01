@@ -227,10 +227,10 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .first input{min-height:62px;font-size:30px;font-weight:600}
 .first .field{margin-top:12px}
 /* 乗車方法。1回押すだけで記録し、もう一度押すと取り消す */
-.hows{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:20px}
-.hows button{min-height:48px;padding:6px 14px;border:1.5px solid #9DB4DB;border-radius:24px;background:#fff;font-size:17px;font-weight:600}
-.hows [aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
-.after{padding:12px 14px}.after p{font-weight:600}.after .hows{justify-content:flex-start;margin-top:8px}
+.hows{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.hows button{flex:1 1 auto;min-height:42px;padding:4px 10px;border:0;border-radius:10px;background:#E9EFFB;color:var(--navy);font-size:15px;font-weight:600;white-space:nowrap}
+.hows [aria-pressed=true]{background:var(--blue);color:#fff}
+.after{padding:12px 14px}.after p{font-weight:600}.after .hows{margin-top:8px}
 .ways>div{padding:12px 0;border-bottom:1px solid var(--line)}
 .ways>div:last-child{border:0;padding-bottom:0}
 .ways i{display:block;height:8px;margin:6px 0;border-radius:4px;background:var(--blue)}
@@ -254,7 +254,7 @@ main,dialog{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(1
 .nav h2,.howbox h2{margin:0;font-size:17px;font-weight:700}.nav p{margin-top:4px}.navin{display:flex;gap:8px;margin-top:8px}.navin input{flex:1;min-width:0}.navin .btn{flex:none;padding:0 16px}.navin [aria-pressed=true]{background:var(--blue);color:#fff}
 .nav a.btn{display:flex;align-items:center;justify-content:center;margin:8px 0 10px;text-decoration:none}.nav .navin a.btn{margin:0}
 .spots{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.spot{display:flex;align-items:center;gap:4px;min-height:48px;padding:6px 8px;border-radius:8px;background:#fff;color:var(--navy);font-size:16px;font-weight:600;text-decoration:none}.spot svg{flex:none;color:var(--blue)}
-.howbox{margin-top:20px;text-align:left}.howbox .hows{justify-content:flex-start;margin-top:8px}
+.howbox{margin-top:20px;text-align:left}.howbox .hows{margin-top:8px}
 .nav a.link{color:var(--navy)}.nav p b{font-size:22px}
 .micbar{position:fixed;left:0;right:0;z-index:20;display:none;padding:12px 16px 14px;background:var(--road);pointer-events:none}.micbar.show{display:block}.micbar div{position:relative;display:flex;align-items:center;gap:6px;min-height:52px;padding:4px 12px 4px 18px;border-radius:12px;background:var(--navy);color:#fff;font-size:18px;font-weight:700}.micbar .to{margin-left:auto}.micbar.tail div::after{content:"";position:absolute;right:17px;bottom:-9px;border:10px solid transparent;border-bottom:0;border-top-color:var(--navy)}
 /* 案内が出ている間は、同じ内容の文と、まだ押せない保存を隠す */
