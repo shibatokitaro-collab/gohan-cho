@@ -8,6 +8,7 @@ const Calls = (() => {
     GO: '<svg viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="gog" cx=".5" cy=".72" r=".8"><stop offset="0" stop-color="#A9C48F"/><stop offset=".45" stop-color="#5B9CC4"/><stop offset="1" stop-color="#0B4F8F"/></radialGradient></defs><rect x=".75" y=".75" width="46.5" height="46.5" rx="10.5" fill="#fff" stroke="#D5DBE5" stroke-width="1.5"/><circle cx="32" cy="24" r="10" fill="url(#gog)"/><path d="M20.1 16.9A8.2 8.2 0 1 0 24.2 24.2H17.8" fill="none" stroke="#000" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     DiDi: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#FF4D00"/><path fill="#fff" fill-rule="evenodd" d="M8.7 11.5H35V17.3H41.3V21.9A16.75 16.75 0 0 1 7.8 21.9V12.4A.9.9 0 0 1 8.7 11.5zM14 17.3V21.9A10.5 10.5 0 0 0 35 21.9V17.3z"/></svg>'
   };
+  const PIN = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 21s6.5-6.2 6.5-11.2a6.5 6.5 0 0 0-13 0C5.5 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="9.8" r="2.2" fill="currentColor"/></svg>';
   const all = () => S.calls || [];
   const COL = { GO: '#1557FF', DiDi: '#FF4D00' };
   let app = '', time = -1, last = {}, held = null;      // held は、描き終えた地図。画面を描き直しても使い回す
@@ -48,7 +49,7 @@ const Calls = (() => {
   /* ---- 本日の画面 ---- */
   function bar() {
     const k = today();
-    return `<div class="calls"><div class="row"><h2>配車通知 <span class="sub">鳴ったら押す</span></h2><button type="button" class="link" data-callmap>地図</button></div><div class="pair">${APPS.map(a => `<button type="button" class="btn" data-call="${a}">${LOGO[a]}<span>${a}<small>本日 ${all().filter(c => c.day === k && c.app === a).length}回</small></span></button>`).join('')}</div></div>`;
+    return `<div class="calls"><div class="row"><h2>配車通知 <span class="sub">鳴ったら押す</span></h2>${TRY ? `<button type="button" class="btn mapgo" data-callmap>${PIN}配車マップ</button>` : '<button type="button" class="link" data-callmap>地図</button>'}</div><div class="pair">${APPS.map(a => `<button type="button" class="btn" data-call="${a}">${LOGO[a]}<span>${a}<small>本日 ${all().filter(c => c.day === k && c.app === a).length}回</small></span></button>`).join('')}</div></div>`;
   }
   function add(a) {
     if (Date.now() - (last[a] || 0) < 1200) return; last[a] = Date.now();      // 二度押しよけ
@@ -74,7 +75,7 @@ const Calls = (() => {
     const s = stats(), a = recent(s), frame = all().filter(c => c.pos && c.day > addDays(today(), -365)).map(c => ({ lat: c.pos.lat, lng: c.pos.lng })), key = JSON.stringify([app, time, a.map(c => [c.id, c.area])]);
     if (held && held.key === key && held.el.querySelector('.mapcanvas')) { if (held.el !== el) el.replaceWith(held.el); return; }
     held = null; el.innerHTML = `<p class="sub">${a.length ? '地図を読込中' : 'この時間帯の記録なし'}</p>`; if (!a.length) return;
-    RideMap.draw(el, dots(a), null, frame).then(() => { if (el.isConnected && el.querySelector('.mapcanvas')) held = { key, el }; }, () => { el.innerHTML = failed; });
+    RideMap.draw(el, dots(a), null, { frame, page: true }).then(() => { if (el.isConnected && el.querySelector('.mapcanvas')) held = { key, el }; }, () => { el.innerHTML = failed; });
   }
   document.addEventListener('toggle', e => { if (e.target.dataset && e.target.dataset.fold === 'calls') mount(); }, true);
   function box() {
@@ -91,7 +92,30 @@ const Calls = (() => {
     return `<section class="panel folds callpanel">${fold('calls', '配車通知', note, `${picks()}${body}
       ${all().length ? '<button class="btn wide" data-callmap style="margin-top:12px">大きい地図・記録一覧</button>' : ''}`)}</section>`;
   }
-  function openList() {
+  /* 配車マップ。地図を主役にし、絞り込みは時間帯の帯と、色の説明を兼ねた2つのボタンだけ */
+  function openSheet(first) {
+    if (first) { app = ''; const b = stats(), h = new Date().getHours(), x = b.bands.find(v => h >= v && h < v + b.step); time = x ?? -1; if (!recent(stats()).length) time = -1; }   // 開いたときは今の時間帯
+    const s = stats(), put = recent(s), i = s.bands.indexOf(time), use = s.use.filter(s.inTime), y = first ? 0 : sheet.scrollTop;
+    const rank = s.places.map(p => [p.k, i < 0 ? p.v.length : p.n[i].length]).filter(r => r[1]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const has = all().length;
+    open(`${head('配車マップ')}${!has ? '<p class="sub" style="margin-top:12px">待機中に「GO」「DiDi」を押すと、鳴った場所がここにたまります。</p>' : `
+      ${s.bands.length ? times(s) : ''}
+      <div class="keys" role="group" aria-label="表示するアプリ">${APPS.map(a => `<button type="button" data-callkey="${a}" aria-pressed="${!app || app === a}"><i style="background:${COL[a]}"></i>${a}</button>`).join('')}<span class="sub">押すと表示を切替</span></div>
+      <div class="map callbig" id="map"><p class="sub">${put.length ? '地図を読込中' : 'この条件の記録なし'}</p></div>
+      ${range(put)}
+      ${rank.length ? `<h2>${i < 0 ? '鳴った場所' : `${band(time, s.step)}に鳴った場所`} <span class="sub">直近${SPAN}日</span></h2><div class="top3">${rank.map(([k, n]) => `<div><span>${esc(k)}</span><b>${n}<small>回</small></b></div>`).join('')}</div>` : ''}
+      <div class="more">${s.places.length ? fold('calltable', '時間帯ごとの回数', '表で比較', heat(s)) : ''}${fold('calllist', '記録を修正', '押し間違いの削除', rows(use))}</div>`}`);
+    sheet.scrollTop = y;
+    if (put.length) RideMap.draw($('#map'), dots(put), null, { frame: all().filter(c => c.pos && c.day > addDays(today(), -365)).map(c => ({ lat: c.pos.lat, lng: c.pos.lng })) }).catch(() => { const e = $('#map'); if (e) e.innerHTML = failed; });
+  }
+  const shadeOf = (n, max) => !n ? '' : n > max * 2 / 3 ? 'h3' : n > max / 3 ? 'h2' : 'h1';
+  function heat(s) {
+    const max = Math.max(1, ...s.places.flatMap(p => p.n.map(v => v.length)));
+    return `<table class="heat"><tr><th>場所</th>${s.bands.map(h => `<td>${h}〜</td>`).join('')}</tr>${s.places.slice(0, 7).map(p => `<tr><th>${esc(p.k)}<small>${p.v.length}回</small></th>${p.n.map(v => `<td class="${shadeOf(v.length, max)}">${v.length || ''}</td>`).join('')}</tr>`).join('')}</table><p class="sub">直近${SPAN}日。長く待つ場所ほど回数は多くなります。</p>`;
+  }
+  const rows = use => use.length ? `<ul class="list rides">${use.slice(0, 30).map(c => `<li><div class="callrow"><b>${md(c.day)} ${showT(c.at)}</b><span>${c.app}</span><span class="sub">${esc(c.area || (c.pos ? '地名未取得' : '位置なし'))}</span></div><button type="button" class="trash" data-calldel="${esc(c.id)}" aria-label="${md(c.day)} ${showT(c.at)}の${c.app}の記録を削除">${BIN}</button></li>`).join('')}</ul>${use.length > 30 ? '<p class="sub">新しい30件を表示</p>' : ''}` : '<p class="sub">この条件の記録なし</p>';
+  function openList(first) {
+    if (TRY) return openSheet(first);
     const s = stats(), put = recent(s), use = s.use.filter(s.inTime);
     open(`${head('配車通知')}<div class="mapctl">${picks()}${s.bands.length ? times(s) : ''}</div>${legend()}
       <div class="map" id="map"><p class="sub">${put.length ? '地図を読込中' : '位置つきの記録がまだありません。'}</p></div>${range(put)}
@@ -101,7 +125,8 @@ const Calls = (() => {
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.call) add(d.call);
-    else if ('callmap' in d) openList();
+    else if ('callmap' in d) openList(true);
+    else if (d.callkey) { const other = APPS.find(a => a !== d.callkey); app = !app ? other : app === d.callkey ? other : ''; openList(); }      // 消すと、もう片方だけになる
     else if (d.calldel) { const c = all().find(x => x.id === d.calldel); if (c && confirm(`${md(c.day)} ${showT(c.at)} ${c.app}の記録を削除しますか？`)) { const y = sheet.scrollTop; remove(c.id, '削除しました'); openList(); sheet.scrollTop = y; } }
   });
   document.addEventListener('change', e => {

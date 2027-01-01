@@ -75,10 +75,10 @@ const RideMap = (() => {
     }));
     r.ng += rest.length; if (r.ok) keep(); if (live() && told) told(r);
   }
-  /* inline は画面の途中に置く地図で、値は常に収める地点の一覧（絞り込んでも範囲が動かない）。1本指の操作はページの移動に残す */
+  /* inline = { frame, page }。frame は常に収める地点の一覧（絞り込んでも範囲が動かない）。page は画面の途中に置く地図で、1本指の操作はページの移動に残す */
   function drawGoogle(el, lines, live, told, inline) {
     const g = google.maps, box = new g.LatLngBounds(), info = new g.InfoWindow();
-    const map = new g.Map(el, { center: lines[0].a, zoom: 13, gestureHandling: inline ? 'cooperative' : 'greedy', mapTypeControl: false, streetViewControl: false, fullscreenControl: false });
+    const map = new g.Map(el, { center: lines[0].a, zoom: 13, gestureHandling: inline && inline.page ? 'cooperative' : 'greedy', mapTypeControl: false, streetViewControl: false, fullscreenControl: false });
     const many = lines.length > 30;      // 多いときは線を細く薄くして、重なりの濃さで見せる
     const dot = (p, color, open) => new g.Marker({ map, position: p, icon: { path: g.SymbolPath.CIRCLE, scale: many ? 3.5 : open ? 5 : 6, fillColor: open ? '#fff' : color, fillOpacity: 1, strokeColor: open ? color : '#fff', strokeWeight: open ? (many ? 2 : 3) : 1 } });
     const jobs = [];
@@ -93,13 +93,13 @@ const RideMap = (() => {
       way.addListener('click', show); if (l.road) jobs.push({ l, set: p => way.setPath(p) });
       dot(l.b, l.color, true).addListener('click', show);
     }
-    for (const p of inline || []) box.extend(p);
+    for (const p of inline ? inline.frame : []) box.extend(p);
     map.fitBounds(box, 36);
     g.event.addListenerOnce(map, 'idle', () => { if (map.getZoom() > 16) map.setZoom(16); });
     if (jobs.length) roads(jobs, live, told);
   }
   function drawGsi(el, lines, inline) {
-    const map = L.map(el, inline ? { dragging: !L.Browser.mobile, scrollWheelZoom: false } : {}), all = [], many = lines.length > 30;
+    const map = L.map(el, inline && inline.page ? { dragging: !L.Browser.mobile, scrollWheelZoom: false } : {}), all = [], many = lines.length > 30;
     L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>' }).addTo(map);
     for (const l of lines) {
       all.push(l.a);
@@ -107,7 +107,7 @@ const RideMap = (() => {
       L.circleMarker(l.a, { radius: l.r || (many ? 3.5 : 6), color: '#fff', weight: 1, fillColor: l.color, fillOpacity: l.r ? .7 : 1 }).bindPopup(l.html).addTo(map);
       if (l.b) L.circleMarker(l.b, { radius: many ? 3 : 5, color: l.color, weight: many ? 2 : 3, fillColor: '#fff', fillOpacity: 1 }).bindPopup(l.html).addTo(map);
     }
-    map.fitBounds(L.latLngBounds(all.concat(inline || [])), { padding: [30, 30], maxZoom: 16 });
+    map.fitBounds(L.latLngBounds(all.concat(inline ? inline.frame : [])), { padding: [30, 30], maxZoom: 16 });
   }
   async function draw(host, lines, told, inline) {
     const mine = ++token;

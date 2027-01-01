@@ -292,6 +292,14 @@ dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar
 .calls .row .link{margin:0;min-height:36px}/* 時間帯は、つながった1本の帯で必ず横一列 */
 .seg.calltime{display:grid;width:100%;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;border:1.5px solid #9DB4DB;border-radius:10px;overflow:hidden;background:#fff}
 .seg.calltime span{min-width:0;padding:4px 0;border:0;border-radius:0;font-size:14px;letter-spacing:-.02em;white-space:nowrap}.seg.calltime label+label{border-left:1px solid var(--line)}
+/* 配車マップ */
+.calls .btn.mapgo{gap:4px;min-height:40px;padding:4px 10px;font-size:15px;white-space:nowrap;box-shadow:0 3px 0 #9DB4DB}.calls .btn.mapgo svg{width:18px;height:18px;color:var(--blue)}
+.calls .row{gap:8px}.calls .row h2{white-space:nowrap}.calls .row .sub{font-size:14px}.callbig~h2{margin-top:14px}
+.keys{display:flex;align-items:center;gap:8px;margin-top:10px}.keys button{display:flex;align-items:center;gap:7px;min-height:42px;padding:4px 14px;border:1.5px solid #9DB4DB;border-radius:21px;background:#fff;color:var(--navy);font-size:16px;font-weight:700}
+.keys i{width:13px;height:13px;border-radius:50%}.keys [aria-pressed=false]{border-style:dashed;background:none;color:var(--sub);font-weight:500}.keys [aria-pressed=false] i{opacity:.25}
+dialog .seg.calltime{margin-top:10px}
+.callbig{height:52vh;min-height:260px}
+.top3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}.top3>div{padding:10px 12px;border-radius:12px;background:var(--white)}.top3 span{display:block;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top3 b{font-size:24px}.top3 small{font-size:14px}
 .panel.callpanel{margin:0 0 10px}
 .inmap{height:44vh;min-height:280px}
 .calls>.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
