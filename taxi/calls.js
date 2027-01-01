@@ -83,8 +83,11 @@ const Calls = (() => {
       <h3>鳴りやすい組合せ</h3>${s.top.length ? `<ul class="list calltop">${s.top.map(x => `<li><span><b>${esc(x.k)}付近</b><small>${band(x.h, s.step)}</small></span><span><b>${x.n}回</b><small>${app ? `${x.d}日` : `GO ${x.go}、DiDi ${x.n - x.go}`}</small></span></li>`).join('')}</ul>` : '<p class="sub">同じ場所と時間帯で、2日以上・3回以上たまると、鳴りやすい組合せを表示します。</p>'}
       <table class="heat"><tr><th>場所</th>${s.bands.map(h => `<td>${h}〜</td>`).join('')}</tr>${s.places.slice(0, 7).map(p => `<tr><th>${esc(p.k)}<small>${p.v.length}回</small></th>${p.n.map(v => `<td class="${shade(v.length)}">${v.length || ''}</td>`).join('')}</tr>`).join('')}</table>
       <p class="sub">数字は鳴った回数、上の段は時刻（${s.step}時間ごと）。長く待つ場所ほど回数は多くなります。${none ? `位置なし ${none}回は含みません。` : ''}</p>`;
-    return fold('calls', '配車通知', s.top.length ? `${esc(s.top[0].k)} ${band(s.top[0].h, s.step)}` : `${s.use.length}回`, `<p class="sub">直近${SPAN}日に、アプリが鳴った場所と時間帯</p>${picks()}${body}
-      ${all().length ? '<button class="btn wide" data-callmap style="margin-top:12px">大きい地図・記録一覧</button>' : ''}`);
+    /* 閉じたままでも、今の時間帯に鳴りやすい場所が分かるようにする */
+    const h = new Date().getHours(), i = s.bands.findIndex(b => h >= b && h < b + s.step), now = i < 0 ? null : s.places.map(p => [p.k, p.n[i].length]).sort((a, b) => b[1] - a[1])[0], t = today();
+    const note = now && now[1] >= 3 ? `この時間帯は <b>${esc(now[0])}</b>` : s.top.length ? `${esc(s.top[0].k)} ${band(s.top[0].h, s.step)}` : `${s.use.length}回`;
+    return `<section class="panel folds callpanel">${fold('calls', '配車通知', note, `<p class="sub">${md(addDays(t, 1 - SPAN))}〜${md(t)}（直近${SPAN}日）に鳴った場所</p>${picks()}${body}
+      ${all().length ? '<button class="btn wide" data-callmap style="margin-top:12px">大きい地図・記録一覧</button>' : ''}`)}</section>`;
   }
   function openList() {
     const s = stats(), put = s.put.filter(s.inTime), use = s.use.filter(s.inTime);

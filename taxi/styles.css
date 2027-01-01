@@ -292,6 +292,7 @@ dialog:has(.micbar.show) :is(#voicemsg,[data-form=note] .stack),body:has(.micbar
 .calls .row .link{margin:0;min-height:36px}/* 時間帯は、つながった1本の帯で必ず横一列 */
 .seg.calltime{display:grid;width:100%;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;border:1.5px solid #9DB4DB;border-radius:10px;overflow:hidden;background:#fff}
 .seg.calltime span{min-width:0;padding:4px 0;border:0;border-radius:0;font-size:14px;letter-spacing:-.02em;white-space:nowrap}.seg.calltime label+label{border-left:1px solid var(--line)}
+.panel.callpanel{margin:0 0 10px}
 .inmap{height:44vh;min-height:280px}
 .calls>.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
 .calls .btn svg{flex:none;width:44px;height:44px}.calls .btn span{text-align:left}.calls .btn small{display:block}

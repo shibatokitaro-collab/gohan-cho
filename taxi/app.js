@@ -465,7 +465,7 @@ function vDash() {
   const pWeek = `<section class="panel"><h2>曜日別 日平均</h2><p class="sub">直近6か月</p>${wd.length ? hbars(wd, v => yen(v) + '円') : '<p class="sub">記録なし</p>'}</section>`;
   const pHour = `<section class="panel"><h2>時間帯別${priced ? '売上' : ' 回数'}</h2>${used.length ? `<figure><div class="hours">${Array.from({ length: h1 - h0 + 1 }, (_, i) => i + h0).map(h => `<div data-tip="${h}時台　${priced ? `${yen(hr[h])}円　` : ''}${hc[h]}回"><i style="height:${Math.round(hr[h] / hm2 * 112)}px"></i><span>${h}</span></div>`).join('')}</div>${hint(`乗車時刻で集計、棒を押すと${priced ? '金額' : '回数'}を表示`)}</figure>` : `<p class="sub">${NEW ? '乗車・降車を記録すると表示されます。' : '1回ごとの金額を登録すると表示されます。'}</p>`}</section>`;
   const pArea = area.length ? `<section class="panel"><h2>乗車地別${priced ? '売上' : ' 回数'}</h2>${hbars(area, unit1)}</section>` : '', pWay = `<section class="panel"><h2>乗車方法別</h2>${wayBox(wayRows)}</section>`;
-  return `${monthNav(m, s)}
+  return `${Calls.box()}${monthNav(m, s)}
   <div class="cols"><div><div class="hero light"><div class="row"><h2>売上</h2><button class="link" data-goal="${m}">${s.goal && s.goal.own ? '目標変更' : '目標設定'}</button></div>
   <div class="lead">${pct == null ? '' : ring(pct)}<div><p class="big">${yen(s.sales)}<small>円</small></p>${s.goal ? `<p class="sub">目標 ${yen(s.goal.yen)}円</p>${paceNote(s)}` : ''}</div></div>
   ${s.goal ? `<div class="trio"><div><p class="sub">${s.rest > 0 ? '残額' : '超過'}</p><b>${yen(Math.abs(s.rest))}<small>円</small></b></div><div><p class="sub">残日数</p><b>${s.left}<small>日</small></b></div><div><p class="sub">必要日額</p><b>${s.pace ? `${yen(s.pace)}<small>円</small>` : '－'}</b></div></div>` : '<p class="sub">目標を設定すると、達成率と必要日額を表示</p>'}
@@ -477,7 +477,7 @@ function vDash() {
   <section class="panel"><h2>6か月推移</h2><fieldset class="seg tight${NEW ? ' four' : ''}">${Object.entries(METRICS).map(([k, [t]]) => `<label><input type="radio" name="mt" data-metric="${k}" ${k === metric ? 'checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>
   <div class="months" role="img" aria-label="${mt}の6か月推移">${six.map(([k, q], i) => `<div class="${k === m ? 'now' : ''}"><div class="col">${metric === 'sales' && q.goal && vals[i] ? `<u style="bottom:${q.goal.yen / top * 100}%"></u>` : ''}${vals[i] ? `<b style="bottom:${vals[i] / top * 100}%">${mfmt(vals[i])}</b><i style="height:${vals[i] / top * 100}%"></i>` : ''}</div><span>${+k.slice(5)}月</span></div>`).join('')}</div>
   <p class="sub">単位 ${unit}${metric === 'sales' && six.some(([, q]) => q.goal) ? '、横線は目標' : ''}</p></section>
-  ${NEW ? `<section class="panel folds">${Calls.box()}${foldBox('week', pWeek, wd.length ? `${top1(wd)[0]}曜が高い` : '')}${foldBox('sky', Wx.box(), sky1 ? `${sky1[0]}が高い` : '')}${foldBox('hour', pHour, used.length ? `${peak}時台が多い` : '')}${foldBox('area', pArea, area.length ? area[0][0] : '')}${foldBox('way', pWay, way1 ? `${esc(way1.k)} ${Math.round(way1.n / wayRows.length * 100)}%` : '')}${foldBox('eff', effBox(), '距離・観光地')}</section></div></div>` : `${pWeek}
+  ${NEW ? `<section class="panel folds">${foldBox('week', pWeek, wd.length ? `${top1(wd)[0]}曜が高い` : '')}${foldBox('sky', Wx.box(), sky1 ? `${sky1[0]}が高い` : '')}${foldBox('hour', pHour, used.length ? `${peak}時台が多い` : '')}${foldBox('area', pArea, area.length ? area[0][0] : '')}${foldBox('way', pWay, way1 ? `${esc(way1.k)} ${Math.round(way1.n / wayRows.length * 100)}%` : '')}${foldBox('eff', effBox(), '距離・観光地')}</section></div></div>` : `${pWeek}
   ${Wx.box()}
   ${pHour}
   ${pArea}
