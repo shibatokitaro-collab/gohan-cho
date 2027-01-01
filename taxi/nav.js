@@ -19,7 +19,7 @@ const Nav = (() => {
       <p>${go(st.q, st.to, 'link', '地図をもう一度開く')}　<button type="button" class="link" data-navedit>行き先を変更</button></p></div>`;
     return `<div class="nav"><h2>行き先 <span class="sub">任意</span></h2>
       <div class="navin"><input id="navto" value="${esc(st.draft)}" placeholder="例 京都駅" aria-label="行き先" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" data-navtalk aria-label="行き先を声で入力" aria-pressed="${!!talk}">${MIC}</button></div>
-      <p class="sub" id="navmsg">${typeof Rec === 'undefined' ? '' : Rec.word()}</p>
+      <p class="sub" id="navmsg"></p>
       ${go(st.draft, st.draft, 'btn main wide', '地図で確認')}
       <div class="spots">${OFTEN.map(([n, q]) => go(q, n, 'spot', PIN + n)).join('')}</div>
       <p class="sub">行き先を確かめて、地図の「開始」を押す</p></div>`;
@@ -33,8 +33,8 @@ const Nav = (() => {
   function listen() {
     if (talk) return talk.stop();
     $('#navto').value = ''; sync();      // 前に入れた行き先は、話し始めるときに消す
-    if (!canHear()) { $('#navto').focus(); return say('キーボードのマイクで話してください'); }
-    talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t.trim()); }, 'dest');
+    if (!canHear()) { $('#navto').focus(); return say(KEYMIC); }
+    talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t); });
     $('[data-navtalk]').setAttribute('aria-pressed', 'true');
   }
   addEventListener('input', e => { if (e.target.id === 'navto') sync(); });

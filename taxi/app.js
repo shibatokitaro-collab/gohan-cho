@@ -486,47 +486,34 @@ const chips = (t, name, all, v, type) => `<fieldset class="seg field"><legend>${
 const memoField = (v, ph) => `<div class="field"><div class="row"><label for="memo"><b>メモ</b></label><button type="button" class="btn voicebtn" data-voice aria-pressed="false">${MIC}<span>音声入力</span></button></div><textarea id="memo" name="memo" placeholder="${ph}">${esc(v)}</textarea><p class="sub" id="voicemsg" role="status"></p></div>`;
 
 /* ---- 音声入力。押すと聞き取り、話し終えるか、もう一度押すと止まる ----
-   iPhone には、2回目から音を拾わず、終わりの知らせも来ない不具合がある（WebKit 321436）。
-   2回目からは短い声「どうぞ」を先に出すと拾うという報告に合わせ、それでも8秒拾わなければ打ち切って、2分間はキーボードのマイクに回す */
+   iPhone・iPad では、地図のアプリへ切り替えて戻るとブラウザのマイクに音が入らなくなる（聞き取りも録音も。開き直しても戻らないことがある）。
+   そのため、入力欄を開いてキーボードのマイクに任せる */
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-const iOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const KEYMIC = '入力欄を押して、キーボードのマイクで話してください';
-let heard = 0, deafTill = 0;
-const byRec = () => DEMO && typeof Rec !== 'undefined' && Rec.can();   // 試作：録音して Gemini で文字にする
-const canHear = () => byRec() ? navigator.onLine : !!Speech && Date.now() > deafTill;
-/* onText(文) は聞き取るたび、onDone(知らせ) は終わりに1回だけ呼ぶ。返り値の stop() は手で止める、drop() は知らせずに手放す */
-function hear(onText, onSay, onDone, mode) {
-  if (byRec()) return Rec.start(mode, onText, onSay, onDone);
-  const r = new Speech(); let quiet = false, got = false, over = false, bad = '', begun = false, t;
+const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canHear = () => !!Speech && !iOS, KEYMIC = 'キーボードのマイクを押して話す';
+/* onText(文) は聞き取るたび、onSay(知らせ) は途中、onDone(知らせ) は終わりに1回だけ。返り値の stop() は手で止める、drop() は知らせずに手放す */
+function hear(onText, onSay, onDone) {
+  const r = new Speech(); let quiet = false, over = false, bad = '', t;
   const finish = m => { if (over) return; over = true; clearTimeout(t); r.onresult = r.onerror = r.onend = null; if (!quiet) onDone(m); };
   const cut = () => { try { r.stop(); } catch { /* もう止まっている */ } };
-  const none = () => { if (!iOS()) return '聞き取れませんでした。もう一度押してください'; deafTill = Date.now() + 120000; return `聞き取れませんでした。${KEYMIC}`; };
   r.lang = 'ja-JP'; r.interimResults = true; r.continuous = false;
-  r.onresult = e => { got = true; onText(Array.from(e.results, x => x[0].transcript).join('').trim()); clearTimeout(t); t = setTimeout(() => { cut(); finish(''); }, 3000); };
-  r.onerror = e => { bad = { 'not-allowed': 'マイクが許可されていません。端末の設定で許可してください', 'service-not-allowed': `音声入力が使えません。${KEYMIC}`, network: '通信できず、聞き取れませんでした', 'audio-capture': 'マイクが見つかりません' }[e.error] || ''; };
-  r.onend = () => finish(bad || (got ? '' : none()));
-  const begin = () => {
-    if (begun || over) return; begun = true; onSay('聞き取り中');
-    t = setTimeout(() => { cut(); finish(none()); }, 8000);
-    try { r.start(); } catch { setTimeout(() => finish(none())); }
-  };
-  if (iOS() && heard++ && window.speechSynthesis) {
-    onSay('「どうぞ」のあとに話す');
-    const u = new SpeechSynthesisUtterance('どうぞ'); u.lang = 'ja-JP'; u.rate = 1.2; u.onend = u.onerror = begin; hear.u = u;   // 手放すと終わりの知らせが来ないことがある
-    speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(begin, 2500);
-  } else begin();
-  return { stop() { if (!begun) return finish(''); cut(); clearTimeout(t); bad = bad || ' '; t = setTimeout(() => finish(''), 1000); }, drop() { quiet = true; if (begun) cut(); finish(''); } };
+  r.onresult = e => onText(Array.from(e.results, x => x[0].transcript).join('').trim());
+  r.onerror = e => { bad = { 'not-allowed': 'マイクが許可されていません。端末の設定で許可してください', 'service-not-allowed': '音声入力が使えません', network: '通信できず、聞き取れませんでした', 'audio-capture': 'マイクが見つかりません', aborted: '' }[e.error] ?? '聞き取れませんでした。もう一度押してください'; };
+  r.onend = () => finish(bad);
+  onSay('聞き取り中');
+  try { r.start(); } catch { setTimeout(() => finish('音声入力を始められませんでした')); }
+  return { stop() { cut(); t = setTimeout(() => finish(bad), 1000); }, drop() { quiet = true; cut(); finish(''); } };
 }
 let ear = null;
 function stopVoice() { const e = ear; ear = null; if (e) e.drop(); }
 function voice() {
   const box = $('#memo'), btn = $('[data-voice]'), msg = $('#voicemsg');
   if (ear) { ear.stop(); return; }
-  if (!canHear()) { box.focus(); msg.textContent = 'キーボードのマイクで話してください'; return; }
+  if (!canHear()) { box.focus(); msg.textContent = KEYMIC; return; }
   const base = box.value.trim(); btn.setAttribute('aria-pressed', 'true'); $('span', btn).textContent = '停止';
   ear = hear(t => { box.value = base && t ? `${base}、${t}` : base || t; box.dispatchEvent(new Event('input', { bubbles: true })); },
     t => { msg.textContent = t; },
-    t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t.trim(); }, 'memo');
+    t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t; });
 }
 /* 本日画面からの音声メモ。開いたらすぐ聞き取る */
 function openNote() {
@@ -711,7 +698,7 @@ function withUndo(text) { const before = JSON.stringify(S); return () => { save(
 
 /* 位置から地名を引く（国土地理院）。圏外なら、つながったときに続きをする */
 const CITY = { 26101: '北区', 26102: '上京区', 26103: '左京区', 26104: '中京区', 26105: '東山区', 26106: '下京区', 26107: '南区', 26108: '右京区', 26109: '伏見区', 26110: '山科区', 26111: '西京区', 26204: '宇治市', 26206: '亀岡市', 26207: '城陽市', 26208: '向日市', 26209: '長岡京市', 26210: '八幡市', 26211: '京田辺市', 26303: '大山崎町', 26322: '久御山町', 25201: '大津市', 25206: '草津市', 25207: '守山市', 25208: '栗東市', 25210: '野洲市', 27207: '高槻市', 27210: '枚方市', 28207: '伊丹市' };
-let posTill = 0, posWarned = false, naming_ = false, more = false;
+let posWarned = false, naming_ = false, more = false;
 async function naming() {
   if (naming_) { more = true; return; }
   if (!navigator.onLine || S.set.place !== 'name') return;
@@ -743,11 +730,10 @@ function press() {
   if (cur) { cur.off = t; id = cur.id; }
   else { if (day(today()).kind === 'off') setDay(today(), { kind: 'work' }); id = `${Date.now()}`; S.rides.push({ id, day: today(), on: t, off: '', amt: null, how: '', memo: '', onPos: null, offPos: null }); }
   done();
-  if (S.set.place && navigator.geolocation) posTill = Date.now() + 16000, navigator.geolocation.getCurrentPosition(p => {
-    posTill = 0;
+  if (S.set.place && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
     const r = S.rides.find(x => x.id === id); if (!r || (cur && !r.off)) return;
     r[cur ? 'offPos' : 'onPos'] = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; save(); naming();
-  }, x => { posTill = 0; if (x.code === 1 && !posWarned) { posWarned = true; toast('位置情報が許可されていないため、場所は記録されません'); } }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+  }, x => { if (x.code === 1 && !posWarned) { posWarned = true; toast('位置情報が許可されていないため、場所は記録されません'); } }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
 }
 async function give(name, type, text) {
   const file = new File([text], name, { type });
