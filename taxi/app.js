@@ -756,7 +756,7 @@ function press() {
   if (Date.now() - lastPress < 1200) return;      // 二度押しよけ
   lastPress = Date.now();
   const cur = openRide(), t = hm(new Date());
-  const auto = DEMO && !cur && !day(today()).start && day(today()).kind !== 'paid' && !ridesOf(today()).length ? autoStart(t) : '';
+  const auto = !cur && !day(today()).start && day(today()).kind !== 'paid' && !ridesOf(today()).length ? autoStart(t) : '';
   const done = withUndo(cur ? `${showT(t)} 降車` : `${showT(t)} 乗車${auto ? `、出庫 ${showT(auto)}` : ''}`);
   let id;
   if (cur) { cur.off = t; id = cur.id; }
