@@ -485,27 +485,46 @@ const field = (t, name, v, attr = '', unit = '') => `<label class="field"><span>
 const chips = (t, name, all, v, type) => `<fieldset class="seg field"><legend>${t}</legend>${all.map(x => `<label><input type="${type}" name="${name}" value="${x}" ${v.includes(x) && v.length ? 'checked' : ''}><span>${x}</span></label>`).join('')}</fieldset>`;
 const memoField = (v, ph) => `<div class="field"><div class="row"><label for="memo"><b>メモ</b></label><button type="button" class="btn voicebtn" data-voice aria-pressed="false">${MIC}<span>音声入力</span></button></div><textarea id="memo" name="memo" placeholder="${ph}">${esc(v)}</textarea><p class="sub" id="voicemsg" role="status"></p></div>`;
 
-/* ---- 音声入力。押すと聞き取り、話し終えるか、もう一度押すと止まる ---- */
+/* ---- 音声入力。押すと聞き取り、話し終えるか、もう一度押すと止まる ----
+   iPhone には、2回目から音を拾わず、終わりの知らせも来ない不具合がある（WebKit 321436）。
+   2回目からは短い声「どうぞ」を先に出すと拾うという報告に合わせ、それでも8秒拾わなければ打ち切って、2分間はキーボードのマイクに回す */
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+const iOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const KEYMIC = '入力欄を押して、キーボードのマイクで話してください';
+let heard = 0, deafTill = 0;
+const canHear = () => !!Speech && Date.now() > deafTill;
+/* onText(文) は聞き取るたび、onDone(知らせ) は終わりに1回だけ呼ぶ。返り値の stop() は手で止める、drop() は知らせずに手放す */
+function hear(onText, onSay, onDone) {
+  const r = new Speech(); let quiet = false, got = false, over = false, bad = '', begun = false, t;
+  const finish = m => { if (over) return; over = true; clearTimeout(t); r.onresult = r.onerror = r.onend = null; if (!quiet) onDone(m); };
+  const cut = () => { try { r.stop(); } catch { /* もう止まっている */ } };
+  const none = () => { if (!iOS()) return '聞き取れませんでした。もう一度押してください'; deafTill = Date.now() + 120000; return `聞き取れませんでした。${KEYMIC}`; };
+  r.lang = 'ja-JP'; r.interimResults = true; r.continuous = false;
+  r.onresult = e => { got = true; onText(Array.from(e.results, x => x[0].transcript).join('').trim()); clearTimeout(t); t = setTimeout(() => { cut(); finish(''); }, 3000); };
+  r.onerror = e => { bad = { 'not-allowed': 'マイクが許可されていません。端末の設定で許可してください', 'service-not-allowed': `音声入力が使えません。${KEYMIC}`, network: '通信できず、聞き取れませんでした', 'audio-capture': 'マイクが見つかりません' }[e.error] || ''; };
+  r.onend = () => finish(bad || (got ? '' : none()));
+  const begin = () => {
+    if (begun || over) return; begun = true; onSay('聞き取り中');
+    t = setTimeout(() => { cut(); finish(none()); }, 8000);
+    try { r.start(); } catch { setTimeout(() => finish(none())); }
+  };
+  if (iOS() && heard++ && window.speechSynthesis) {
+    onSay('「どうぞ」のあとに話す');
+    const u = new SpeechSynthesisUtterance('どうぞ'); u.lang = 'ja-JP'; u.rate = 1.2; u.onend = u.onerror = begin; hear.u = u;   // 手放すと終わりの知らせが来ないことがある
+    speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(begin, 2500);
+  } else begin();
+  return { stop() { if (!begun) return finish(''); cut(); clearTimeout(t); bad = bad || ' '; t = setTimeout(() => finish(''), 1000); }, drop() { quiet = true; if (begun) cut(); finish(''); } };
+}
 let ear = null;
-function stopVoice() { const e = ear; ear = null; if (e) { e.onresult = e.onerror = e.onend = null; try { e.stop(); } catch { /* もう止まっている */ } } }
+function stopVoice() { const e = ear; ear = null; if (e) e.drop(); }
 function voice() {
   const box = $('#memo'), btn = $('[data-voice]'), msg = $('#voicemsg');
-  const idle = t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t || ''; };
   if (ear) { ear.stop(); return; }
-  if (!Speech) { box.focus(); msg.textContent = 'この端末では、キーボードのマイクで音声入力できます'; return; }
-  const base = box.value.trim(), r = ear = new Speech();
-  r.lang = 'ja-JP'; r.interimResults = true; r.continuous = false;
-  let failed = '';
-  r.onresult = e => {
-    const t = Array.from(e.results, x => x[0].transcript).join('').trim();
-    box.value = base && t ? `${base}、${t}` : base || t;
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  r.onerror = e => { failed = { 'not-allowed': 'マイクが許可されていません。端末の設定で許可してください', 'service-not-allowed': '音声入力が使えません。キーボードのマイクを使ってください', 'no-speech': '聞き取れませんでした。もう一度押してください', network: '通信できず、聞き取れませんでした', 'audio-capture': 'マイクが見つかりません' }[e.error] || (e.error === 'aborted' ? '' : '聞き取れませんでした'); };
-  r.onend = () => idle(failed);
-  btn.setAttribute('aria-pressed', 'true'); $('span', btn).textContent = '停止'; msg.textContent = '聞き取り中';
-  try { r.start(); } catch { idle('音声入力を始められませんでした'); }
+  if (!canHear()) { box.focus(); msg.textContent = 'キーボードのマイクで話してください'; return; }
+  const base = box.value.trim(); btn.setAttribute('aria-pressed', 'true'); $('span', btn).textContent = '停止';
+  ear = hear(t => { box.value = base && t ? `${base}、${t}` : base || t; box.dispatchEvent(new Event('input', { bubbles: true })); },
+    t => { msg.textContent = t; },
+    t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t.trim(); });
 }
 /* 本日画面からの音声メモ。開いたらすぐ聞き取る */
 function openNote() {
