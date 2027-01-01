@@ -492,9 +492,11 @@ const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
 const iOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const KEYMIC = '入力欄を押して、キーボードのマイクで話してください';
 let heard = 0, deafTill = 0;
-const canHear = () => !!Speech && Date.now() > deafTill;
+const byRec = () => DEMO && typeof Rec !== 'undefined' && Rec.can();   // 試作：録音して Gemini で文字にする
+const canHear = () => byRec() ? navigator.onLine : !!Speech && Date.now() > deafTill;
 /* onText(文) は聞き取るたび、onDone(知らせ) は終わりに1回だけ呼ぶ。返り値の stop() は手で止める、drop() は知らせずに手放す */
-function hear(onText, onSay, onDone) {
+function hear(onText, onSay, onDone, mode) {
+  if (byRec()) return Rec.start(mode, onText, onSay, onDone);
   const r = new Speech(); let quiet = false, got = false, over = false, bad = '', begun = false, t;
   const finish = m => { if (over) return; over = true; clearTimeout(t); r.onresult = r.onerror = r.onend = null; if (!quiet) onDone(m); };
   const cut = () => { try { r.stop(); } catch { /* もう止まっている */ } };
@@ -524,7 +526,7 @@ function voice() {
   const base = box.value.trim(); btn.setAttribute('aria-pressed', 'true'); $('span', btn).textContent = '停止';
   ear = hear(t => { box.value = base && t ? `${base}、${t}` : base || t; box.dispatchEvent(new Event('input', { bubbles: true })); },
     t => { msg.textContent = t; },
-    t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t.trim(); });
+    t => { ear = null; btn.setAttribute('aria-pressed', 'false'); $('span', btn).textContent = '音声入力'; msg.textContent = t.trim(); }, 'memo');
 }
 /* 本日画面からの音声メモ。開いたらすぐ聞き取る */
 function openNote() {

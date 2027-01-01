@@ -8,7 +8,10 @@ const Nav = (() => {
   let st = {}, talk = null;   // { id: 乗車, draft: 入力中, to: 開いた行き先, q: 渡した言葉 }
   try { st = JSON.parse(sessionStorage.getItem(K)) || {}; } catch { /* 空で始める */ }
   const keep = () => { try { sessionStorage.setItem(K, JSON.stringify(st)); } catch { /* 覚えなくても使える */ } };
-  const url = q => q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}&travelmode=driving` : 'https://www.google.com/maps/@?api=1&map_action=map';
+  /* 「大宮駅」で埼玉が出ないよう、地域のない行き先には京都を添える。ほかの地域の名前には添えない（「大阪駅 京都」は京都駅になる） */
+  const FAR = /京都|大阪|梅田|難波|なんば|天王寺|神戸|三宮|奈良|滋賀|大津|草津|兵庫|和歌山|三重|名古屋|東京|高槻|枚方|空港|.{2}[県市](?!役所|立|場)/;
+  const near = q => FAR.test(q) ? q : `${q} 京都`;
+  const url = q => q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(near(q))}&travelmode=driving` : 'https://www.google.com/maps/@?api=1&map_action=map';
   const go = (q, name, cls, text) => `<a class="${cls}" href="${esc(url(q))}" data-nav="${esc(name)}" data-q="${esc(q)}">${text}</a>`;
   function box(r) {
     if (st.id !== r.id) { stop(); st = { id: r.id, draft: '' }; keep(); }
@@ -30,7 +33,7 @@ const Nav = (() => {
   function listen() {
     if (talk) return talk.stop();
     if (!canHear()) { $('#navto').focus(); return say('キーボードのマイクで話してください'); }
-    talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t.trim()); });
+    talk = hear(t => { const x = $('#navto'); if (x) { x.value = t; sync(); } }, say, t => { talk = null; say(t.trim()); }, 'dest');
     $('[data-navtalk]').setAttribute('aria-pressed', 'true');
   }
   addEventListener('input', e => { if (e.target.id === 'navto') sync(); });
