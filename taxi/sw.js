@@ -1,6 +1,6 @@
 // 圏外でも開けるように、画面の部品だけを端末に置く。記録そのものは localStorage 側。
 // 公開のたびに番号を上げる。番号が変わると、端末が全部の部品を取り直してから入れ替える（app.js が読み直す）。
-const CACHE = 'taxi-kiroku-44', FONTS = 'taxi-fonts';
+const CACHE = 'taxi-kiroku-45', FONTS = 'taxi-fonts';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'map.js', 'weather.js', 'calls.js', 'nav.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 // 途中の保管（配信側は10分）を避けて取り、1つでも欠けたら入れ替えない
 const take = async (c, f) => { const r = await fetch(`${f}?v=${CACHE}`, { cache: 'reload' }); if (!r.ok) throw new Error(f); await c.put(f, r); };
